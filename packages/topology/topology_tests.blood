@@ -1,0 +1,65 @@
+namespace brt_topology
+
+priv fn fixture() -> Topology {
+    let cpus: Vec<Cpu> = []
+    cpus.push(Cpu { id: 2, node: .Some(0), package_id: .Some(0), core: .Some(0) })
+    cpus.push(Cpu { id: 4, node: .Some(0), package_id: .Some(0), core: .Some(0) })
+    cpus.push(Cpu { id: 8, node: .Some(1), package_id: .Some(1), core: .Some(0) })
+    cpus.push(Cpu { id: 9, node: .Some(1), package_id: .Some(1), core: .Some(1) })
+    Topology { cpus }
+}
+test "physical first avoids SMT siblings" {
+    let p = plan(fixture(), 3, .PhysicalFirst)
+    assert p.cpus == [2u64, 8, 9] && !p.limited
+}
+test "spread distributes nodes and compact preserves order" {
+    assert plan(fixture(), 4, .Spread).cpus == [2u64, 8, 9, 4]
+    assert plan(fixture(), 2, .Compact).cpus == [2u64, 4]
+}
+test "empty and excessive requests" {
+    assert plan(fixture(), 0, .Compact).cpus.len() == 0
+    let p = plan(fixture(), 10, .PhysicalFirst)
+    assert p.limited && p.cpus.len() == 4
+}
+test "unknown cores remain distinct" {
+    let a = Cpu { id: 0, node: .None, package_id: .None, core: .None }
+    let b = Cpu { id: 1, node: .None, package_id: .None, core: .None }
+    assert !same_core(a,b) && same_core(a,a)
+}
+test "numeric topology parsing rejects malformed data" {
+    assert number("12\n") is .Some(12)
+    assert number("bad").is_none()
+    assert number("-1").is_none()
+    assert number("18446744073709551616").is_none()
+}
+
+test "large placement visits every CPU once and selects physical cores first" {
+    let cpus: Vec<Cpu> = []
+    for i in 0u64..1024u64 {
+        cpus.push(Cpu { id: i, node: .Some(i / 256), package_id: .Some(i / 256), core: .Some((i % 256) / 2) })
+    }
+    let p = plan(Topology { cpus }, 1024, .PhysicalFirst)
+    assert !p.limited && p.cpus.len() == 1024
+    let seen = [false; 1024]
+    let cores = [false; 512]
+    for i in 0u64..1024u64 {
+        let id = p.cpus[i]
+        assert id < 1024 && !seen[id]
+        seen[id] = true
+        if i < 512 {
+            assert !cores[id / 2]
+            cores[id / 2] = true
+        }
+    }
+}
+
+test "unknown nodes follow known nodes at equal core priority" {
+    let cpus: Vec<Cpu> = []
+    cpus.push(Cpu { id: 0, node: .None, package_id: .None, core: .None })
+    cpus.push(Cpu { id: 1, node: .Some(7), package_id: .Some(0), core: .Some(0) })
+    cpus.push(Cpu { id: 2, node: .Some(8), package_id: .Some(1), core: .Some(0) })
+    let t = Topology { cpus }
+    assert plan(t, 3, .Spread).cpus == [1u64, 2, 0]
+    assert plan(t, 3, .PhysicalFirst).cpus == [1u64, 2, 0]
+    assert plan(t, 3, .Compact).cpus == [0u64, 1, 2]
+}

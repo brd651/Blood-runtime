@@ -1,0 +1,16 @@
+namespace topology_demo
+
+pub fn main() -> u8 {
+    provide { brt_system.Affinity, std.os.Libc, std.sys.SystemFs } {
+        let mask = brt_system.allowed() catch { _ => return 1 }
+        let t = brt_topology.discover(mask)
+        let p = brt_topology.plan(t, 2, .PhysicalFirst)
+        if p.cpus.len() == 0 { return 2 }
+        for cpu in p.cpus { if !mask.contains(cpu) { return 3 } }
+        let old = brt_system.pin(p.cpus[0]) catch { _ => return 4 }
+        brt_system.restore(old) catch { _ => return 5 }
+        let restored = brt_system.allowed() catch { _ => return 6 }
+        if restored.bytes != mask.bytes { return 7 }
+        0
+    }
+}

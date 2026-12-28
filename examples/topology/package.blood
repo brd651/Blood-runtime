@@ -1,0 +1,10 @@
+Package {
+ name: "topology_demo"
+ entry: "topology_demo.main"
+ caps: [.Fs]
+ ffi: Ffi {}
+ deps: [
+  Dep { name: "brt_topology", source: .Path { path: "../../packages/topology" }, allow_ffi: true, caps: [.Fs] },
+  Dep { name: "brt_system", source: .Path { path: "../../packages/system" }, allow_ffi: true }
+ ]
+}

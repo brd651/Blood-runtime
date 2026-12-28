@@ -1,4 +1,4 @@
-# blood-runtime 0.7.0
+# blood-runtime 0.8.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
@@ -11,6 +11,7 @@ A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run
 | 0.5.0 | [Scatter/gather datagrams, UDP segmentation, receive coalescing and packet timestamps](docs/io.md) | [offload_demo](examples/offload/) |
 | 0.6.0 | [Asynchronous file operations with io_uring and an explicit blocking fallback](docs/asyncio.md) | [asyncio_demo](examples/asyncio/) |
 | 0.7.0 | [Concurrent queues, atomic operations and shared memory mailboxes](docs/atomic.md) | [atomic_demo](examples/atomic/) |
+| 0.8.0 | [CPU placement across permitted CPUs, physical cores and NUMA nodes](docs/topology.md) | [topology_demo](examples/topology/) |
 
 [Batch datagram I/O](docs/io.md#batch-datagrams) sends or receives up to 1,024 messages per Linux call. The static host implements `sendmmsg` and `recvmmsg` directly in Blood. Run `make mmsg` or see the [datagram example](examples/mmsg/main.blood).
 
@@ -86,6 +87,7 @@ Each package can be used on its own. The application provides the clock, schedul
 | `brt_events` | [events](packages/events/) · [guide](docs/events.md) | epoll registrations, eventfd wakeups and monotonic timers |
 | `brt_asyncio` | [asyncio](packages/asyncio/) · [guide](docs/asyncio.md) | Asynchronous file operations with io_uring and an explicit blocking fallback |
 | `brt_atomic` | [atomic](packages/atomic/) · [guide](docs/atomic.md) | Concurrent queues, atomic operations and shared memory mailboxes |
+| `brt_topology` | [topology](packages/topology/) · [guide](docs/topology.md) | CPU placement across permitted CPUs, physical cores and NUMA nodes |
 | `brt_guard` | [guard](packages/guard/) · [guide](docs/guard.md) | Linux sessions and parent-death signals |
 
 The [host build guide](docs/host.md) describes static linking, direct entry, optional prebuilt object use and dependency checks. The static host uses fixed-address executables, static thread-local storage and a limited resolver. It is an opt-in build for qualified programs. Existing Rewind driver atomics and iPerf crypto remain external.

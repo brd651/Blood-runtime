@@ -1,0 +1,114 @@
+namespace brt_topology
+
+@derive(Copy)
+pub struct Cpu {
+    pub id: u64,
+    pub node: Option<u64>,
+    pub package_id: Option<u64>,
+    pub core: Option<u64>,
+}
+pub struct Topology { pub cpus: Vec<Cpu> }
+
+priv fn number(s: str) -> Option<u64> {
+    let n = 0u64
+    let seen = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b >= 48 && b <= 57 {
+            let d = (b - 48).to_u64()
+            if n > (std.u64.MAX - d) / 10 { return .None }
+            n = n * 10 + d
+            seen = true
+        } else if b != 10 && b != 13 && b != 32 && b != 9 { return .None }
+    }
+    if seen { .Some(n) } else { .None }
+}
+priv fn read_number(path: str) -> Option<u64> needs { std.sys.Fs } {
+    let value = std.sys.Fs.read_text(path) catch { _ => return .None }
+    number(value)
+}
+
+pub fn discover(mask: brt_system.CpuMask) -> Topology needs { std.sys.Fs } {
+    let cpus: Vec<Cpu> = []
+    for id in 0u64..1024u64 {
+        if !mask.contains(id) { continue }
+        let base = "/sys/devices/system/cpu/cpu${id}"
+        let package_id = read_number("${base}/topology/physical_package_id")
+        let core = read_number("${base}/topology/core_id")
+        let node: Option<u64> = .None
+        let paths = std.sys.Fs.list(base) catch { _ => [] }
+        for path in paths {
+            // Directory entries are strings naming children.
+            let name = path.name
+            if name.starts_with("node") {
+                let candidate = number(name[4..name.len()])
+                if candidate is .Some { node = candidate }
+            }
+        }
+        cpus.push(Cpu { id, node, package_id, core })
+    }
+    Topology { cpus }
+}
+
+pub enum Policy { Compact, Spread, PhysicalFirst }
+pub struct Plan { pub cpus: Vec<u64>, pub limited: bool }
+
+// Unknown topology is treated as distinct per CPU. Stable input order breaks ties.
+priv fn same_core(a: Cpu, b: Cpu) -> bool {
+    if a.package_id is .Some(ap) && a.core is .Some(ac) &&
+       b.package_id is .Some(bp) && b.core is .Some(bc) {
+        return ap == bp && ac == bc
+    }
+    a.id == b.id
+}
+pub fn plan(t: Topology, requested: u64, policy: Policy) -> Plan {
+    let result: Vec<u64> = []
+    let target = std.num.min(requested, t.cpus.len())
+    if policy is .Compact {
+        for i in 0..target { result.push(t.cpus[i].id) }
+        return Plan { cpus: result, limited: target < requested }
+    }
+    // Maintain the number of selected siblings and node peers for each CPU.
+    // Each selection and its count update scan the input once.
+    let core_count: Vec<u64> = []
+    let node_count: Vec<u64> = []
+    let used: Vec<bool> = []
+    let size = t.cpus.len()
+    for _ in 0..size {
+        core_count.push(0)
+        node_count.push(0)
+        used.push(false)
+    }
+    while result.len() < target {
+        let best = size
+        let best_primary = std.u64.MAX
+        let best_secondary = std.u64.MAX
+        for i in 0..size {
+            if used[i] { continue }
+            let core = core_count[i]
+            // Unknown nodes follow known nodes on otherwise equal rankings.
+            let node = if t.cpus[i].node is .None { size + 1 } else { node_count[i] }
+            let primary = if policy is .Spread { node } else { core }
+            let secondary = if policy is .Spread { core } else { node }
+            if primary < best_primary || (primary == best_primary && secondary < best_secondary) {
+                best = i
+                best_primary = primary
+                best_secondary = secondary
+            }
+        }
+        if best == size { break }
+        used[best] = true
+        let chosen = t.cpus[best]
+        result.push(chosen.id)
+        for i in 0..size {
+            let c = t.cpus[i]
+            if same_core(c, chosen) { core_count[i] += 1 }
+            if c.node is .Some(n) && chosen.node is .Some(m) && n == m { node_count[i] += 1 }
+        }
+    }
+    Plan { cpus: result, limited: result.len() < requested }
+}
+
+pub fn current() -> Topology needs { brt_system.Affinity, std.sys.Fs } fails { std.sys.IoError } {
+    discover(brt_system.allowed()?)
+}
