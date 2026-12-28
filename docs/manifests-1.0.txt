@@ -1,0 +1,14 @@
+asyncio | {"caps":[],"deps":[],"entry":null,"ffi":["__errno_location","calloc","free","syscall"],"name":"brt_asyncio"}
+atomic | {"caps":[],"deps":[],"entry":null,"ffi":[],"name":"brt_atomic"}
+buffers | {"caps":[],"deps":[],"entry":null,"ffi":[],"name":"brt_buffers"}
+events | {"caps":[],"deps":[],"entry":null,"ffi":["__errno_location","calloc","close","epoll_create1","epoll_ctl","epoll_wait","eventfd","free","read","timerfd_create","timerfd_settime","write"],"name":"brt_events"}
+guard | {"caps":[],"deps":[],"entry":null,"ffi":["getppid","prctl","setsid"],"name":"brt_guard"}
+io | {"caps":[],"deps":[],"entry":null,"ffi":["__errno_location","calloc","close","free","ftruncate","memfd_create","memset","pipe2","poll","pread","pwrite","read","recvmmsg","recvmsg","sendfile","sendmmsg","sendmsg","setsockopt","socketpair","write"],"name":"brt_io"}
+memory | {"caps":[],"deps":[],"entry":null,"ffi":[],"name":"brt_memory"}
+metrics | {"caps":[],"deps":[],"entry":null,"ffi":[],"name":"brt_metrics"}
+process | {"caps":[],"deps":[],"entry":null,"ffi":[],"name":"brt_process"}
+runtime | {"caps":[],"deps":[],"entry":null,"ffi":[],"name":"blood_runtime"}
+system | {"caps":[],"deps":[],"entry":null,"ffi":["__errno_location","sched_getaffinity","sched_setaffinity"],"name":"brt_system"}
+threads | {"caps":["Scheduler"],"deps":[],"entry":null,"ffi":[],"name":"brt_threads"}
+topology | {"caps":["Fs"],"deps":[{"allow_ffi":true,"caps":[],"name":"brt_system","path":"../system"}],"entry":null,"ffi":[],"name":"brt_topology"}
+workers | {"caps":["Scheduler"],"deps":[],"entry":null,"ffi":[],"name":"brt_workers"}

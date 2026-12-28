@@ -1,8 +1,8 @@
-# blood-runtime 1.0.0
+# blood-runtime 1.0.1
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-The 1.0.0 release includes 14 Blood packages, 17 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, supported toolchains and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 14 Blood packages, 17 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, supported toolchains and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
 ## Milestones
 
@@ -16,6 +16,7 @@ The 1.0.0 release includes 14 Blood packages, 17 example applications and a dire
 | 0.8.0 | [CPU placement across permitted CPUs, physical cores and NUMA nodes](docs/topology.md) | [topology_demo](examples/topology/) |
 | 0.9.0 | [Throughput, latency histograms, stress checks and benchmarks](docs/metrics.md) | [profile_demo](examples/profile/) |
 | 1.0.0 | [API compatibility and Linux qualification](docs/compatibility.md) | [release checks](tests/qualify.py) |
+| 1.0.1 | [Descriptor cleanup and cancellation checks](docs/validation.md#101) | [Package requirements](docs/manifests-1.0.txt) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
@@ -55,11 +56,11 @@ export BLOOD_CC=/absolute/path/to/clang-21
 make verify
 ~~~
 
-The build defaults to offline mode. Use a writable cache and a temporary directory with room for compiler objects. Keep `TMPDIR` outside the source workspace so temporary single-package builds stay isolated. For a small system temporary disk, set `TMPDIR` to a larger scratch directory before running Make. The tests use local child processes, CPU affinity, procfs, anonymous files, Unix sockets and disposable files. The default tests use local Unix socket pairs and require permission to call `sendmmsg` and `recvmmsg`. The IPv4 and IPv6 loopback checks are part of the opt-in strict qualification run. No external network, privileged capture or installation step is required.
+The build defaults to offline mode. Use a writable cache and a temporary directory with room for compiler objects. Keep `TMPDIR` outside the source workspace so temporary single-package builds stay isolated. For a small system temporary disk, set `TMPDIR` to a larger scratch directory before running Make. The tests use local child processes, CPU affinity, procfs, anonymous files, Unix sockets and disposable files. The default tests use local Unix socket pairs and require permission to call `sendmmsg` and `recvmmsg`. The IPv4 and IPv6 loopback checks are required for strict qualification and packaging. No external network, privileged capture or installation step is required.
 
 | Command | What it does |
 | --- | --- |
-| `make api` | Compare the public package declarations and Linux host wrapper signatures with the 1.0 baseline. |
+| `make api` | Compare declarations, capabilities, dependency grants, FFI symbols and host signatures with the 1.0 baselines. |
 | `make check` | Type-check the workspace. |
 | `make test` | Check the workspace and run the native tests at scheduler widths one and four. |
 | `make memory` | Exercise the memory package and demo, verify rejected programs and run the native checks in development and release modes. Blood workers exercise cooperative cancellation and writes to an anonymous memory file. |
@@ -69,8 +70,8 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 | `make verify` | Run all the above, including both build modes. |
 | `make qualify` | Run verification, strict io_uring, UDP loopback, CPU placement, reduced descriptor limits and repeated stress checks. |
 | `make legacy` | Test the eight-package subset on Blood 0.0.22 in a temporary workspace. |
-| `make package` | Verify and package the source, memory-only workspace and Linux kit with SHA-256 checksums in `.work/dist/`. |
-| `make smoke` | Check and run prebuilt executables in the Linux kit. |
+| `make package` | Run strict qualification and package the source, memory-only workspace and Linux kit with SHA-256 checksums in `.work/dist/`. |
+| `make smoke` | Match the Linux kit to its qualification record, then check and run the static executables. |
 
 Build results go in `.work/<blood-version>/` under `ordinary/` and `static/`, with `bfhost.o`, `links.json` and `linkmaps/` alongside them. Set `BRT_WORK` to override the build directory or `BRT_DIST` for archives. Use separate build directories per compiler.
 

@@ -39,6 +39,20 @@ pub fn main() -> u8 {
         let (a,b) = brt_io.datagram_pair() catch { _ => return 1 }
         defer { let _ = try brt_io.close(move a) }
         defer { let _ = try brt_io.close(move b) }
+        let file = brt_io.memory_file() catch { _ => return 40 }
+        defer { let _ = try brt_io.close(move file) }
+        let probe = brt_io.memory_file() catch { _ => return 41 }
+        let next = brt_io.raw(probe)
+        brt_io.close(move probe) catch { _ => return 42 }
+        let scratch = [0u8;8]
+        for _ in 0u64..8u64 {
+            brt_io.send_handle(a,file) catch { _ => return 43 }
+            let _ = brt_io.receive_metadata(b,mut scratch) catch { _ => return 44 }
+        }
+        let after = brt_io.memory_file() catch { _ => return 45 }
+        defer { let _ = try brt_io.close(move after) }
+        if brt_io.raw(after) != next { return 46 }
+        brt_io.resize(file,1) catch { _ => return 47 }
         let tx = brt_io.Segments.new(2,4) catch { _ => return 2 }
         let rx = brt_io.Segments.new(2,4) catch { _ => return 3 }
         tx.push(b"abcd") catch { _ => return 4 }

@@ -1,4 +1,16 @@
-# Validation of blood-runtime 1.0.0
+# Linux release validation
+
+## 1.0.1
+
+The [metadata receiver](../packages/io/offload.blood) closes descriptor-bearing control messages before parsing datagram metadata. Regression checks cover repeated transfers, control truncation with 40 sent handles, reuse of the 28 descriptor slots available in the receive buffer and continued use of the sending handle. An independent check found the same descriptor count before and after repeated successful and truncated receives on both supported compilers.
+
+The strict [file workload](../examples/asyncio/main.blood) now requires 32 accepted cancellation requests per run and an original completion for each one. Duplicate, unknown and completed request IDs must be rejected. A disposable build with cancellation disabled failed this check. A second negative trial changed the capability required by the metrics package and granted it to all internal callers. The manifest check still rejected the change.
+
+[Blood 0.0.24](releases/1.0.1/qualification-0.0.24.json) and [Blood 0.0.25](releases/1.0.1/qualification-0.0.25.json) each passed 99 native tests at widths one and four, and 99 in an optimized build at width four with underflow guards. Blood 0.0.22 passed its 66-test legacy subset at both widths. Concurrency cases need four workers to exercise all participants.
+
+Both supported compilers passed `BRT_ROUNDS=10 make package` on Linux x86-64. Across 40 ordinary and static runs the kernel accepted 1,280 cancellation requests, 1,270 writes were cancelled and 10 writes finished first. All 18 static executables passed their link checks. Packaging verifies the source, compiler, host object, executable hashes and strict workload results before creating archives.
+
+## 1.0.0
 
 The release was tested on Linux x86-64 under WSL2 with 4 KiB pages and Clang 21.1.8. The test workspace contained only this repository. No application source tree was changed or rebuilt for 1.0.0.
 
@@ -10,7 +22,7 @@ The release was tested on Linux x86-64 under WSL2 with 4 KiB pages and Clang 21.
 
 The counts are the native test runner's totals. Cases requiring concurrent participants return early at insufficient scheduler widths. The four-thread run exercises the two-producer and two-consumer queue and the shared mapping exchange. The recorder also runs at width five to exercise shutdown with all four input owners.
 
-## Release run
+### Release run
 
 Both compilers passed `BRT_ROUNDS=10 make qualify`. Each ran ten stress iterations on ordinary builds and ten on the static host. Across those 40 iterations, the release checks recorded the following totals.
 
@@ -27,7 +39,7 @@ The [API check](compatibility.md) matched 325 compiler-visible declarations and 
 
 The static link audit checked ELF headers, stack permissions, startup, dependency lists and linker inputs. Each compiler produced 17 hosted executables and one direct-entry program with no dynamic loader or shared libraries. Negative link trials rejected unknown libraries and input objects, duplicate host objects and a missing standard library archive. The ABI tests covered the timer calls, eight atomic loads and stores, syscall error handling, startup, thread teardown, signals, sockets and resolver behavior. The math regression checked 213,300 pairs of binary64 inputs against the system math reference for each compiler.
 
-## Scope of the results
+### Scope of the results
 
 These are bounded local workloads. The release run did not exercise a physical NIC, capture hardware, DMA memory ordering, NUMA memory placement, a production deployment or an extended soak. The [microbenchmark](metrics.md) measures a specific allocation and reuse loop. Its timings depend on the compiler and local load. The [io_uring implementation](asyncio.md) relies on aligned x86-64 memory accesses and checked fence instructions. Repeat strict qualification on the intended deployment kernel and hardware.
 

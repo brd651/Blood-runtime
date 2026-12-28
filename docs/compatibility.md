@@ -22,10 +22,16 @@ The 14 library manifests share the runtime version. The source contract covers t
 
 ## Release checks
 
-Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on both compilers.
+Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. The [manifest snapshot](manifests-1.0.txt) also records runtime capabilities, FFI symbol requirements, local dependencies and their capability and FFI grants. Library versions must match VERSION, allowing lockstep patch releases. Test-only capabilities and formatting or list ordering are excluded. Run `python3 tests/test_api.py` for parser and negative regression checks. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on both compilers.
 
 `make verify` checks the API, both scheduler widths, ordinary programs, the native host and the static ELF files. The link audit checks that the generated x86-64 ring code still has 32-bit index transfers and ordering fences. This check is specific to the supported toolchains. It cannot establish correctness on other processors or compilers.
 
 `make qualify` runs verification and then requires real io_uring, IPv4 and IPv6 loopback, UDP offload options, nanosecond timestamps, two allowed CPUs and enough descriptors for 1,024 eventfds plus the poller and process streams. Use a soft descriptor limit of at least 1,028. A separate child lowers its limit to 64. A missing required feature fails qualification. The normal verification path still permits an explicit fallback in the file example.
 
 Set `BRT_ROUNDS` to change the number of stress iterations per build. It defaults to three. For example, `BRT_ROUNDS=10 make qualify` runs ten iterations each on the ordinary and static executables. The resulting `qualification.json` in the build directory records the kernel, compiler, executable hashes, workload results and timings. See [validation](validation.md) for the release run and workload limits.
+
+## Packaging
+
+Starting with 1.0.1, `make package` runs `make qualify`. A failed verification or strict run invalidates the previous qualification in that build directory. The source manifest covers the build inputs, executable modes and both API baselines. Historical reports and user guides can be updated after testing.
+
+The packager compares those inputs, the compiler versions, host object and executable hashes against the verified and qualified build. It also checks the recorded workload results. A mismatch stops packaging. The Linux archive includes `prebuilt/qualification.json`. Run `sha256sum -c SHA256SUMS` and `make smoke` from the extracted directory to check it against the shipped files. Use a fresh build directory per compiler and avoid concurrent builds sharing that directory.

@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from audit_link import audit, inspect_elf, inspect_map, require
+from release import inputs, source_id, inventory, identity, read_record, check_report
 
 ROOT = Path(__file__).resolve().parents[1]
 DEMOS = ("inspect_runtime", "runtime_demo", "pipeline_demo", "threads_demo",
@@ -186,6 +187,13 @@ def smoke():
     for name, evidence in links.items():
         digest = inspect_elf(kit / "bin" / name, name == "flowcount")
         require(digest == evidence["sha256"], f"Digest mismatch for {name}")
+    metadata = read_record(kit / "build.json")
+    build = identity(inputs(), kit, metadata["blood"])
+    require(metadata["runtime"] == build["runtime"] and metadata["target"] == build["target"],
+            "Unexpected kit version or target")
+    build.update(compiler=metadata["compiler"], clang=metadata["clang"])
+    build["static"] = {name: entry["sha256"] for name, entry in links.items()}
+    check_report(read_record(kit / "qualification.json"), build)
     os.environ["BRT_WORK"] = str(kit)
     run(sys.executable, "host/tests/test_host_abi.py")
     run(sys.executable, "host/tests/test_atomics.py")
@@ -199,6 +207,10 @@ def main(stage):
     if stage == "smoke":
         return smoke()
     blood, work, version = environment()
+    if stage == "verify":
+        for name in ("verification.json", "qualification.json"):
+            (work / name).unlink(missing_ok=True)
+        original = source_id(inputs())
     if stage == "mmsg":
         run(blood, "test", "brt_io", "-k", "mmsg", "--engine", "native", threads=4)
         run("bash", "host/host.sh", work / "bfhost.o")
@@ -220,6 +232,8 @@ def main(stage):
         run(blood, "check")
     if stage == "verify":
         run(sys.executable, "tests/api.py")
+        run(sys.executable, "tests/test_api.py")
+        run(sys.executable, "tests/test_release.py")
     if stage in ("test", "verify"):
         for n in WIDTHS:
             run(blood, "test", "--engine", "native", threads=n)
@@ -247,6 +261,10 @@ def main(stage):
         exercise(directory)
         (work / "links.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
         print(f"PASS {len(report)} static executable and link map pairs")
+    if stage == "verify":
+        build = inventory(inputs(), work, version, DEMOS)
+        require(original == build["source_sha256"], "Sources changed during verification")
+        (work / "verification.json").write_text(json.dumps(build, sort_keys=True, indent=2) + "\n")
     print(f"PASS {stage} for Blood {version}")
 
 

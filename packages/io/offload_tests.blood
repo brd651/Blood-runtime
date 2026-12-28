@@ -46,3 +46,54 @@ test "ancillary validates timestamp and overflow" {
     std.bytes.store_u64_le_slice(mut bytes,16,std.u64.MAX)
     assert (try parse_ancillary(bytes,0)).is_err()
 }
+
+test "metadata receive closes unexpected rights including truncated control" {
+    provide { Native, std.Unsafe } {
+        let (a,b) = datagram_pair()?
+        defer { let _ = try close(move a) }
+        defer { let _ = try close(move b) }
+        let file = memory_file()?
+        defer { let _ = try close(move file) }
+        let probe = memory_file()?
+        let next = raw(probe)
+        close(move probe)?
+        let buf = [0u8;8]
+        for _ in 0u64..8u64 {
+            send_handle(a,file)?
+            let (n,_,_) = receive_metadata(b,mut buf)?
+            assert n == 1
+        }
+        let after = memory_file()?
+        assert raw(after) == next
+        close(move after)?
+        // Deliver 40 descriptors, exceeding the 128-byte control buffer.
+        let p = Native.alloc(1,256)
+        if p == 0 { fail Error.Os { code: 12 } }
+        defer Native.free(p)
+        let w = std.ffi.MutPtr.from_raw<u64>(p)
+        w.write_at(2,p+56)
+        w.write_at(3,1)
+        w.write_at(4,p+72)
+        w.write_at(5,176)
+        w.write_at(7,p+248)
+        w.write_at(8,1)
+        w.write_at(9,176)
+        w.write_at(10,0x100000001)
+        let fds = std.ffi.MutPtr.from_raw<i32>(p+88)
+        for i in 0u64..40u64 { fds.write_at(i,raw(file)) }
+        assert Native.sendmsg(raw(a),p,0x4000) == 1
+        match try receive_metadata(b,mut buf) {
+            .Err(.Protocol) => (),
+            _ => assert false,
+        }
+        // The kernel installed 28 descriptors before setting MSG_CTRUNC.
+        // Check every slot is free, including holes above the first one.
+        let probes: Vec<i32> = []
+        for i in 0u64..28u64 {
+            let fd = Native.memfd(c"probe",1)
+            assert fd == next + i.to_i32()
+            probes.push(fd)
+        }
+        for fd in probes.view_of() { let _ = Native.close(fd) }
+    }
+}

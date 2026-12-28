@@ -52,6 +52,30 @@ pub fn timestamp_ns(socket: Handle, enabled: bool) needs { Native, std.Unsafe } 
     if Native.setsockopt(socket.fd, 1, 35, option, 4) < 0 { fail error() }
 }
 
+// recvmsg installs SCM_RIGHTS descriptors even when ancillary parsing fails.
+// Close every delivered descriptor before interpreting metadata. Linux closes
+// descriptors omitted by control truncation. SCM_PIDFD also installs an fd.
+priv fn close_received_fds(bytes: [u8]) needs { Native } {
+    let off = 0u64
+    while bytes.len() - off >= 16 {
+        let n = std.bytes.load_u64_le(bytes,off)
+        if n < 16 || n > bytes.len() - off { return }
+        let level = std.bytes.load_u32_le(bytes,off+8)
+        let kind = std.bytes.load_u32_le(bytes,off+12)
+        if level == 1 && (kind == 1 || kind == 4) {
+            let i = 16u64
+            while n - i >= 4 {
+                let fd = std.bytes.load_u32_le(bytes,off+i).to_i32()
+                if fd >= 0 { let _ = Native.close(fd) }
+                i += 4
+            }
+        }
+        let advance = (n + 7) & 0xfffffffffffffff8
+        if advance > bytes.len() - off { return }
+        off += advance
+    }
+}
+
 /// Receive one connected datagram, collecting UDP_GRO and timestamp control
 /// records. The payload buffer belongs to the caller and is borrowed only
 /// during this synchronous syscall. Truncated control data returns Protocol.
@@ -69,11 +93,13 @@ pub fn receive_metadata(socket: Handle, mut data: [u8]) -> (u64, i32, Ancillary)
     std.bytes.store_u64_le_slice(mut header, 64, data.len())
     loop {
         std.bytes.store_u64_le_slice(mut header, 40, 128)
-        let n = Native.recvmsg(socket.fd,p,0x40)
+        let n = Native.recvmsg(socket.fd,p,0x40000040) // MSG_CMSG_CLOEXEC | MSG_DONTWAIT
         if n >= 0 {
-            let flags = std.bytes.load_u32_le(header,48).to_i32()
+            // Hide the internal close-on-exec request from public message flags.
+            let flags = (std.bytes.load_u32_le(header,48) & 0xbfffffffu32).to_i32()
             let size = std.bytes.load_u64_le(header,40)
             if size > 128 { fail Error.Protocol }
+            close_received_fds(header[72..72+size])
             return (n.to_u64(), flags, parse_ancillary(header[72..72+size],flags)?)
         }
         let e = error()

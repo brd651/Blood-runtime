@@ -6,7 +6,6 @@ import io
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tarfile
 import zipfile
@@ -15,20 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 from verify import DEMOS, environment
 from audit_link import audit, require
-
-
-def inputs():
-    names = ["Makefile", "workspace.blood", ".gitignore", "VERSION", "README.md"]
-    for folder in ("host", "packages", "tests", "docs", "notices", "examples", "tools"):
-        for path in (ROOT / folder).rglob("*"):
-            name = path.relative_to(ROOT)
-            if any(p in (".blood", ".work", "__pycache__") for p in name.parts):
-                continue
-            if path.is_file() and path.suffix not in (".pyc", ".o", ".map"):
-                require(not path.is_symlink(), f"Unexpected symlink {name}")
-                names.append(name.as_posix())
-    return {name: ((ROOT / name).read_bytes(), 0o755 if (ROOT / name).stat().st_mode & 0o111
-                   else 0o644) for name in sorted(names)}
+from release import inputs, inventory, read_record, check_report
 
 
 def checksum_files(files):
@@ -57,15 +43,19 @@ def write_kit(target, prefix, files):
 
 
 def main():
-    blood, work, compiler = environment()
+    _, work, compiler = environment()
     version = (ROOT / "VERSION").read_text().strip()
     prefix = "blood-runtime-" + version
     dist = Path(os.environ.get("BRT_DIST", ROOT / ".work" / "dist")).resolve()
-    dist.mkdir(exist_ok=True, parents=True)
     directory = work / "static"
     link_info = audit(work, [directory / "flowcount"], [directory / name for name in DEMOS])
     require(link_info == json.loads((work / "links.json").read_text()), "Re-run make verify")
     files = inputs()
+    qualification = read_record(work / "qualification.json")
+    build = inventory(files, work, compiler, DEMOS)
+    require(build == read_record(work / "verification.json"), "Run make qualify on the current build")
+    check_report(qualification, build)
+    dist.mkdir(exist_ok=True, parents=True)
     source = dist / (prefix + "-source.zip")
     memory = dist / (prefix + "-memory.zip")
     kit = dist / (prefix + "-linux-x86_64.tar.gz")
@@ -79,13 +69,11 @@ def main():
     write_source(memory, prefix + "-memory", subset)
     for name in link_info:
         files["prebuilt/bin/" + name] = ((directory / name).read_bytes(), 0o755)
+    files["prebuilt/qualification.json"] = ((json.dumps(qualification, sort_keys=True, indent=2) + "\n").encode(), 0o644)
     for name in ("bfhost.o", "links.json"):
         files["prebuilt/" + name] = ((work / name).read_bytes(), 0o644)
-    build = {"runtime": version, "target": "linux-x86_64", "blood": compiler,
-             "compiler": subprocess.check_output([blood, "--version"], text=True).strip(),
-             "clang": subprocess.check_output([os.environ["BLOOD_CC"], "--version"],
-                                              text=True).splitlines()[0]}
-    files["prebuilt/build.json"] = ((json.dumps(build, indent=2) + "\n").encode(), 0o644)
+    metadata = {key: build[key] for key in ("runtime", "target", "blood", "compiler", "clang")}
+    files["prebuilt/build.json"] = ((json.dumps(metadata, indent=2) + "\n").encode(), 0o644)
     write_kit(kit, prefix, files)
     sums = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in [source, memory, kit])
     (dist / (prefix + "-SHA256SUMS")).write_text(sums)

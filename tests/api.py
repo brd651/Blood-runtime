@@ -11,6 +11,136 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "docs/api-1.0.txt"
+MANIFEST_BASELINE = ROOT / "docs/manifests-1.0.txt"
+
+
+class ManifestParser:
+    """Parse the restricted package manifest grammar used by runtime libraries."""
+    token = re.compile(r'\s+|//[^\n]*|"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z_0-9]*|[{}\[\]():.,]')
+
+    def __init__(self, source):
+        self.tokens = []
+        pos = 0
+        while pos < len(source):
+            match = self.token.match(source, pos)
+            if not match:
+                raise ValueError(f"Unsupported manifest syntax near {source[pos:pos+30]!r}")
+            t = match.group()
+            if not t.isspace() and not t.startswith("//"):
+                self.tokens.append(t)
+            pos = match.end()
+        self.i = 0
+
+    def take(self, expected=None):
+        if self.i == len(self.tokens):
+            raise ValueError("Unexpected end of manifest")
+        t = self.tokens[self.i]
+        self.i += 1
+        if expected is not None and t != expected:
+            raise ValueError(f"Expected {expected}, got {t}")
+        return t
+
+    def peek(self):
+        return self.tokens[self.i] if self.i < len(self.tokens) else None
+
+    def value(self):
+        t = self.take()
+        if t == "[":
+            values = []
+            while self.peek() != "]":
+                values.append(self.value())
+                if self.peek() != "]":
+                    self.take(",")
+            self.take("]")
+            return values
+        if t.startswith('"'):
+            return json.loads(t)
+        if t == ".":
+            name = self.take()
+            return {"variant": name, "fields": self.object() if self.peek() == "{" else {}}
+        if t in ("Dep", "Ffi", "Package"):
+            return {"type": t, "fields": self.object()}
+        if t in ("true", "false"):
+            return t == "true"
+        raise ValueError(f"Unsupported manifest value {t}")
+
+    def object(self):
+        self.take("{")
+        fields = {}
+        while self.peek() != "}":
+            key = self.take()
+            if key in fields or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", key):
+                raise ValueError(f"Invalid or duplicate field {key}")
+            self.take(":")
+            fields[key] = self.value()
+            if self.peek() == ",":
+                self.take(",")
+        self.take("}")
+        return fields
+
+    def parse(self):
+        result = self.value()
+        if self.peek() is not None or not isinstance(result, dict) or result.get("type") != "Package":
+            raise ValueError("Expected a single Package manifest")
+        return result["fields"]
+
+
+def manifest_line(source, version):
+    fields = ManifestParser(source).parse()
+    unknown = set(fields) - {"name", "version", "caps", "test_caps", "ffi", "deps", "entry"}
+    if unknown:
+        raise ValueError(f"Unsupported package fields {sorted(unknown)}")
+    if fields.get("version") != version:
+        raise ValueError("Package version does not match runtime")
+    if not isinstance(fields.get("name"), str) or not isinstance(fields.get("deps", []), list):
+        raise ValueError("Invalid name or dependency list")
+
+    def caps(values):
+        if not isinstance(values, list) or any(
+            not isinstance(v, dict) or set(v) != {"variant", "fields"} or v["fields"]
+            for v in values
+        ):
+            raise ValueError("Unsupported capability declaration")
+        return sorted(v["variant"] for v in values)
+    ffi = fields.get("ffi", {"type": "Ffi", "fields": {}})
+    if not isinstance(ffi, dict) or ffi.get("type") != "Ffi" or set(ffi["fields"]) - {"symbols"}:
+        raise ValueError("Unsupported FFI requirements")
+    symbols = ffi["fields"].get("symbols", [])
+    if not isinstance(symbols, list) or any(not isinstance(s, str) for s in symbols):
+        raise ValueError("Invalid FFI symbols")
+    deps = []
+    for dep in fields.get("deps", []):
+        if not isinstance(dep, dict) or dep.get("type") != "Dep":
+            raise ValueError("Unsupported dependency")
+        d = dict(dep["fields"])
+        if set(d) - {"name", "source", "allow_ffi", "caps"}:
+            raise ValueError("Unsupported dependency fields")
+        source = d.get("source")
+        if not isinstance(source, dict) or source.get("variant") != "Path" or set(source["fields"]) != {"path"}:
+            raise ValueError("Only local path dependencies are supported")
+        if (not isinstance(d.get("name"), str) or not isinstance(source["fields"]["path"], str)
+                or not isinstance(d.get("allow_ffi", False), bool)):
+            raise ValueError("Invalid dependency requirements")
+        deps.append({"name": d["name"], "path": source["fields"]["path"],
+                     "allow_ffi": d.get("allow_ffi", False), "caps": caps(d.get("caps", []))})
+    return {"name": fields["name"], "caps": caps(fields.get("caps", [])),
+            "ffi": sorted(symbols), "deps": sorted(deps, key=lambda d: d["name"]),
+            "entry": fields.get("entry")}
+
+
+def manifest_snapshot(root=ROOT):
+    version = (root / "VERSION").read_text().strip()
+    lines = []
+    for path in sorted((root / "packages").glob("*/package.blood")):
+        try:
+            line = manifest_line(path.read_text(), version)
+        except (ValueError, KeyError, TypeError) as e:
+            raise ValueError(f"{path}: {e}") from e
+        lines.append(path.parent.name + " | " + json.dumps(line, sort_keys=True, separators=(",", ":")))
+    if not lines:
+        raise ValueError("No runtime package manifests")
+    return sorted(lines)
+
 
 
 def blood(*args):
@@ -28,9 +158,7 @@ def snapshot():
     manifests = sorted((ROOT / "packages").glob("*/package.blood"))
     expected = set()
     for path in manifests:
-        manifest = path.read_text()
-        if f'version: "{version}"' not in manifest:
-            sys.exit(f"{path.relative_to(ROOT)} must use version {version}")
+        manifest_line(path.read_text(), version)
         expected.add(path.parent.relative_to(ROOT).as_posix())
 
     sigs = blood("map", "--sig", "--in", "packages", "--limit", "5000")["sigs"]
@@ -62,16 +190,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="record an intentional, reviewed API change")
     args = parser.parse_args()
+    if not args.write:
+        manifests = manifest_snapshot()
+        old_manifests = MANIFEST_BASELINE.read_text().splitlines()
+        if manifests != old_manifests:
+            print("\n".join(difflib.unified_diff(old_manifests, manifests, fromfile=MANIFEST_BASELINE.name,
+                                                 tofile="workspace manifests", lineterm="")))
+            sys.exit("Package requirements changed. Review compatibility before updating the baseline.")
     lines, packages, host = snapshot()
     if args.write:
         BASELINE.write_text("\n".join(lines) + "\n")
+        MANIFEST_BASELINE.write_text("\n".join(manifest_snapshot()) + "\n")
     old = BASELINE.read_text().splitlines()
     if old != lines:
         print("\n".join(difflib.unified_diff(old, lines, fromfile=BASELINE.name,
                                              tofile="workspace API", lineterm="")))
         sys.exit("Public API changed. Review compatibility before updating the baseline.")
-    print(f"PASS {packages} Blood API declarations and {host} Linux host exports")
+    print(f"PASS {packages} Blood API declarations, {host} Linux host exports and package requirements")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        sys.exit(f"Invalid API manifest or baseline: {exc}")

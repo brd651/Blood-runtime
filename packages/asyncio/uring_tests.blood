@@ -43,7 +43,10 @@ test "ring or fallback drains writes and closes safely" {
         let q = Queue.open(4,true)?
         let a = q.write(fd.to_i32(),0,b"hello") catch { _ => { assert false; 0u64 } }
         let b = q.write(fd.to_i32(),5,b"world") catch { _ => { assert false; 0u64 } }
-        let _ = q.cancel(a)
+        let submitted = q.cancel(a)
+        if q.backend() is .Ring { assert submitted }
+        else { assert !submitted }
+        assert !q.cancel(a) && !q.cancel(0) && !q.cancel(std.u64.MAX)
         let seen_a = false
         let seen_b = false
         while q.pending() > 0 {
@@ -52,6 +55,7 @@ test "ring or fallback drains writes and closes safely" {
             else { assert c.id == b && !seen_b && c.result == 5; seen_b = true }
         }
         assert seen_a && seen_b
+        assert !q.cancel(a) && !q.cancel(b)
         q.close() catch { _ => assert false }
         closefd(fd.to_u64())
     }

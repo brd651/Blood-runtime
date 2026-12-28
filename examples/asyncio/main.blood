@@ -23,7 +23,16 @@ priv fn exercise(mut q: brt_asyncio.Queue, fd: i32) -> bool
     false
 }
 
-priv fn stress(mut q: brt_asyncio.Queue, fd: i32) -> bool
+struct CancelStats {
+    attempted: u64 = 0,
+    submitted: u64 = 0,
+    cancelled: u64 = 0,
+    late_writes: u64 = 0,
+    duplicate_rejected: u64 = 0,
+    unknown_rejected: u64 = 0,
+}
+
+priv fn stress(mut q: brt_asyncio.Queue, fd: i32, mut stats: CancelStats) -> bool
     needs { brt_asyncio.Linux, std.Unsafe } {
     for round in 0u64..32u64 {
         let ids = [0u64; 32]
@@ -59,11 +68,21 @@ priv fn stress(mut q: brt_asyncio.Queue, fd: i32) -> bool
             }
         } else { return false }
         let cancel = q.write(fd,4096,[round.to_u8()]) catch { _ => return false }
-        let _ = q.cancel(cancel)
+        stats.attempted += 1
+        let submitted = q.cancel(cancel)
+        if submitted { stats.submitted += 1 }
+        if q.backend() is .Ring && !submitted { return false }
+        if !q.cancel(cancel) { stats.duplicate_rejected += 1 } else { return false }
+        if !q.cancel(0) && !q.cancel(cancel + 1) { stats.unknown_rejected += 2 } else { return false }
         let c = q.poll(true) catch { _ => return false }
         if c is .Some(done) {
             if done.id != cancel || (done.result != 1 && done.result != -125) { return false }
+            if submitted {
+                if done.result == -125 { stats.cancelled += 1 }
+                else { stats.late_writes += 1 }
+            }
         } else { return false }
+        if q.cancel(cancel) { return false }
     }
     // The anonymous file has a hole before the final cancellation write.
     let eof = q.read(fd,8192,16) catch { _ => return false }
@@ -78,7 +97,7 @@ priv fn stress(mut q: brt_asyncio.Queue, fd: i32) -> bool
 }
 
 pub fn main() -> u8 {
-    provide { brt_asyncio.Linux, std.Unsafe, std.sys.Env.Snapshot } {
+    provide { brt_asyncio.Linux, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc } {
         let args = std.os.args()
         let strict = false
         let heavy = false
@@ -96,9 +115,17 @@ pub fn main() -> u8 {
                 return 4
             }
         }
-        let valid = if heavy { stress(mut q,fd.to_i32()) } else { exercise(mut q,fd.to_i32()) }
+        let stats = CancelStats {}
+        let ring = q.backend() is .Ring
+        let valid = if heavy { stress(mut q,fd.to_i32(),mut stats) } else { exercise(mut q,fd.to_i32()) }
         let closed = (try q.close()).is_ok()
         let _ = brt_asyncio.Linux.call(3,fd.to_u64(),0,0,0,0,0)
+        if heavy && strict {
+            let backend = if ring { "ring" } else { "blocking" }
+            let validity = if valid && closed { "true" } else { "false" }
+            let closure = if closed { "true" } else { "false" }
+            std.os.print("{\"backend\":\"$backend\",\"cancel_attempted\":${stats.attempted},\"cancel_submitted\":${stats.submitted},\"cancelled\":${stats.cancelled},\"late_writes\":${stats.late_writes},\"duplicate_rejected\":${stats.duplicate_rejected},\"unknown_rejected\":${stats.unknown_rejected},\"closed\":$closure,\"valid\":$validity}\n") catch { _ => return 6 }
+        }
         if valid && closed { 0 } else { 5 }
     }
 }

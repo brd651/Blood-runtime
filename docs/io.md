@@ -1,4 +1,4 @@
-# brt_io 1.0.0
+# brt_io 1.0.1
 
 Linux x86-64 descriptor and IPC helpers. The package uses native calls through a local FFI boundary. Use a local path dependency with native access and provide the Native and std.Unsafe services in the application. Review the package before granting native access.
 
@@ -88,3 +88,10 @@ Run `offload_demo` with no arguments for a local scatter/gather check. The
 optional `--udp4` and `--udp6` checks enable GSO, GRO and timestamps on
 loopback, verify the payload and require a kernel timestamp. They accept
 separate datagrams when Linux chooses to deliver the segments individually.
+
+### Unexpected descriptor control messages
+
+`receive_metadata` requests close-on-exec for received descriptors and
+closes any SCM_RIGHTS or SCM_PIDFD descriptors delivered with the datagram
+before parsing timestamps or GRO metadata. Truncated control data returns
+`Error.Protocol`. Use `receive_handle` for explicit descriptor transfer.

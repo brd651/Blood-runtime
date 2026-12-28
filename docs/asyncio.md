@@ -59,3 +59,11 @@ Run `asyncio_demo --stress` for 32 rounds of 32 outstanding writes, ID-based
 completion matching, copied-buffer lifetime checks, cancellation races, partial
 reads, EOF and a bad descriptor. Use `--ring --stress` or `--ring-strict --stress`
 to require the real kernel backend. Exit 77 indicates unavailable io_uring.
+
+The strict stress command prints one JSON object on success or validation
+failure. Fields are `backend`, `cancel_attempted`, `cancel_submitted`,
+`cancelled`, `late_writes`, `duplicate_rejected`, `unknown_rejected`, `closed` and
+`valid`. Strict mode requires every first cancellation request to be submitted.
+Each submitted request is accounted for by either a cancelled original
+completion or a successful late write. The kernel may choose either outcome.
+The strict command exits 77 if io_uring is unavailable, before printing JSON.

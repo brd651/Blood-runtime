@@ -17,5 +17,5 @@ api:
 qualify: verify
 	$(PYTHON) tests/qualify.py
 
-package: verify
+package: qualify
 	$(PYTHON) tools/package.py
