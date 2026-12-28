@@ -1,5 +1,5 @@
 Package {
-    name: "brt_scheduler", version: "1.10.0", caps: [.Scheduler, .Fs]
+    name: "brt_scheduler", version: "1.11.0", caps: [.Scheduler, .Fs]
     deps: [
         Dep { name: "brt_system", source: .Path { path: "../system" }, allow_ffi: true },
         Dep { name: "brt_topology", source: .Path { path: "../topology" }, caps: [.Fs], allow_ffi: true }

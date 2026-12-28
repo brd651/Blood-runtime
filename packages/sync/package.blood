@@ -1,4 +1,4 @@
 Package {
-    name: "brt_sync", version: "1.10.0"
+    name: "brt_sync", version: "1.11.0"
     deps: [Dep { name: "brt_executor", source: .Path { path: "../executor" }, allow_ffi: true }]
 }

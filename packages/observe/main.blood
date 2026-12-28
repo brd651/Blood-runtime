@@ -1,0 +1,79 @@
+namespace brt_observe
+
+@derive(Copy, std.Eq)
+pub enum Kind { Dispatch, Wait, Contended, Reserve, Release, Complete, Cancel, Failure }
+
+@derive(Copy)
+pub struct Event {
+ pub task: Option<brt_executor.Task>, pub kind: Kind, pub at: u64, pub amount: u64
+}
+pub const CAPACITY: u64 = 256
+
+pub struct Trace {
+ priv ring: [Event; 256], priv next: u64, priv len: u64,
+ priv totals: [u64; 8], priv live: u64, priv peak: u64,
+ priv waits: brt_metrics.Histogram, priv latency: brt_metrics.Histogram
+}
+
+pub fn Trace.new() -> Trace {
+ let empty = Event { task: .None, kind: .Dispatch, at: 0, amount: 0 }
+ Trace { ring: [empty; 256], next: 0, len: 0, totals: [0u64;8], live: 0, peak: 0,
+         waits: brt_metrics.Histogram.new(), latency: brt_metrics.Histogram.new() }
+}
+priv fn index(k: Kind) -> u64 {
+ match k {
+  .Dispatch => 0, .Wait => 1, .Contended => 2, .Reserve => 3,
+  .Release => 4, .Complete => 5, .Cancel => 6, .Failure => 7,
+ }
+}
+// Amount is bytes for reserve/release, nanoseconds for wait/dispatch.
+// Invalid accounting events leave the trace unchanged.
+pub fn Trace.record(mut t: Trace, e: Event) -> bool {
+ if e.kind == .Reserve {
+  if e.amount > std.u64.MAX - t.live { return false }
+  t.live += e.amount
+  if t.live > t.peak { t.peak = t.live }
+ }
+ if e.kind == .Release {
+  if e.amount > t.live { return false }
+  t.live -= e.amount
+ }
+ if e.kind == .Wait { t.waits.record(e.amount) }
+ if e.kind == .Dispatch { t.latency.record(e.amount) }
+ let k = index(e.kind)
+ if t.totals[k] < std.u64.MAX { t.totals[k] += 1 }
+ t.ring[t.next] = e
+ t.next = (t.next + 1) % CAPACITY
+ if t.len < CAPACITY { t.len += 1 }
+ true
+}
+pub fn Trace.len(t: Trace) -> u64 { t.len }
+// Index zero is the oldest retained event.
+pub fn Trace.event(t: Trace, i: u64) -> Option<Event> {
+ if i >= t.len { return .None }
+ .Some(t.ring[(t.next + CAPACITY - t.len + i) % CAPACITY])
+}
+pub fn Trace.count(t: Trace, k: Kind) -> u64 { t.totals[index(k)] }
+pub fn Trace.live_bytes(t: Trace) -> u64 { t.live }
+pub fn Trace.peak_bytes(t: Trace) -> u64 { t.peak }
+pub fn Trace.wait_total_ns(t: Trace) -> u64 { t.waits.total() }
+pub fn Trace.wait_percentile(t: Trace, p: u64) -> Option<u64> { t.waits.percentile(p) }
+pub fn Trace.latency_percentile(t: Trace, p: u64) -> Option<u64> { t.latency.percentile(p) }
+
+// Compare measurements in the same units. Tolerance is an allowed increase
+// in basis points. A zero baseline only accepts zero.
+priv fn sat_mul(a: u64, b: u64) -> u64 {
+ if a != 0 && b > std.u64.MAX / a { std.u64.MAX } else { a * b }
+}
+priv fn sat_add(a: u64, b: u64) -> u64 {
+ if b > std.u64.MAX - a { std.u64.MAX } else { a + b }
+}
+pub fn regression(baseline: u64, observed: u64, tolerance_bps: u64) -> bool {
+ if observed <= baseline { return false }
+ if baseline == 0 { return true }
+ // floor(baseline * tolerance_bps / 10000) without overflowing.
+ let q = sat_mul(baseline / 10000, tolerance_bps)
+ let r = baseline % 10000
+ let tail = sat_add(sat_mul(r, tolerance_bps / 10000), (r * (tolerance_bps % 10000)) / 10000)
+ observed - baseline > sat_add(q,tail)
+}

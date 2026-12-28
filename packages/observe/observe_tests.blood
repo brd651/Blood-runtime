@@ -1,0 +1,27 @@
+namespace brt_observe
+test "trace accounts bytes and rejects invalid releases" {
+ let t = Trace.new()
+ assert t.record(Event { task: .None, kind: .Reserve, at: 1, amount: 64 })
+ assert !t.record(Event { task: .None, kind: .Release, at: 2, amount: 65 })
+ assert t.live_bytes() == 64 && t.peak_bytes() == 64
+ assert t.record(Event { task: .None, kind: .Release, at: 3, amount: 64 })
+ assert t.live_bytes() == 0 && t.count(.Release) == 1
+}
+test "trace wraps in chronological order and measures latency" {
+ let t = Trace.new()
+ for i in 0u64..300u64 {
+  assert t.record(Event { task: .None, kind: .Dispatch, at: i, amount: 8 })
+ }
+ assert t.len() == 256 && t.count(.Dispatch) == 300
+ assert t.event(0) is .Some(e) && e.at == 44
+ assert t.latency_percentile(99) is .Some(8)
+ assert t.event(256).is_none()
+}
+test "regression tolerance and waits" {
+ assert !regression(100,110,1000)
+ assert regression(100,111,1000)
+ assert regression(0,1,0)
+ let t = Trace.new()
+ assert t.record(Event { task: .None, kind: .Wait, at: 1, amount: 16 })
+ assert t.wait_total_ns() == 16 && t.wait_percentile(50) is .Some(16)
+}

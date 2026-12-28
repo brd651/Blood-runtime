@@ -12,6 +12,7 @@ PROBES = {
     "scheduler_demo": "--stress",
     "sync_demo": "--stress",
     "transport_demo": "--stress",
+    "observe_demo": "--stress",
 }
 
 
@@ -49,6 +50,12 @@ def check_features(results):
     require(positive(results["sync_demo"]["elapsed_ns"]), results["sync_demo"])
     fields(results["transport_demo"], suite="transport", passed=True, relay_rounds=1000, bytes=5000,
                                       accepted=8, buffer_leases=1000, cancelled=True)
+    fields(results["observe_demo"], suite="observe", passed=True, rounds=1000, dispatches=3000, waits=1000,
+                                    completed=1000, cancelled=1000, failures=1000, contentions=1000,
+                                    peak_bytes=64, live_bytes=0, retained=256)
+    trace = results["observe_demo"]
+    require(positive(trace["elapsed_ns"]) and 0 <= trace["latency_p50_ns"] <= trace["latency_p99_ns"] and
+            0 <= trace["wait_p99_ns"] <= trace["wait_total_ns"], trace)
 
 
 def check_hardware(sample, require_multi=False):

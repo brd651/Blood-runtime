@@ -34,6 +34,10 @@ def fixture():
                        elapsed_ns=100),
         transport_demo=dict(suite="transport", passed=True, relay_rounds=1000, bytes=5000, accepted=8,
                             buffer_leases=1000, cancelled=True),
+        observe_demo=dict(suite="observe", passed=True, rounds=1000, dispatches=3000, waits=1000,
+                          completed=1000, cancelled=1000, failures=1000, contentions=1000, peak_bytes=64,
+                          live_bytes=0, retained=256, latency_p50_ns=10, latency_p99_ns=16, wait_p99_ns=32,
+                          wait_total_ns=1000, elapsed_ns=2000),
     )
 
 

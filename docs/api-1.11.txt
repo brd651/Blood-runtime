@@ -1,0 +1,22 @@
+brt_executor.Eq_for_Phase | impl std.Eq for brt_executor.Phase
+brt_executor.Executor.inspect | pub fn Executor.inspect(e: Executor, t: Task) -> Option<TaskInfo>
+brt_executor.Executor.list | pub fn Executor.list(e: Executor, mut dest: Vec<TaskInfo>)
+brt_executor.Phase | @derive(Copy, std.Eq) pub enum Phase { Ready, Running, Sleeping, Waiting, Finished }
+brt_executor.TaskInfo | @derive(Copy) pub struct TaskInfo { pub task: Task, pub parent: Option<Task>, pub phase: Phase, pub value: u64, pub deadline: Option<u64>, pub key: Option<u64>, pub cancelled: bool, pub result: Option<Outcome>, }
+brt_loop.Driver.list | pub fn Driver.list(d: Driver, mut dest: Vec<brt_executor.TaskInfo>)
+brt_observe.CAPACITY | pub const CAPACITY: u64 = 256
+brt_observe.Eq_for_Kind | impl std.Eq for brt_observe.Kind
+brt_observe.Event | @derive(Copy) pub struct Event { pub task: Option<brt_executor.Task>, pub kind: Kind, pub at: u64, pub amount: u64 }
+brt_observe.Kind | @derive(Copy, std.Eq) pub enum Kind { Dispatch, Wait, Contended, Reserve, Release, Complete, Cancel, Failure }
+brt_observe.Trace | pub struct Trace { priv ring: [Event; 256], priv next: u64, priv len: u64, priv totals: [u64; 8], priv live: u64, priv peak: u64, priv waits: brt_metrics.Histogram, priv latency: brt_metrics.Histogram }
+brt_observe.Trace.count | pub fn Trace.count(t: Trace, k: Kind) -> u64
+brt_observe.Trace.event | pub fn Trace.event(t: Trace, i: u64) -> Option<Event>
+brt_observe.Trace.latency_percentile | pub fn Trace.latency_percentile(t: Trace, p: u64) -> Option<u64>
+brt_observe.Trace.len | pub fn Trace.len(t: Trace) -> u64
+brt_observe.Trace.live_bytes | pub fn Trace.live_bytes(t: Trace) -> u64
+brt_observe.Trace.new | pub fn Trace.new() -> Trace
+brt_observe.Trace.peak_bytes | pub fn Trace.peak_bytes(t: Trace) -> u64
+brt_observe.Trace.record | pub fn Trace.record(mut t: Trace, e: Event) -> bool
+brt_observe.Trace.wait_percentile | pub fn Trace.wait_percentile(t: Trace, p: u64) -> Option<u64>
+brt_observe.Trace.wait_total_ns | pub fn Trace.wait_total_ns(t: Trace) -> u64
+brt_observe.regression | pub fn regression(baseline: u64, observed: u64, tolerance_bps: u64) -> bool

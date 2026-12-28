@@ -1,0 +1,8 @@
+Package {
+    name: "brt_observe", version: "1.11.0"
+
+    deps: [
+        Dep { name: "brt_metrics", source: .Path { path: "../metrics" } },
+        Dep { name: "brt_executor", source: .Path { path: "../executor" } }
+    ]
+}

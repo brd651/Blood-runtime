@@ -1,0 +1,73 @@
+namespace observe_demo
+
+priv fn record(mut trace: brt_observe.Trace, task: brt_executor.Task,
+               kind: brt_observe.Kind, amount: u64) -> bool needs { std.sys.Clock } {
+ trace.record(brt_observe.Event { task: .Some(task), kind, at: std.sys.Clock.now(), amount })
+}
+priv fn round(mut e: brt_executor.Executor, mut t: brt_observe.Trace) -> bool needs { std.sys.Clock } {
+ let .Some(task) = e.spawn(1,.None) else { return false }
+ if !(e.inspect(task) is .Some(info) && info.phase == .Ready) { return false }
+ let start = std.sys.Clock.now()
+ let .Some(d) = e.dispatch() else { return false }
+ if d.task != task || !record(mut t,task,.Dispatch,std.sys.Clock.now().wrapping_sub(start)) { return false }
+ if !record(mut t,task,.Reserve,64) || !record(mut t,task,.Contended,1) { return false }
+ let waiting = std.sys.Clock.now()
+ if !e.wait(task,7) || !(e.inspect(task) is .Some(info) && info.phase == .Waiting) { return false }
+ if !e.notify_one(7) || !record(mut t,task,.Wait,std.sys.Clock.now().wrapping_sub(waiting)) { return false }
+ let start2 = std.sys.Clock.now()
+ let .Some(resumed) = e.dispatch() else { return false }
+ if resumed.task != task || !record(mut t,task,.Dispatch,std.sys.Clock.now().wrapping_sub(start2)) { return false }
+ if !e.finish(task,.Completed) || !(e.join(task) is .Some(.Completed)) { return false }
+ if !record(mut t,task,.Complete,0) || !record(mut t,task,.Release,64) { return false }
+ let .Some(cancelled) = e.spawn(2,.None) else { return false }
+ if !e.cancel(cancelled) || !(e.join(cancelled) is .Some(.Cancelled)) { return false }
+ if !record(mut t,cancelled,.Cancel,0) { return false }
+ let .Some(failed) = e.spawn(3,.None) else { return false }
+ let start3 = std.sys.Clock.now()
+ let .Some(last) = e.dispatch() else { return false }
+ if last.task != failed || !record(mut t,failed,.Dispatch,std.sys.Clock.now().wrapping_sub(start3)) { return false }
+ if !e.finish(failed,.Failed) || !(e.join(failed) is .Some(.Failed)) { return false }
+ record(mut t,failed,.Failure,0)
+}
+priv fn run(rounds: u64) -> Option<brt_observe.Trace> needs { std.sys.Clock } {
+ let .Some(e) = brt_executor.Executor.new(4) else { return .None }
+ let t = brt_observe.Trace.new()
+ for _ in 0..rounds {
+  if !round(mut e,mut t) { return .None }
+ }
+ if t.count(.Dispatch) != 3*rounds || t.count(.Wait) != rounds ||
+    t.count(.Complete) != rounds || t.count(.Cancel) != rounds ||
+    t.count(.Failure) != rounds || t.count(.Reserve) != rounds ||
+    t.count(.Release) != rounds || t.count(.Contended) != rounds ||
+    t.live_bytes() != 0 || t.peak_bytes() != 64 { return .None }
+ .Some(t)
+}
+pub fn main() -> u8 {
+ provide { std.sys.Env.Snapshot, std.sys.SystemStdio, std.sys.Clock.Live } {
+  let args = std.os.args()
+  if args.len() == 0 {
+   if run(1).is_some() { 0 } else { 1 }
+  } else if args.len() == 1 && args[0] == "--stress" {
+   let rounds = 1000u64
+   let start = std.sys.Clock.now()
+   let .Some(t) = run(rounds) else { return 2 }
+   let elapsed = std.sys.Clock.now().wrapping_sub(start)
+   let p50 = t.latency_percentile(50) ?? 0
+   let p99 = t.latency_percentile(99) ?? 0
+   let wait99 = t.wait_percentile(99) ?? 0
+   let dispatch = t.count(.Dispatch)
+   let waits = t.count(.Wait)
+   let completed = t.count(.Complete)
+   let cancelled = t.count(.Cancel)
+   let failures = t.count(.Failure)
+   let contentions = t.count(.Contended)
+   let peak = t.peak_bytes()
+   let live = t.live_bytes()
+   let retained = t.len()
+   let wait_total = t.wait_total_ns()
+   let json = "{\"suite\":\"observe\",\"passed\":true,\"rounds\":$rounds,\"dispatches\":$dispatch,\"waits\":$waits,\"completed\":$completed,\"cancelled\":$cancelled,\"failures\":$failures,\"contentions\":$contentions,\"peak_bytes\":$peak,\"live_bytes\":$live,\"retained\":$retained,\"latency_p50_ns\":$p50,\"latency_p99_ns\":$p99,\"wait_p99_ns\":$wait99,\"wait_total_ns\":$wait_total,\"elapsed_ns\":$elapsed}\n"
+   std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 3 }
+   0
+  } else { 4 }
+ }
+}

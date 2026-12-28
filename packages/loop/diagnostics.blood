@@ -1,0 +1,6 @@
+namespace brt_loop
+
+/// Includes terminal tasks until the user joins them.
+pub fn Driver.list(d: Driver, mut dest: Vec<brt_executor.TaskInfo>) {
+    d.tasks.list(mut dest)
+}

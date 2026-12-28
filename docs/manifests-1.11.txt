@@ -1,0 +1,1 @@
+observe | {"caps":[],"deps":[{"allow_ffi":false,"caps":[],"name":"brt_executor","path":"../executor"},{"allow_ffi":false,"caps":[],"name":"brt_metrics","path":"../metrics"}],"entry":null,"ffi":[],"name":"brt_observe"}

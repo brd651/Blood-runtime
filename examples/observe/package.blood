@@ -1,0 +1,8 @@
+Package {
+    name: "observe_demo", entry: "observe_demo.main", caps: [.Env, .Stdio, .Clock]
+
+    deps: [
+        Dep { name: "brt_observe", source: .Path { path: "../../packages/observe" } },
+        Dep { name: "brt_executor", source: .Path { path: "../../packages/executor" } }
+    ]
+}
