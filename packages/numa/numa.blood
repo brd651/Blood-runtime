@@ -6,6 +6,7 @@ pub extern service Linux {
     fn free(p: u64) = "free"
     fn errno() -> u64 = "__errno_location"
 }
+@derive(Copy)
 pub enum Error { Invalid, Bounds, Os { code: i32 } }
 priv fn error() -> Error needs { Linux, std.Unsafe } {
     Error.Os { code: std.ffi.Ptr.from_raw<i32>(Linux.errno()).read() }

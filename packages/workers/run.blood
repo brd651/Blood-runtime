@@ -1,5 +1,6 @@
 namespace brt_workers
 
+@derive(Copy)
 pub struct Counts { pub completed: u64, pub failed: u64 }
 
 pub fn checked_run(items: u64, workers: u64, job: |u64| -> bool from {}) -> Option<Counts> needs { std.tasks.Tasks } {

@@ -2,6 +2,7 @@ namespace brt_process
 
 
 // A timeout on an individual attempt is enforced by the standard process service.
+@derive(Copy)
 pub struct RetryPolicy {
     pub attempts: u64 = 1,
     pub initial_ns: u64 = 10000000,
@@ -56,6 +57,7 @@ priv fn request_stop(child: std.sys.IoChild) -> bool
     true
 }
 
+@derive(Copy)
 pub struct StopReport {
     pub status: std.sys.Exit,
     pub escalated: bool,

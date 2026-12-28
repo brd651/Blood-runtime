@@ -12,6 +12,7 @@ pub fn udp_gro(socket: Handle, enabled: bool) needs { Native, std.Unsafe } fails
 }
 
 /// Linux x86-64 cmsghdrs use 8-byte alignment. Reject malformed lengths.
+@derive(Copy)
 pub struct Ancillary { pub gro_size: Option<u16>, pub timestamp_ns: Option<u64> }
 
 pub fn parse_ancillary(bytes: [u8], flags: i32) -> Ancillary fails { Error } {

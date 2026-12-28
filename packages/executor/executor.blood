@@ -12,7 +12,6 @@ priv enum State { Free, Ready, Running, Sleeping, Waiting, TimedWaiting, Termina
 @derive(Copy, std.Eq)
 pub enum WakeReason { Notification, Timeout }
 
-@derive(Copy)
 priv struct Slot {
     state: State = .Free,
     serial: u64 = 0,

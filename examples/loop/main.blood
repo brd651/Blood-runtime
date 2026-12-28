@@ -53,11 +53,11 @@ priv fn pressure(mut d: brt_loop.Driver, wakes: [brt_events.Wake], mut q: brt_as
 priv fn run(wakes: [brt_events.Wake]) -> bool
     needs { std.sys.Stdio, std.os.Libc, brt_io.Native, brt_events.Native, brt_asyncio.Linux, std.Unsafe } {
     let f = brt_io.memory_file() catch { error => { report_io_failure(error,"loop: brt_io.memory_file"); return false } }
-    defer { let _ = try brt_io.close(move f) }
+    defer { brt_io.close(move f) catch { e => report_io_failure(e,"brt_io.close(f)") } }
     let q = brt_asyncio.Queue.open(8,false) catch { error => { report_ring_failure(error,"loop: brt_asyncio.Queue.open"); return false } }
     let d = brt_loop.Driver.new(wakes.len()+2) catch { _error => {
         report_failure("loop: Driver.new")
-        let _ = try q.close()
+        q.close() catch { e => report_ring_failure(e,"q.close") }
         return false
     } }
     let ok = pressure(mut d,wakes,mut q,f)
@@ -96,8 +96,8 @@ pub fn main() -> u8 {
 test "readable streams resume their owner and a timeout leaves the other active" {
     provide { std.os.Libc, brt_events.Native, brt_io.Native, std.Unsafe } {
         let (a,b) = brt_io.socket_pair()?
-        defer { let _ = try brt_io.close(move a) }
-        defer { let _ = try brt_io.close(move b) }
+        defer { assert (try brt_io.close(move a)).is_ok() }
+        defer { assert (try brt_io.close(move b)).is_ok() }
         let d = brt_loop.Driver.new(2)?
         defer brt_loop.Driver.close(move d)
         let .Some(x) = d.spawn(0,.None) else { assert false; return }

@@ -42,6 +42,7 @@ pub fn discover(mask: brt_system.CpuMask) -> Topology needs { std.sys.Fs } {
     Topology { cpus }
 }
 
+@derive(Copy)
 pub enum Policy { Compact, Spread, PhysicalFirst }
 pub struct Plan { pub cpus: Vec<u64>, pub limited: bool }
 

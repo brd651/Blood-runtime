@@ -14,8 +14,7 @@ priv fn parse_nodes(text: str) -> Option<u64> {
  let key = "Mems_allowed_list:"
  if text.len() < key.len() { return .None }
  for i in 0..(text.len() - key.len() + 1) {
-  let matches = true
-  for j in 0..key.len() { if text.byte(i+j) != key.byte(j) { matches = false; break } }
+  let matches = for j in 0..key.len() { if text.byte(i+j) != key.byte(j) { break false } } else { true }
   if !matches { continue }
   let p = i + key.len()
   while p < text.len() && (text.byte(p) == 32 || text.byte(p) == 9) { p += 1 }
@@ -68,7 +67,9 @@ priv fn parser_self_check() -> bool {
  true
 }
 
+@derive(Copy)
 priv struct Job { cpu: u64, node: u64, second: Option<u64> }
+@derive(Copy)
 priv struct Outcome {
  ok: bool, restored: bool, errno: Option<u64>, elapsed: u64, checksum: u64
 }

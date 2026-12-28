@@ -3,6 +3,7 @@ namespace brt_atomic
 /// SPSC queue stored in a shared mapping. Each operation receives a live pin
 /// on the same region. The region consists of head, tail and capacity words
 /// followed by capacity payload words. Initialize with exclusive access.
+@derive(Copy)
 pub struct SharedQueue { priv offset: u64, priv capacity: u64 }
 
 pub fn SharedQueue.at(pin: std.SharedRwPin, offset: u64, capacity: u64) -> Option<SharedQueue> {

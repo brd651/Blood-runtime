@@ -23,3 +23,11 @@ test "poll conversion rounds up and saturates at the epoll limit" {
     assert after(9, std.u64.MAX).at_ns == std.u64.MAX
     assert after(0, 2000000000000001).poll_ms(0) == 2000000001
 }
+
+test "copying an interval preserves its phase without sharing state" {
+    let a = interval(1,4) ?? fail std.NotFound {}
+    let b = a
+    assert a.poll(13) is .Some(Tick { due_ns: 13, skipped: 2 })
+    assert b.poll(5) is .Some(Tick { due_ns: 5, skipped: 0 })
+    assert a.poll(9).is_none() && b.poll(9).is_some()
+}

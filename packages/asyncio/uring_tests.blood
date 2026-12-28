@@ -15,43 +15,36 @@ test "setup metadata allocation failures preserve errno" {
     }
 }
 
+// The failure probes own any mappings they unexpectedly acquire.
+priv fn probe_mapping(fd: u64, single: bool, cqoff: u64, sqeoff: u64)
+    needs { Linux, std.Unsafe } fails { Error } {
+    let m = map_rings(fd,4096,4096,4096,single,cqoff,sqeoff)?
+    unmap_all(move m)
+}
+
 test "mapping failures preserve errno and reclaim every acquired mapping" {
     provide { Linux, std.Unsafe, std.sys.SystemFs } {
         let fd = Linux.call(319,c"brt-mapping-test".as_ptr(),1,0,0,0,0)
         assert fd >= 0
         defer closefd(fd.to_u64())
         assert Linux.call(77,fd.to_u64(),4096,0,0,0,0) == 0
-        match try map_rings(0xffffffffffffffff,4096,4096,4096,false,0,0) {
-            .Err(.Os { code: 9 }) => (),
-            .Err(_) => assert false,
-            .Ok(m) => { unmap_all(m); assert false },
-        }
-        match try map_rings(fd.to_u64(),4096,4096,4096,false,1,0) {
-            .Err(.Os { code: 22 }) => (),
-            .Err(_) => assert false,
-            .Ok(m) => { unmap_all(m); assert false },
-        }
-        match try map_rings(fd.to_u64(),4096,4096,4096,false,0,1) {
-            .Err(.Os { code: 22 }) => (),
-            .Err(_) => assert false,
-            .Ok(m) => { unmap_all(m); assert false },
-        }
-        match try map_rings(fd.to_u64(),4096,4096,4096,true,0,1) {
-            .Err(.Os { code: 22 }) => (),
-            .Err(_) => assert false,
-            .Ok(m) => { unmap_all(m); assert false },
-        }
+        assert (try probe_mapping(0xffffffffffffffff,false,0,0)) is .Err(.Os { code: 9 })
+        assert (try probe_mapping(fd.to_u64(),false,1,0)) is .Err(.Os { code: 22 })
+        assert (try probe_mapping(fd.to_u64(),false,0,1)) is .Err(.Os { code: 22 })
+        assert (try probe_mapping(fd.to_u64(),true,0,1)) is .Err(.Os { code: 22 })
         // A stale mapping from any failed stage still names the test memfd.
         let after_failure = std.sys.Fs.read_text("/proc/self/maps")?
         assert !after_failure.contains("memfd:brt-mapping-test")
-        let m = map_rings(fd.to_u64(),4096,4096,4096,true,0,0)?
-        let live = std.sys.Fs.read_text("/proc/self/maps")?
-        assert live.contains("memfd:brt-mapping-test")
-        assert m.sq == m.cq && m.cqsize == 0
-        unmap_all(m)
+        {
+            let m = map_rings(fd.to_u64(),4096,4096,4096,true,0,0)?
+            defer unmap_all(move m)
+            let live = std.sys.Fs.read_text("/proc/self/maps")?
+            assert live.contains("memfd:brt-mapping-test")
+            assert m.sq == m.cq && m.cqsize == 0
+        }
         let separate = map_rings(fd.to_u64(),4096,4096,4096,false,0,0)?
         assert separate.sq != separate.cq && separate.cq != separate.sqes
-        unmap_all(separate)
+        unmap_all(move separate)
         let after_close = std.sys.Fs.read_text("/proc/self/maps")?
         assert !after_close.contains("memfd:brt-mapping-test")
     }
@@ -117,15 +110,11 @@ test "failed completion drain reports the error and releases mappings" {
         let q = empty_queue(slots,1)
         q.fd = fd.to_u64()
         q.ring = true
-        q.sq = m.sq
-        q.sqsize = m.sqsize
-        q.cq = m.cq
-        q.sqes = m.sqes
-        q.esize = m.esize
-        q.cqhead = m.cq
-        q.cqtail = m.cq+4
-        q.cqmask = m.cq+8
-        q.cqes = m.cq+16
+        adopt_maps(mut q,move m)
+        q.cqhead = q.cq
+        q.cqtail = q.cq+4
+        q.cqmask = q.cq+8
+        q.cqes = q.cq+16
         // One completed payload and an unexpected request completion
         // force an error after the ready slot is collected.
         wide(slots+8,payload)

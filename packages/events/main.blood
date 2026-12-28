@@ -14,6 +14,7 @@ shareable extern service Native {
  fn free(p: u64) = "free"
  fn errno() -> u64 = "__errno_location"
 }
+@derive(Copy)
 pub enum Error { Os { code: i32 }, Invalid, Full, Stale }
 priv fn error() -> Error needs { Native, std.Unsafe } {
  Error.Os { code: std.ffi.Ptr.from_raw<i32>(Native.errno()).read() }
@@ -30,6 +31,7 @@ pub const INFINITE: i32 = -1
 pub struct Registration { priv owner: u64, priv slot: u64, priv generation: u32 }
 @derive(Copy)
 pub struct Event { pub registration: Registration, pub flags: u32 }
+@derive(Copy)
 priv struct Slot { fd: i32, generation: u32, active: bool, interests: u32 }
 
 pub linear struct Poller { priv id: u64, priv ep: i32, priv capacity: u64, priv slots: Vec<Slot>, priv free_slots: Vec<u64>, priv scratch: u64 }

@@ -28,6 +28,7 @@ priv fn report_failure(operation: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("Failed: $operation")
 }
 
+@derive(Copy)
 struct Checks {
  isolation: bool = false, retry: bool = false, probe: bool = false,
  stale: bool = false, grace: bool = false, unknown: bool = false, io: bool = false,

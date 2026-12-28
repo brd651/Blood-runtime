@@ -14,8 +14,7 @@ priv fn first_node() -> Option<u64> needs { std.sys.Stdio, std.sys.Fs } {
  let key = "Mems_allowed_list:"
  if status.len() < key.len() { return .None }
  for i in 0..status.len()-key.len()+1 {
-  let matches = true
-  for j in 0..key.len() { if status.byte(i+j) != key.byte(j) { matches = false; break } }
+  let matches = for j in 0..key.len() { if status.byte(i+j) != key.byte(j) { break false } } else { true }
   if matches {
    let p = i + key.len()
    while p < status.len() && (status.byte(p) == 32 || status.byte(p) == 9) { p += 1 }

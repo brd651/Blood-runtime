@@ -2,6 +2,7 @@ namespace brt_numa
 
 priv fn exercise_pool(mut p: LeasePool) -> bool needs { std.Unsafe } fails { Error } {
     let a = p.acquire()?
+    let alias = a
     let b = p.acquire()?
     if p.in_use() != 2 || !(try p.acquire()).is_err() { return false }
     let data = [0u8;4]
@@ -10,7 +11,7 @@ priv fn exercise_pool(mut p: LeasePool) -> bool needs { std.Unsafe } fails { Err
     if !p.release(a) || p.release(a) || p.read(a,0,mut data) { return false }
     let c = p.acquire()?
     if !p.read(c,0,mut data) || data != [0u8;4] { return false }
-    if p.write(a,0,[1u8]) || !p.write(c,0,[5u8]) { return false }
+    if p.write(alias,0,[1u8]) || p.release(alias) || !p.write(c,0,[5u8]) { return false }
     p.release(b) && p.release(c) && p.in_use() == 0
 }
 

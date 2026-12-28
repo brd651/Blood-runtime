@@ -2,13 +2,11 @@ namespace brt_asyncio
 
 /// Request cancellation. Collect the original completion before reusing its storage.
 pub fn Queue.cancel(mut q: Queue, id: u64) -> bool needs { Linux, std.Unsafe } {
-    if id == 0 || q.controls >= q.capacity { return false }
-    let found = false
-    for i in 0u32..q.capacity {
+    if !q.ring || id == 0 || q.controls >= q.capacity { return false }
+    let request = for i in 0u32..q.capacity {
         let s = slot(q,i)
-        if word(s+24) == 1 && get64(s) == id && get64(s+16) == 0 { found = true }
-    }
-    if !found || !q.ring { return false }
+        if word(s+24) == 1 && get64(s) == id && get64(s+16) == 0 { break s }
+    } else { return false }
     let tail = acquire(q.sqtail)
     if tail.wrapping_sub(acquire(q.sqhead)) >= q.entries { return false }
     let (index, sqe) = sqe_prepare(q,tail)
@@ -16,25 +14,20 @@ pub fn Queue.cancel(mut q: Queue, id: u64) -> bool needs { Linux, std.Unsafe } {
     wide(sqe+16,id)
     // user_data zero identifies the cancellation control completion.
     sqe_publish(q,tail,index)
-    for i in 0u32..q.capacity {
-        let s = slot(q,i)
-        if word(s+24) == 1 && get64(s) == id { wide(s+16,1) }
-    }
+    wide(request+16,1)
     q.controls += 1
     match try submit_one(q,tail) {
         .Ok(_) => true,
         .Err(_) => {
             q.controls -= 1
-            for i in 0u32..q.capacity {
-                let s = slot(q,i)
-                if word(s+24) == 1 && get64(s) == id { wide(s+16,0) }
-            }
+            wide(request+16,0)
             false
         },
     }
 }
 
 /// A deadline drain leaves every original result in the queue for poll().
+@derive(Copy)
 pub enum Drain {
     Ready,
     // Counts original operations plus outstanding cancellation controls.
@@ -74,17 +67,14 @@ priv fn process_cqe(mut q: Queue) -> bool needs { std.Unsafe } fails { Error } {
         if q.controls == 0 { fail Error.Protocol }
         q.controls -= 1
     } else {
-        let found = false
         for i in 0u32..q.capacity {
             let s = slot(q,i)
             if word(s+24) == 1 && get64(s) == id {
                 wide(s+16,result.to_u64())
                 put(s+24,2)
-                found = true
                 break
             }
-        }
-        if !found { fail Error.Protocol }
+        } else { fail Error.Protocol }
     }
     release(q.cqhead,head.wrapping_add(1))
     true

@@ -2,6 +2,7 @@ namespace brt_atomic
 
 // Shared mapping layout: aligned state word followed by an aligned payload.
 // Exactly one producer and one consumer may use a mailbox at a time.
+@derive(Copy)
 pub struct Mailbox { priv offset: u64 }
 
 pub fn Mailbox.at(pin: std.SharedRwPin, offset: u64) -> Option<Mailbox> {

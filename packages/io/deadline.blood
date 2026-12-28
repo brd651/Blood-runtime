@@ -29,11 +29,13 @@ pub fn wait_ready(h: Handle, events: i32, deadline: u64, cancelled: std.sync.Ato
 }
 
 // Results retain progress even when the next operation fails.
+@derive(Copy)
 pub enum TransferStatus {
     Complete,
     End,
     Failed { error: Error },
 }
+@derive(Copy)
 pub struct Transfer {
     pub bytes: u64,
     pub status: TransferStatus,

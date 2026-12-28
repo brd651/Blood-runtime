@@ -8,13 +8,9 @@ PYTHON ?= python3
 export BLOOD BLOOD_CC BLOOD_OFFLINE BLOOD_JOBS BLOOD_TOOLCHAIN
 export PYTHONDONTWRITEBYTECODE = 1
 
-.PHONY: check test memory mmsg examples host verify smoke package api qualify soak production
-check test memory mmsg examples host verify smoke:
+.PHONY: check lint test memory mmsg examples host verify smoke package api qualify soak production
+check lint test memory mmsg examples host verify smoke:
 	$(PYTHON) tests/verify.py $@
-
-.PHONY: lint
-lint:
-	"$(BLOOD)" lint
 
 .PHONY: fetch
 fetch:

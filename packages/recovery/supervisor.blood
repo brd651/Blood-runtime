@@ -7,14 +7,14 @@ pub fn Supervisor.advance(mut s: Supervisor, now: u64) -> u64 fails { Error } {
  s.now = now
  let expired = 0u64
  for i in 0u64..s.slots.len() {
-  let slot = s.slots[i]
-  if slot.state == 1 && now >= slot.deadline {
+  if s.slots[i].state == 1 && now >= s.slots[i].deadline {
    s.slots[i].state = 2
    expired += 1
-   if s.groups[slot.group].epoch == slot.epoch {
-    open_group(mut s,slot.group,plus(now,std.num.max(s.policy.grace,s.policy.cooldown)))
+   let group = s.slots[i].group
+   if s.groups[group].epoch == s.slots[i].epoch {
+    open_group(mut s,group,plus(now,std.num.max(s.policy.grace,s.policy.cooldown)))
    }
-  } else if slot.state == 3 && now >= slot.deadline {
+  } else if s.slots[i].state == 3 && now >= s.slots[i].deadline {
    s.slots[i] = empty()
   }
  }
@@ -31,8 +31,7 @@ priv fn reserve(mut s: Supervisor, group: u64, cost: brt_resources.Cost, deadlin
    if s.now < until || until == 0xffffffffffffffff { fail Error.Open }
    if g.epoch == 0xffffffffffffffff { fail Error.Open }
    for i in 0u64..s.slots.len() {
-    let slot = s.slots[i]
-    if slot.group == group && slot.state == 2 && slot.probe { fail Error.ProbeBusy }
+    if s.slots[i].group == group && s.slots[i].state == 2 && s.slots[i].probe { fail Error.ProbeBusy }
    }
    probe = true
   },
@@ -72,41 +71,48 @@ pub fn Supervisor.finish(mut s: Supervisor, a: Attempt, outcome: Outcome, now: u
  let _ = s.advance(now)?
  if !current(s,a) { return .Stale }
  let i = a.slot.to_u64()
- let slot = s.slots[i]
- if slot.state == 3 { return .Stale }
- if slot.lease is .Some(l) {
+ let state = s.slots[i].state
+ let group = s.slots[i].group
+ let epoch = s.slots[i].epoch
+ let serial = s.slots[i].serial
+ let cost = s.slots[i].cost
+ let deadline = s.slots[i].deadline
+ let tries = s.slots[i].tries
+ let probe = s.slots[i].probe
+ if state == 3 { return .Stale }
+ if s.slots[i].lease is .Some(l) {
   if !s.budget.release(l) { fail Error.Invalid }
  }
  s.slots[i] = empty()
- if slot.state == 2 { return .Unknown }
- if s.groups[slot.group].epoch != slot.epoch { return .Stale }
+ if state == 2 { return .Unknown }
+ if s.groups[group].epoch != epoch { return .Stale }
  if outcome is .Unknown {
-  open_group(mut s,slot.group,plus(now,std.num.max(s.policy.grace,s.policy.cooldown)))
+  open_group(mut s,group,plus(now,std.num.max(s.policy.grace,s.policy.cooldown)))
   return .Unknown
  }
  if outcome is .Success {
-  if s.groups[slot.group].circuit is .Probe {
-   if s.groups[slot.group].epoch == 0xffffffffffffffff {
-    open_group(mut s,slot.group,0xffffffffffffffff)
+  if s.groups[group].circuit is .Probe {
+   if s.groups[group].epoch == 0xffffffffffffffff {
+    open_group(mut s,group,0xffffffffffffffff)
    } else {
-    s.groups[slot.group].epoch += 1
-    s.groups[slot.group].circuit = .Closed
+    s.groups[group].epoch += 1
+    s.groups[group].circuit = .Closed
    }
   }
-  s.groups[slot.group].failures = 0
+  s.groups[group].failures = 0
   return .Done
  }
- if s.groups[slot.group].failures < 0xffffffff { s.groups[slot.group].failures += 1 }
- if s.groups[slot.group].circuit is .Probe || s.groups[slot.group].failures >= s.policy.failures {
-  open_group(mut s,slot.group,plus(now,s.policy.cooldown))
+ if s.groups[group].failures < 0xffffffff { s.groups[group].failures += 1 }
+ if s.groups[group].circuit is .Probe || s.groups[group].failures >= s.policy.failures {
+  open_group(mut s,group,plus(now,s.policy.cooldown))
   return .Open
  }
- if outcome is .SafeFailure && slot.tries < s.policy.attempts {
-  let due = plus(now,delay(s,slot.tries))
-  if due < slot.deadline {
-   s.slots[i] = Slot { state: 3, serial: slot.serial, group: slot.group, epoch: slot.epoch,
-                       lease: .None, cost: slot.cost, deadline: slot.deadline, due,
-                       tries: slot.tries, probe: slot.probe }
+ if outcome is .SafeFailure && tries < s.policy.attempts {
+  let due = plus(now,delay(s,tries))
+  if due < deadline {
+   s.slots[i] = Slot { state: 3, serial: serial, group: group, epoch: epoch,
+                       lease: .None, cost: cost, deadline: deadline, due,
+                       tries: tries, probe: probe }
    return .Retry { attempt: a, at: due }
   }
  }
@@ -117,11 +123,14 @@ pub fn Supervisor.retry(mut s: Supervisor, a: Attempt, now: u64) -> Attempt fail
  let _ = s.advance(now)?
  if !current(s,a) { fail Error.Stale }
  let i = a.slot.to_u64()
- let slot = s.slots[i]
- if slot.state != 3 || slot.epoch != s.groups[slot.group].epoch { fail Error.Stale }
- if now < slot.due { fail Error.TooEarly }
+ if s.slots[i].state != 3 || s.slots[i].epoch != s.groups[s.slots[i].group].epoch { fail Error.Stale }
+ if now < s.slots[i].due { fail Error.TooEarly }
+ let group = s.slots[i].group
+ let cost = s.slots[i].cost
+ let deadline = s.slots[i].deadline
+ let tries = s.slots[i].tries
  // Leave the permit intact when budget is temporarily unavailable.
- reserve(mut s,slot.group,slot.cost,slot.deadline,slot.tries+1,i)?
+ reserve(mut s,group,cost,deadline,tries+1,i)?
 }
 pub fn Supervisor.discard(mut s: Supervisor, a: Attempt) -> bool {
  if !current(s,a) { return false }

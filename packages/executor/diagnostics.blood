@@ -3,7 +3,6 @@ namespace brt_executor
 @derive(Copy, std.Eq)
 pub enum Phase { Ready, Running, Sleeping, Waiting, Finished }
 
-@derive(Copy)
 pub struct TaskInfo {
     pub task: Task, pub parent: Option<Task>, pub phase: Phase, pub value: u64,
     pub deadline: Option<u64>, pub key: Option<u64>, pub cancelled: bool,
@@ -12,8 +11,7 @@ pub struct TaskInfo {
 
 pub fn Executor.inspect(e: Executor, t: Task) -> Option<TaskInfo> {
     if !live(e,t) { return .None }
-    let s = e.slots[t.slot]
-    let phase = match s.state {
+    let phase = match e.slots[t.slot].state {
         .Free => return .None,
         .Terminal => Phase.Finished,
         .Running => Phase.Running,
@@ -23,10 +21,10 @@ pub fn Executor.inspect(e: Executor, t: Task) -> Option<TaskInfo> {
         .Sleeping => Phase.Sleeping,
     }
     .Some(TaskInfo {
-        task: t, parent: s.parent, phase, value: s.value, cancelled: s.cancelled,
-        deadline: if s.state is .Sleeping || s.state is .TimedWaiting { .Some(s.due) } else { .None },
-        key: if phase == .Waiting { .Some(s.key) } else { .None },
-        result: if phase == .Finished { .Some(s.outcome) } else { .None },
+        task: t, parent: e.slots[t.slot].parent, phase, value: e.slots[t.slot].value, cancelled: e.slots[t.slot].cancelled,
+        deadline: if e.slots[t.slot].state is .Sleeping || e.slots[t.slot].state is .TimedWaiting { .Some(e.slots[t.slot].due) } else { .None },
+        key: if phase == .Waiting { .Some(e.slots[t.slot].key) } else { .None },
+        result: if phase == .Finished { .Some(e.slots[t.slot].outcome) } else { .None },
     })
 }
 

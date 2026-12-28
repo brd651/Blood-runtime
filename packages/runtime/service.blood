@@ -56,7 +56,8 @@ pub fn start(config: Config, move reason: str) -> Option<Service> {
 }
 
 pub fn Service.phase(s: Service) -> Phase { s.state }
-pub fn Service.snapshot(s: Service) -> Stats { s.stats }
+/// An independent snapshot. Later admissions and completions do not change it.
+pub fn Service.snapshot(s: Service) -> Stats { s.stats.clone() }
 
 pub fn Service.admit(mut s: Service, bytes: u64, safe_to_repeat: bool) -> Ticket fails { Refusal } {
     let refused: Option<Refusal> = if !(s.state is .Running) { .Some(.Closed) }

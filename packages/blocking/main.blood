@@ -7,6 +7,7 @@ pub shareable extern service Native {
  fn errno() -> u64 = "__errno_location"
 }
 
+@derive(Copy)
 pub enum Error { Invalid, Full, Closed, Os { code: i32 }, Thread }
 @derive(Copy, std.Eq)
 pub struct Ticket { priv owner: u64, priv slot: u32, priv generation: u64 }
@@ -28,6 +29,7 @@ priv struct Worker {
 /// Clients may outlive the pool, but submissions after shutdown are rejected.
 pub struct Client { priv inner: std.sync.Shared<std.sync.Mutex<State>> }
 pub linear struct Pool { priv client: Client, priv threads: Vec<std.sys.Thread<u64>> }
+@derive(Copy)
 pub struct Stats { pub submitted: u64, pub completed: u64, pub cancelled: u64 }
 
 /// Start dedicated OS threads. Capacity bounds queued, running and retained
@@ -60,10 +62,9 @@ pub fn Pool.open(workers: u32, capacity: u32) -> Pool
   submitted: 0, completed: 0, cancelled: 0,
  })
  let threads = Vec.new_linear<std.sys.Thread<u64>>()
- let failed = false
- for i in 0u32..workers {
+ let failed = for i in 0u32..workers {
   let scratch = Native.alloc(1,8)
-  if scratch == 0 { failed = true; break }
+  if scratch == 0 { break true }
   let ref_inner = std.sync.Shared.share(inner)
   let w = Worker { inner: move ref_inner, work: work.to_i32(), scratch }
   let opts = std.sys.Thread.Options { name: .Some("brt-blocking-${i}"), stack_bytes: .None }
@@ -73,11 +74,10 @@ pub fn Pool.open(workers: u32, capacity: u32) -> Pool
     let Worker { inner: unused, scratch: p, .. } = move e.arg
     std.sync.Shared.release_mutex(move unused)
     Native.free(p)
-    failed = true
-    break
+    break true
    },
   }
- }
+ } else { false }
  let pool = Pool { client: Client { inner }, threads: move threads }
  if failed {
   pool.close()

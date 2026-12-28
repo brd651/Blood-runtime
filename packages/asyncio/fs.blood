@@ -98,18 +98,15 @@ priv fn file_reap(mut f: FileQueue) needs { Linux, std.Unsafe } fails { Error } 
   let c = f.queue.cqes + (head & word(f.queue.cqmask)).to_u64()*16
   let id = get64(c)
   let result = std.ffi.Ptr.from_raw<i32>(c+8).read().to_i64()
-  let found = false
   for i in 0u32..f.count {
    let s = file_slot(f,i)
    if word(s+8) == 1 && get64(s) == id {
     closefd(get64(s+16))
     wide(s+32,result.to_u64())
     put(s+8,2)
-    found = true
     break
    }
-  }
-  if !found { fail Error.Protocol }
+  } else { fail Error.Protocol }
   release(f.queue.cqhead,head.wrapping_add(1))
  }
 }

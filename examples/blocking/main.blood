@@ -4,6 +4,7 @@ priv fn report_failure(message: str) needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(message)
 }
 
+@derive(Copy)
 struct Counts { completed: u64 = 0, cancelled: u64 = 0, full: bool = false, wake: bool = false }
 
 priv fn closefd(fd: i32) needs { brt_asyncio.Linux } {
@@ -78,15 +79,13 @@ priv fn gates(c: brt_blocking.Client, rd: i32, wr: i32, mut counts: Counts) -> b
     cancelled_seen = true
     counts.cancelled += 1
    } else {
-    let found = false
-    for i in 0u64..4u64 {
+    let found = for i in 0u64..4u64 {
      if d.ticket == tickets[i] {
       if seen[i] || d.result != 1 || d.cancelled { return false }
       seen[i] = true
-      found = true
-      break
+      break true
      }
-    }
+    } else { false }
     if !found { return false }
    }
    counts.completed += 1

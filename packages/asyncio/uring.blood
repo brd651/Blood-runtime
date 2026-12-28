@@ -7,10 +7,12 @@ pub extern service Linux {
     fn errno() -> u64 = "__errno_location"
 }
 
+@derive(Copy)
 pub enum Error { Invalid, Busy, Os { code: i32 }, Protocol, Closed }
 priv fn err() -> Error needs { Linux, std.Unsafe } {
     Error.Os { code: std.ffi.Ptr.from_raw<i32>(Linux.errno()).read() }
 }
+@derive(Copy)
 pub enum Backend { Ring, Blocking }
 pub struct Completion { pub id: u64, pub result: i64, pub data: std.bytes.Bytes }
 /// Single-owner ring. Requests retain their own copied payload until the
@@ -32,28 +34,39 @@ priv fn empty_queue(slots: u64, depth: u32) -> Queue {
 
 // Mapping ownership stays here until every mapping succeeds. A zero address
 // represents an unacquired mapping; shared SQ/CQ mappings have one owner.
-priv struct Maps {
+priv linear struct Maps {
     sq: u64, cq: u64, sqes: u64, sqsize: u64, cqsize: u64, esize: u64
 }
-priv fn unmap_all(m: Maps) needs { Linux } {
-    if m.sqes != 0 { unmap(m.sqes,m.esize) }
-    if m.cq != 0 && m.cqsize != 0 { unmap(m.cq,m.cqsize) }
-    if m.sq != 0 { unmap(m.sq,m.sqsize) }
+priv fn unmap_all(move m: Maps) needs { Linux } {
+    let Maps { sq, cq, sqes, sqsize, cqsize, esize } = move m
+    if sqes != 0 { unmap(sqes,esize) }
+    if cq != 0 && cqsize != 0 { unmap(cq,cqsize) }
+    if sq != 0 { unmap(sq,sqsize) }
+}
+
+// Transfer all mappings together, preserving the single-map CQ sentinel.
+priv fn adopt_maps(mut q: Queue, move m: Maps) {
+    let Maps { sq, cq, sqes, sqsize, cqsize, esize } = move m
+    q.sq = sq
+    q.cq = cq
+    q.sqes = sqes
+    q.sqsize = sqsize
+    q.cqsize = cqsize
+    q.esize = esize
 }
 // Offsets are arguments to this private helper so tests can exercise each
 // mmap failure using an invalid offset on an otherwise valid local file.
 priv fn map_rings(fd: u64, ss: u64, cs: u64, es: u64, single: bool,
                   cqoff: u64, sqeoff: u64) -> Maps needs { Linux, std.Unsafe } fails { Error } {
-    let m = Maps { sq: 0, cq: 0, sqes: 0, sqsize: ss, cqsize: if single { 0 } else { cs }, esize: es }
     let sq = addrmap(fd,ss,0)
     if sq >= 0xfffffffffffff001 { fail err() }
-    m.sq = sq
+    let m = Maps { sq, cq: 0, sqes: 0, sqsize: ss, cqsize: if single { 0 } else { cs }, esize: es }
     if single { m.cq = sq }
     else {
         let cq = addrmap(fd,cs,cqoff)
         if cq >= 0xfffffffffffff001 {
             let e = err()
-            unmap_all(m)
+            unmap_all(move m)
             fail e
         }
         m.cq = cq
@@ -61,11 +74,11 @@ priv fn map_rings(fd: u64, ss: u64, cs: u64, es: u64, single: bool,
     let sqes = addrmap(fd,es,sqeoff)
     if sqes >= 0xfffffffffffff001 {
         let e = err()
-        unmap_all(m)
+        unmap_all(move m)
         fail e
     }
     m.sqes = sqes
-    m
+    move m
 }
 
 priv fn setup_alloc(depth: u32, params_size: u64) -> (u64,u64) needs { Linux, std.Unsafe } fails { Error } {
@@ -79,6 +92,7 @@ priv fn setup_alloc(depth: u32, params_size: u64) -> (u64,u64) needs { Linux, st
     }
     (slots,params)
 }
+@derive(Copy)
 priv enum Submission { Accepted, Retry, Withdraw }
 priv fn submission_state(previous: u32, head: u32, result: i64, errno: i32) -> Submission {
     if head != previous { return .Accepted }
@@ -111,15 +125,9 @@ pub fn Queue.open(depth: u32, fallback: bool) -> Queue needs { Linux, std.Unsafe
     } }
     let sq = mapped.sq
     let cq = mapped.cq
-    let se = mapped.sqes
     let q = empty_queue(slots,depth)
     q.fd = fd.to_u64()
-    q.sq = sq
-    q.cq = cq
-    q.sqes = se
-    q.sqsize = ss
-    q.cqsize = if single { 0 } else { cs }
-    q.esize = es
+    adopt_maps(mut q,move mapped)
     q.sqhead = sq + word(params+40).to_u64()
     q.sqtail = sq + word(params+44).to_u64()
     q.sqmask = sq + word(params+48).to_u64()

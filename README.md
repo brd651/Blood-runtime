@@ -137,7 +137,7 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 | `make package` | Run strict qualification and package the source, memory-only workspace and Linux kit with SHA-256 checksums in `.work/dist/`. |
 | `make smoke` | Match the Linux kit to its qualification record, then check and run the static executables. |
 
-`make check`, `make test` and `make verify` stop on any Blood lint warning. Qualification and packaging require a successful verification. Compiler advice remains visible.
+`make check`, `make test` and `make verify` require zero warnings and zero advisories, just like `make lint`. The verifier checks the full compiler report even when Blood exits successfully. Qualification and packaging require a successful verification.
 
 Build results go in `.work/<blood-version>/` under `ordinary/` and `static/`, with `bfhost.o`, `links.json` and `linkmaps/` alongside them. Set `BRT_WORK` to override the build directory or `BRT_DIST` for archives. Use separate build directories per compiler.
 

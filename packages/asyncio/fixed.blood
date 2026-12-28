@@ -1,17 +1,20 @@
 namespace brt_asyncio
 
-// Linux x86-64 io_uring registered buffers and files. This owner has a
-// dedicated ring. No buffer storage is transferred to the caller.
+/// A checked handle to a registered slot. Only FixedQueue owns the storage.
+/// Releasing the slot invalidates every copy of its handle.
+@derive(Copy)
 pub struct FixedBuffer {
     priv owner: u64,
     priv owner_hi: u64,
     priv index: u32,
     priv generation: u64,
 }
+@derive(Copy)
 pub enum FixedFile {
     Descriptor { fd: i32 },
     Registered { index: u32 },
 }
+@derive(Copy)
 pub struct FixedCompletion {
     pub buffer: FixedBuffer,
     pub result: i64,
@@ -102,9 +105,10 @@ pub fn FixedQueue.open(count: u32, size: u64, files: [i32]) -> FixedQueue
     } }
     match try register_op(q,0,vectors,count.to_u64()) {
         .Err(e) => {
-            let _ = try q.close()
+            let closed = try q.close()
             Linux.free(slots)
             Linux.free(memory)
+            closed?
             fail e
         },
         .Ok(_) => (),
@@ -112,10 +116,12 @@ pub fn FixedQueue.open(count: u32, size: u64, files: [i32]) -> FixedQueue
     if files.len() != 0 {
         match try register_op(q,2,descriptors,files.len()) {
             .Err(e) => {
-                let _ = try register_op(q,1,0,0)
-                let _ = try q.close()
+                let unregistered = try register_op(q,1,0,0)
+                let closed = try q.close()
                 Linux.free(slots)
                 Linux.free(memory)
+                unregistered?
+                closed?
                 fail e
             },
             .Ok(_) => (),

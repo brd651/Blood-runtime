@@ -34,11 +34,11 @@ priv fn report_failure(message: str) needs { std.sys.Stdio } {
 
 priv fn relay_run(rounds: u64) -> u8 needs { std.sys.Stdio, std.os.Libc, brt_io.Native, brt_transport.Linux, std.Unsafe } {
  let (a,b) = brt_io.socket_pair() catch { e => { report_io_failure("transport brt_io.socket_pair",e); return 1 } }
- defer { let _ = try brt_io.close(move a) }
- defer { let _ = try brt_io.close(move b) }
+ defer { brt_io.close(move a) catch { e => report_io_failure("brt_io.close(a)",e) } }
+ defer { brt_io.close(move b) catch { e => report_io_failure("brt_io.close(b)",e) } }
  let (c,d) = brt_io.socket_pair() catch { e => { report_io_failure("transport brt_io.socket_pair",e); return 1 } }
- defer { let _ = try brt_io.close(move c) }
- defer { let _ = try brt_io.close(move d) }
+ defer { brt_io.close(move c) catch { e => report_io_failure("brt_io.close(c)",e) } }
+ defer { brt_io.close(move d) catch { e => report_io_failure("brt_io.close(d)",e) } }
  if !pool_check(brt_io.raw(b)) { return 1 }
  let relay = brt_transport.Relay.open(brt_io.raw(b),brt_io.raw(c),4096) catch { e => { report_transport_failure("transport brt_transport.Relay.open",e); return 1 } }
  let result = relay_loop(mut relay,d,a,rounds)
@@ -86,7 +86,7 @@ priv fn relay_iterations(mut relay: brt_transport.Relay, mut buffers: brt_transp
 priv fn accept_run() -> bool
  needs { std.sys.Stdio, std.os.Libc, brt_io.Native, brt_net.Linux, brt_asyncio.Linux, std.Unsafe } {
  let listener = brt_net.tcp(.V4) catch { e => { report_net_failure("transport brt_net.tcp",e); return false } }
- defer { let _ = try brt_io.close(move listener) }
+ defer { brt_io.close(move listener) catch { e => report_io_failure("brt_io.close(listener)",e) } }
  brt_net.bind(listener,std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([127,0,0,1]),0)) catch { e => { report_net_failure("transport brt_net.bind",e); return false } }
  brt_net.listen(listener,16) catch { e => { report_net_failure("transport brt_net.listen",e); return false } }
  let acceptor = brt_asyncio.Acceptor.open(brt_io.raw(listener),16) catch { _e => { report_failure("transport brt_asyncio.Acceptor.open failed"); return false } }
@@ -102,14 +102,15 @@ priv fn accept_many(mut a: brt_asyncio.Acceptor, listener: brt_io.Handle) -> boo
  for _ in 0u64..8u64 {
   let client = brt_net.tcp(.V4) catch { e => { report_net_failure("transport brt_net.tcp",e); return false } }
   let connected = try brt_net.connect(client,addr)
-  if connected.is_err() { let _ = try brt_io.close(move client); return false }
+  if connected.is_err() { brt_io.close(move client) catch { e => report_io_failure("brt_io.close(client)",e) }; return false }
   let result = try a.next(deadline)
-  let _ = try brt_io.close(move client)
+  let closed = try brt_io.close(move client)
+  if closed is .Err(e) { report_io_failure("brt_io.close(client)",e) }
   match move result {
    .Ok(.Some(server)) => {
    let valid = server.raw() >= 0
-   server.close() catch { _e => { report_failure("transport server.close failed"); return false } }
-   if !valid || !a.active() { return false }
+   server.close() catch { e => { report_ring_failure("accepted socket close",e); return false } }
+   if closed is .Err(_) || !valid || !a.active() { return false }
    },
    .Ok(.None) => return false,
    .Err(_) => return false,
@@ -119,7 +120,7 @@ priv fn accept_many(mut a: brt_asyncio.Acceptor, listener: brt_io.Handle) -> boo
  while a.active() || a.controls() != 0 {
   let result = a.next(deadline) catch { _e => { report_failure("transport a.next failed"); return false } }
   match move result {
-   .Some(extra) => { let _ = try extra.close(); return false },
+   .Some(extra) => { extra.close() catch { e => report_ring_failure("accepted socket close",e) }; return false },
    .None => (),
   }
   if std.perf.now_ns() >= deadline { return false }
@@ -135,4 +136,12 @@ pub fn main() -> u8 {
   std.os.print("{\"suite\":\"transport\",\"passed\":true,\"relay_rounds\":1000,\"bytes\":5000,\"accepted\":8,\"buffer_leases\":1000,\"cancelled\":true}\n") catch { _e => { report_failure("transport std.os.print failed"); return 1 } }
   0
  }
+}
+
+priv fn report_ring_failure(op: str, e: brt_asyncio.Error) needs { std.sys.Stdio } {
+ let detail = match e {
+  .Os { code } => "OS error $code", .Invalid => "invalid request", .Busy => "resource busy",
+  .Protocol => "protocol error", .Closed => "queue closed",
+ }
+ std.sys.Stdio.eprintln("$op failed: $detail")
 }

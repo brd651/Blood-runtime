@@ -29,7 +29,7 @@ pub fn main() -> u8 {
                 return 3
             }
         }
-        let stats = result.report.stats
+        let stats = move result.report.stats
         if stats.completed != costs.len() || stats.active != 0 ||
             stats.retries != 1 || result.unstarted != 0 { return 4 }
         0

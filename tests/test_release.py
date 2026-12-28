@@ -1,10 +1,12 @@
 """Reject missing qualification, stale build inputs and incomplete cancellation checks."""
+import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-import verify
 from unittest.mock import patch
+
+import verify
 
 from features import PROBES, check_features, check_hardware
 from toolchain import pinned_version, select_compiler
@@ -62,16 +64,22 @@ class ReleaseTests(unittest.TestCase):
             records = [work / name for name in ("verification.json", "qualification.json")]
             for record in records:
                 record.write_text("{}")
-            failure = subprocess.CalledProcessError(1, ["blood", "lint"])
+            failure = subprocess.CalledProcessError(1, ["blood", "lint", "--json"])
             with patch.object(verify, "environment", return_value=("blood", work, pinned_version())), \
                  patch.object(verify, "run", side_effect=[None, failure]) as run:
                 with self.assertRaises(subprocess.CalledProcessError) as caught:
                     verify.main("verify")
                 self.assertIs(caught.exception, failure)
-                self.assertEqual([c.args for c in run.call_args_list], [("blood", "check"), ("blood", "lint")])
+                self.assertEqual([c.args for c in run.call_args_list], [("blood", "check"), ("blood", "lint", "--json")])
             for record in records:
                 self.assertFalse(record.exists())
 
+    def test_advice_blocks_verification_even_with_successful_compiler_exit(self):
+        report = dict(schema_version=1, count=1, errors=0, warnings=0, advice=1,
+                      findings=[dict(severity="advice", rule="unmarked_copy")])
+        with patch.object(verify, "run", return_value=json.dumps(report)):
+            with self.assertRaisesRegex(AssertionError, "unmarked_copy"):
+                verify.lint("blood")
 
     def test_required_features(self):
         check_features(fixture())

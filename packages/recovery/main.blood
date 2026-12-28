@@ -13,10 +13,10 @@ pub enum Outcome { Success, SafeFailure, Failure, Unknown }
 pub struct Attempt { priv owner: u64, priv slot: u32, priv serial: u64 }
 @derive(Copy)
 pub enum Decision { Done, Retry { attempt: Attempt, at: u64 }, Open, Unknown, Stale }
+@derive(Copy)
 pub enum Error { Invalid, Clock, Deadline, Open, ProbeBusy, TooEarly, Stale, Budget { reason: brt_resources.Denied } }
 @derive(Copy)
 priv struct Group { circuit: Circuit, epoch: u64, failures: u32 }
-@derive(Copy)
 priv struct Slot {
  state: u32, serial: u64, group: u64, epoch: u64, lease: Option<brt_resources.Lease>,
  cost: brt_resources.Cost, deadline: u64, due: u64, tries: u32, probe: bool,

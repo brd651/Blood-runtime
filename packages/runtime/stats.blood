@@ -1,6 +1,6 @@
 namespace blood_runtime_ext
 
-@derive(Copy, std.Json)
+@derive(std.Json)
 pub struct Stats {
     pub accepted: u64 = 0,
     pub rejected: u64 = 0,

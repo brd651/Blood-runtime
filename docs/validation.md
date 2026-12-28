@@ -4,15 +4,17 @@ These reports record completed releases. Current builds use only the [pinned com
 
 ## 2.0.0
 
-[Linux x86-64 qualification report](releases/2.0.0/qualification-0.0.25.json) using Blood 0.0.25 and Clang 21. All 182 native tests passed with one scheduler thread in development mode and four in release mode with underflow guards. Both runs included the connected UDP empty-datagram regression. The API checks cover 671 Blood declarations, 187 host exports and 28 package manifests.
+[Linux x86-64 qualification report](releases/2.0.0/qualification-0.0.25.json) using Blood 0.0.25 and Clang 21. All 184 native tests passed with one scheduler thread in development mode and four in release mode with underflow guards. Both runs included the connected UDP empty-datagram regression. The API checks cover 671 Blood declarations, 187 host exports and 28 package manifests.
 
 The 37 ordinary programs and 38 static executables passed verification. The link audit checks the two submission stores and their intervening fence in `sqe_publish`. Strict qualification ran 3 stress rounds and a 2-second soak in each build mode. This run did not require multiple NUMA nodes or a production-length soak.
 
 All six tagged extension libraries at v2.0.0 built and ran their static demos with this host. A separate workspace exercised the capture, DNS, HTTP and storage runtime adapters. All seven adapter tests passed in each native configuration.
 
-Blood 0.0.25 reported zero warnings across the workspace, down from 479 before the cleanup. No lint rules were disabled. The compiler also emitted 70 nonblocking suggestions, down from 72. Both the standalone lint target and the lint step in verification passed.
+Blood 0.0.25 reported zero errors, warnings or advisories across the workspace with no suppressions. After the 479 warnings were fixed, 70 advisories remained. They covered 38 types without an explicit copy policy, 6 large types that copied implicitly, 16 discarded results and 10 loops with manual completion flags. Regression tests cover independent snapshots and intervals, plus stale copies of registered buffers and NUMA leases.
 
-Verification now rejects a lint failure before building or packaging. In an isolated copy, introducing one unused binding stopped verification and left no valid records. The ordinary and static runs also sent the memory example's output to `/dev/full` and verified its failure status and diagnostic on standard error. Additional checks covered four more output failures and two invalid arguments in each build mode.
+Verification reads the complete JSON lint report. In separate copies of the workspace, one unused binding and one missing copy annotation each stopped verification and invalidated both release records. The advisory alone caused Blood to exit successfully, so checking only its exit code would have missed it.
+
+The ordinary and static runs also sent the memory example's output to `/dev/full` and verified its failure status and diagnostic on standard error. Additional checks covered four more output failures and two invalid arguments in each build mode.
 
 ## 1.15.0
 

@@ -6,6 +6,8 @@ pub struct Tick {
     pub skipped: u64,
 }
 
+/// Copying preserves the current phase. Each copy advances independently.
+@derive(Copy)
 pub struct Interval {
     priv period: u64,
     priv due: Option<Deadline>,

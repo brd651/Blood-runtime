@@ -40,12 +40,11 @@ priv fn round(mut e: brt_executor.Executor) -> bool needs { std.sys.Clock } {
     // An early timer event must leave sleeping work untouched.
     if !e.advance(due - 1) || e.dispatch().is_some() { return false }
     if e.advance(due - 2) { return false }
-    let reached = false
-    for _ in 0u64..32u64 {
+    let reached = for _ in 0u64..32u64 {
         let now = std.sys.Clock.now()
-        if now >= due { reached = true; break }
+        if now >= due { break true }
         std.sys.Clock.sleep(std.time.nanos(due - now))
-    }
+    } else { false }
     if !reached || !e.advance(std.sys.Clock.now()) { return false }
     for i in 0u64..4u64 {
         let .Some(d) = e.dispatch() else { return false }

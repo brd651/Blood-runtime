@@ -63,7 +63,7 @@ test "bounded execution handles budgets, injected retry, unknown result and canc
                 else if w.index == 4 { .Unknown }
                 else { .Done }
             }) ?? fail std.NotFound {}
-        let st = res.report.stats
+        let st = move res.report.stats
         assert st.retries == 1 && st.completed == 2 && st.failed == 1
         assert st.rejected == 1 && st.unknown == 1 && st.active == 0
         assert st.peak_bytes == 10 && st.peak_jobs == 2
@@ -112,4 +112,16 @@ test "only confirmed repeatable failure uses the retry budget" {
         assert b.report.stats.unknown == 1 && b.report.stats.cancelled == 1
         assert b.report.stats.active == 0 && b.unstarted == 0
     }
+}
+
+test "snapshot and report preserve their own counters" {
+    let s = start(settings(), "snapshot") ?? fail std.NotFound {}
+    let t = s.admit(5,true)?
+    let pending = s.snapshot()
+    let report = s.report()
+    assert s.finish(t,.Completed)
+    let finished = s.snapshot()
+    assert pending.active_bytes == 5 && pending.completed == 0
+    assert report.stats.active == 1 && report.stats.completed == 0
+    assert finished.active_bytes == 0 && finished.completed == 1
 }

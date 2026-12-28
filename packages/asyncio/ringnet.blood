@@ -44,6 +44,7 @@ priv fn net_submit(q: Queue, op: u8, flags: u8, priority: u16, fd: u32, offset: 
     submit_one(q,tail)?
 }
 
+@derive(Copy)
 priv struct NetCqe { id: u64, result: i32, flags: u32 }
 priv fn has_more(flags: u32) -> bool { (flags & 2) != 0 }
 priv fn packet_length(result: i32, size: u32) -> Option<u32> {
@@ -103,25 +104,25 @@ pub fn Net.open(socket: i32, depth: u32, count: u32, size: u32) -> Net
     if socket < 0 || count == 0 || count > 256 || size == 0 || size > 65535 { fail Error.Invalid }
     let q = Queue.open(depth,false)?
     match try net_register(q,socket) {
-        .Err(e) => { let _ = try q.close(); fail e },
+        .Err(e) => { q.close()?; fail e },
         .Ok(_) => (),
     }
     let buffers = Linux.alloc(count.to_u64(),size.to_u64())
     if buffers == 0 {
         let e = err()
-        let _ = try q.close()
+        q.close()?
         fail e
     }
     // Provision synchronously before exposing the owner. Retain storage
     // if an unaccounted kernel request exists after a failed wait.
     match try provide_buffers(q,buffers,size,count,0,1) {
-        .Err(e) => { Linux.free(buffers); let _ = try q.close(); fail e },
+        .Err(e) => { Linux.free(buffers); q.close()?; fail e },
         .Ok(_) => (),
     }
     let ack = try net_next(q,std.perf.now_ns()+5000000000)
     if ack is .Ok(.Some(c)) {
         if c.id != 1 {
-            let _ = try q.close()
+            q.close()?
             fail Error.Protocol
         }
         if c.id == 1 && c.result >= 0 {
@@ -129,12 +130,12 @@ pub fn Net.open(socket: i32, depth: u32, count: u32, size: u32) -> Net
                 receiving: false, cancelling: false }
         }
         Linux.free(buffers)
-        let _ = try q.close()
+        q.close()?
         if c.result < 0 { fail Error.Os { code: -c.result } }
         fail Error.Protocol
     }
     // On an unconfirmed completion retain the allocation.
-    let _ = try q.close()
+    q.close()?
     fail Error.Protocol
 }
 

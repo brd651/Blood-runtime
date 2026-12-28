@@ -52,13 +52,13 @@ priv fn cycle(strict: bool, seed: u64) -> bool
     let mapping = brt_numa.Mapping.anonymous(8192) catch { _ => { report_failure("soak: brt_numa.Mapping.anonymous failed"); return false } }
     let file = brt_io.memory_file() catch { _ => {
         report_failure("soak: memory_file failed")
-        let _ = brt_numa.Mapping.close(move mapping)
+        if !brt_numa.Mapping.close(move mapping) { report_failure("Mapping.close failed") }
         return false
     } }
     let q = brt_asyncio.Queue.open(8,!strict) catch { _ => {
         report_failure("soak: Queue.open failed")
-        let _ = try brt_io.close(move file)
-        let _ = brt_numa.Mapping.close(move mapping)
+        brt_io.close(move file) catch { e => report_io("brt_io.close",e) }
+        if !brt_numa.Mapping.close(move mapping) { report_failure("Mapping.close failed") }
         return false
     } }
     let ok = (!strict || q.backend() is .Ring) && batch(mut q,file,mut mapping,seed)
@@ -110,4 +110,13 @@ pub fn main() -> u8 {
         }
         0
     }
+}
+
+priv fn report_io(op: str, e: brt_io.Error) needs { std.sys.Stdio } {
+ let detail = match e {
+  .Os { code } => "OS error $code",
+  .Invalid => "invalid request", .End => "end of input", .Timeout => "timeout",
+  .Cancelled => "cancelled", .Protocol => "protocol error",
+ }
+ std.sys.Stdio.eprintln("$op failed: $detail")
 }

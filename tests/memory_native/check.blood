@@ -14,6 +14,7 @@ shareable extern service Observe {
 
 // The worker waits on a pipe before touching the borrowed address. The
 // submitting thread retains the sealed owner until join confirms completion.
+@derive(Copy)
 priv struct Job { fd: i32, gate: i32, address: u64, size: u64 }
 priv fn worker(move job: Job) -> i32 needs { Observe } {
     let cmd = [0u8]

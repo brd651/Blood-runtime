@@ -1,6 +1,5 @@
 namespace brt_system
 
-@derive(Copy)
 pub struct ResourceLimits {
     pub open_fds: Option<u64>,
     pub fd_soft: Option<u64>,

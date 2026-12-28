@@ -2,6 +2,7 @@ namespace brt_reactor
 
 // Deadlines are absolute std.perf.now_ns() values. Progress is retained in
 // errors from exact reads and complete writes.
+@derive(Copy)
 pub enum Error {
  Invalid,
  Os { code: i32, transferred: u64 },

@@ -16,5 +16,5 @@ pub fn Service.report(s: Service) -> Report {
         .Cancelling => "cancelling", .Stopped => "stopped",
     }
     Report { run_id: s.config.run_id, requested_workers: s.config.requested,
-        workers: s.config.workers, reason: s.reason.clone(), phase, stats: s.stats }
+        workers: s.config.workers, reason: s.reason.clone(), phase, stats: s.snapshot() }
 }

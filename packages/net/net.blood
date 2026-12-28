@@ -9,6 +9,7 @@ pub extern service Linux {
     fn recvfrom(fd: i32, @ptr mut data: [u8], n: u64, flags: i32, addr: u64, size: u64) -> i64 = "recvfrom"
 }
 
+@derive(Copy)
 pub enum Error { Invalid, Protocol, Os { code: i32 } }
 
 priv fn errno() -> i32 needs { Linux, std.Unsafe } {

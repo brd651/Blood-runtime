@@ -5,6 +5,7 @@ priv extern service Pipe {
     fn write(fd: i32, @ptr data: [u8], n: u64) -> i64 = "write"
 }
 
+@derive(Copy)
 struct DrainStats {
     pending: bool = false,
     ready: bool = false,
@@ -107,6 +108,7 @@ priv fn exercise(mut q: brt_asyncio.Queue, fd: i32) -> bool
     false
 }
 
+@derive(Copy)
 struct CancelStats {
     attempted: u64 = 0,
     submitted: u64 = 0,
@@ -130,15 +132,13 @@ priv fn stress(mut q: brt_asyncio.Queue, fd: i32, mut stats: CancelStats) -> boo
         for _ in 0u64..32u64 {
             let c = q.poll(true) catch { e => { report_async("q.poll",e); return false } }
             if c is .Some(done) {
-                let found = false
-                for i in 0u64..32u64 {
+                let found = for i in 0u64..32u64 {
                     if ids[i] == done.id {
                         if seen[i] || done.result != 2 || !std.bytes.eq(done.data.view_of(),[i.to_u8(),round.to_u8()]) { return false }
                         seen[i] = true
-                        found = true
-                        break
+                        break true
                     }
-                }
+                } else { false }
                 if !found { return false }
             } else { return false }
         }

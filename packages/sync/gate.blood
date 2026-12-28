@@ -18,6 +18,7 @@ priv struct Slot {
 pub struct Request { priv owner: u64, priv id: u64 }
 @derive(Copy, std.Eq)
 pub struct Lease { priv owner: u64, priv id: u64 }
+@derive(Copy)
 pub enum Acquire { Granted { lease: Lease }, Waiting { request: Request }, Rejected }
 @derive(Copy, std.Eq)
 pub enum Claim { Granted { lease: Lease }, Timeout, Cancelled, Invalid }
@@ -107,13 +108,11 @@ pub fn Gate.acquire(mut g: Gate, mut e: brt_executor.Executor, task: brt_executo
 pub fn Gate.claim(mut g: Gate, mut e: brt_executor.Executor, task: brt_executor.Task,
                   req: Request) -> Claim {
     if req.owner != g.id { return .Invalid }
-    let matched = false
-    for i in 0..g.slots.len() {
+    let matched = for i in 0..g.slots.len() {
         if g.slots[i].id == req.id && g.slots[i].task is .Some(t) && t == task {
-            matched = true
-            break
+            break true
         }
-    }
+    } else { false }
     if !matched { return .Invalid }
     if e.is_cancelled(task) { let _ = g.withdraw(mut e,req); return .Cancelled }
     let reason = e.take_wake(task)

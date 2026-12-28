@@ -16,6 +16,7 @@ pub fn Relay.open(source: i32, destination: i32, limit: u64) -> Relay
  Relay { read_pipe: std.ffi.Ptr.from_raw<i32>(p).read(),
   write_pipe: std.ffi.Ptr.from_raw<i32>(p+4).read(), source, destination, queued: 0, eof: false, limit }
 }
+@derive(Copy)
 pub struct Progress { pub received: u64, pub sent: u64, pub pending: u64, pub finished: bool }
 /// Arrange SIGPIPE handling before splicing to a socket with a closed peer.
 pub fn Relay.step(mut r: Relay, budget: u64) -> Progress needs { Linux, std.Unsafe } fails { Error } {

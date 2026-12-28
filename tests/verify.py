@@ -33,6 +33,21 @@ def run(*args, threads=None, capture=False, timeout=300):
                           timeout=timeout).stdout
 
 
+def lint(blood):
+    # Blood exits successfully for advice. Check the complete report as well.
+    try:
+        output = run(blood, "lint", "--json", capture=True)
+    except subprocess.CalledProcessError as error:
+        if error.stdout:
+            print(error.stdout, file=sys.stderr)
+        raise
+    report = json.loads(output)
+    require(report["schema_version"] == 1, "Review the Blood lint schema")
+    require(report["count"] == report["errors"] == report["warnings"] == report["advice"] == 0
+            and report["findings"] == [], output)
+    print("PASS workspace lint (0 warnings, 0 advisories)", flush=True)
+
+
 def tool(key, default):
     path = shutil.which(os.environ.get(key, default))
     if not path:
@@ -220,6 +235,9 @@ def smoke():
 
 
 def main(stage):
+    if stage == "lint":
+        select_compiler()
+        return lint(os.environ.get("BLOOD", "blood"))
     if stage == "smoke":
         return smoke()
     blood, work, version = environment()
@@ -246,8 +264,7 @@ def main(stage):
         check_output("memory_demo", run(demo, capture=True, timeout=20), 1)
     if stage in ("verify", "test", "check"):
         run(blood, "check")
-        run(blood, "lint")
-        print("PASS workspace check and lint", flush=True)
+        lint(blood)
     if stage == "verify":
         run(sys.executable, "tests/api.py")
         run(sys.executable, "tests/test_api.py")
@@ -289,6 +306,6 @@ def main(stage):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "test", "memory", "mmsg", "examples", "host", "verify", "smoke"):
-        sys.exit("usage: verify.py check|test|memory|mmsg|examples|host|verify|smoke")
+    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "lint", "test", "memory", "mmsg", "examples", "host", "verify", "smoke"):
+        sys.exit("usage: verify.py check|lint|test|memory|mmsg|examples|host|verify|smoke")
     main(sys.argv[1])

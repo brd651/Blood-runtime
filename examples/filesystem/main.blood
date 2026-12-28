@@ -1,5 +1,6 @@
 namespace filesystem_demo
 
+@derive(Copy)
 struct Counts { completed: u64 = 0, flush: bool = false, rejected: bool = false }
 
 priv fn fixture(mut fs: brt_filesystem.Filesystem, f: brt_filesystem.File, direct: bool, mut counts: Counts) -> bool
@@ -43,7 +44,7 @@ priv fn run(direct: bool, mut counts: Counts) -> bool needs { std.sys.Stdio, std
  let f = brt_filesystem.File.temporary(c".",direct) catch { e => { report_async("brt_filesystem.File.temporary",e); return false } }
  let fs = brt_filesystem.Filesystem.open(4,4096) catch { _ => {
   std.sys.Stdio.eprintln("filesystem: opening queue failed")
-  let _ = try brt_filesystem.File.close(move f)
+  brt_filesystem.File.close(move f) catch { e => report_async("File.close",e) }
   return false
  } }
  let ok = fixture(mut fs,f,direct,mut counts)
@@ -78,7 +79,7 @@ priv fn default_check() -> bool needs { std.sys.Stdio, std.os.Libc, brt_asyncio.
   .Ok(fs) => {
    let f = brt_filesystem.File.memory() catch { _ => {
     std.sys.Stdio.eprintln("filesystem: opening memory file failed")
-    let _ = try brt_filesystem.Filesystem.close(move fs)
+    brt_filesystem.Filesystem.close(move fs) catch { e => report_async("Filesystem.close",e) }
     return false
    } }
    let counts = Counts {}

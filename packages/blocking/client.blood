@@ -4,6 +4,7 @@ pub fn Pool.client(p: Pool) -> Client { Client { inner: std.sync.Shared.share(p.
 pub fn Client.share(c: Client) -> Client { Client { inner: std.sync.Shared.share(c.inner) } }
 pub fn Client.release(move c: Client) { std.sync.Shared.release_mutex(move c.inner) }
 
+@derive(Copy)
 priv enum Submitted { Accepted { ticket: Ticket }, Full, Closed, Failed }
 
 priv fn submit(c: Client, fd: i32, offset: u64, data: [u8], size: u64, kind: u32) -> Ticket

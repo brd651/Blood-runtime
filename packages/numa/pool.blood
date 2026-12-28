@@ -9,6 +9,7 @@ pub enum PageRequest { Ordinary, Transparent, HugePreferred, HugeRequired }
 pub enum PageBacking { Ordinary, TransparentHint, Huge }
 
 /// A lease is a checked handle. It never exposes a pointer into the mapping.
+@derive(Copy)
 pub struct Lease {
     priv owner: u64
     priv owner_hi: u64

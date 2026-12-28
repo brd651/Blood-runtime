@@ -1,6 +1,5 @@
 namespace brt_system
 
-@derive(Copy)
 pub struct CpuMask { pub bytes: [u8; 128] }
 
 shareable extern service Affinity {

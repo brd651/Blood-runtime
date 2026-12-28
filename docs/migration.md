@@ -21,6 +21,12 @@ Provide `std.os.Libc` at the entry point for `brt_io.close`, `brt_filesystem.Fil
 
 Standard socket operations may retry interrupted calls. The connected UDP send and receive paths still issue a Linux call for zero-length buffers. Positioned writes reject append-mode descriptors with `EINVAL`. Preserve partial-result handling and review native service declarations against the [new snapshot](api-2.0.txt). Applications should provide only the effects they use.
 
+### Copying and cleanup
+
+`blood_runtime_ext.Stats`, `brt_executor.TaskInfo`, `brt_system.CpuMask` and `brt_system.ResourceLimits` no longer copy implicitly. Borrow them for reads, move them to transfer ownership, or use `.clone()` for an independent snapshot. A copied `FixedBuffer` or NUMA `Lease` still refers to the same slot. Releasing that slot invalidates every copy.
+
+If setup and cleanup both fail, `FixedQueue.open` and `Net.open` return the cleanup error. This lets callers detect a failed rollback.
+
 ## Package selection
 
 - The default coordinator keeps bounded admission, repeatable attempts, phase-preserving intervals, drain deadlines and terminal outcomes. Use the regular Blood scheduler for generic parallel jobs. Choose `brt_scheduler` for topology placement and explicit lane and steal statistics.

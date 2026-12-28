@@ -2,6 +2,7 @@ namespace brt_asyncio
 
 priv fn fixed_fixture(mut q: FixedQueue) -> bool needs { Linux, std.Unsafe } fails { Error } {
     let b = q.reserve()?
+    let alias = b
     q.fill(b,b"abcdef")?
     let file = FixedFile.Registered { index: 0 }
     q.write(b,file,0,6)?
@@ -19,7 +20,7 @@ priv fn fixed_fixture(mut q: FixedQueue) -> bool needs { Linux, std.Unsafe } fai
     q.recycle(b)?
     if !(try q.recycle(b)).is_err() { return false }
     let next = q.reserve()?
-    if !(try q.fill(b,b"stale")).is_err() { return false }
+    if !(try q.fill(alias,b"stale")).is_err() || !(try q.recycle(alias)).is_err() { return false }
     q.fill(next,b"x")?
     q.write(next,FixedFile.Descriptor { fd: 2147483647 },0,1)?
     let failure = q.poll(true)?
