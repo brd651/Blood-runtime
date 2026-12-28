@@ -1,0 +1,26 @@
+namespace brt_asyncio
+
+test "SQE preparation clears the selected entry and publication advances the tail" {
+    provide { Linux, std.Unsafe } {
+        let storage = Linux.alloc(1,128)
+        let control = Linux.alloc(1,16)
+        defer Linux.free(storage)
+        defer Linux.free(control)
+        assert storage != 0 && control != 0
+        let q = Queue.blocking(2)?
+        q.sqes = storage
+        q.sqmask = control
+        q.sqtail = control+4
+        q.array = control+8
+        put(q.sqmask,1)
+        wide(storage+64, std.u64.MAX)
+        let (index, entry) = sqe_prepare(q,1)
+        assert index == 1 && entry == storage+64
+        for j in 0u64..8u64 { assert get64(entry+j*8) == 0 }
+        assert word(q.sqtail) == 0
+        put(entry,22)
+        sqe_publish(q,1,index)
+        assert word(q.array+4) == 1 && word(q.sqtail) == 2
+        q.close()?
+    }
+}

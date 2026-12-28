@@ -151,3 +151,23 @@ test "finishing parent cancels timed and running children" {
     assert !e.notify_one(4)
     assert e.next_deadline().is_none()
 }
+
+test "deadline heap preserves slot order and removes cancelled timers" {
+    let .Some(e) = Executor.new(3) else { return }
+    let .Some(a) = e.spawn(1,.None) else { return }
+    let .Some(b) = e.spawn(2,.None) else { return }
+    let .Some(c) = e.spawn(3,.None) else { return }
+    let _ = e.dispatch()
+    assert e.sleep_until(a,30)
+    let _ = e.dispatch()
+    assert e.sleep_until(b,10)
+    let _ = e.dispatch()
+    assert e.sleep_until(c,20)
+    assert e.cancel(c)
+    assert e.next_deadline() is .Some(10)
+    assert e.advance(30)
+    let .Some(first) = e.dispatch() else { assert false; return }
+    let .Some(second) = e.dispatch() else { assert false; return }
+    assert first.task == a && second.task == b
+    assert e.next_deadline().is_none()
+}

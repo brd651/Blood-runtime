@@ -41,6 +41,14 @@ class ManifestTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Removed or changed"):
                 api.additions(invalid, original, "test")
 
+    def test_official_dependency_identity(self):
+        src = 'Package { name: "x", version: "2.0.0", deps: [Dep { name: "ratelimit", source: .Blood }] }'
+        expected = [{"name": "ratelimit", "source": "Blood", "caps": []}]
+        self.assertEqual(api.manifest_line(src, "2.0.0")["deps"], expected)
+        for change in (".Blood, allow_ffi: true", ".Git", '.Blood { path: "x" }'):
+            with self.assertRaises(ValueError):
+                api.manifest_line(src.replace(".Blood", change), "2.0.0")
+
     def test_unknown_syntax_fails_closed(self):
         for source in ('Package { name: "x", version: "1.0.0", mystery: true }',
                        'Package { name: "x", version: "1.0.0", ffi: Ffi { linux: Link {} } }',

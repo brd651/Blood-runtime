@@ -24,7 +24,7 @@ pub fn fake_poll(p: u64, n: u64, ms: i32) -> i32 {
 }
 
 pub fn main() -> u8 {
-    provide { brt_io.Native, std.Unsafe, Errno } {
+    provide { std.os.Libc, brt_io.Native, std.Unsafe, Errno } {
         // Keep the exported replacement reachable in optimized builds.
         if Errno.hook().raw() == 0 { return 9 }
         let (r,w) = brt_io.pipe() catch { _ => return 1 }

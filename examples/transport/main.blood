@@ -1,6 +1,6 @@
 namespace transport_demo
 
-priv fn relay_run(rounds: u64) -> u8 needs { brt_io.Native, brt_transport.Linux, std.Unsafe } {
+priv fn relay_run(rounds: u64) -> u8 needs { std.os.Libc, brt_io.Native, brt_transport.Linux, std.Unsafe } {
  let (a,b) = brt_io.socket_pair() catch { _ => return 1 }
  defer { let _ = try brt_io.close(move a) }
  defer { let _ = try brt_io.close(move b) }
@@ -27,7 +27,7 @@ priv fn pool_ticket(mut p: brt_transport.Pool, fd: i32) -> bool needs { std.Unsa
  valid && (try p.fd(ticket)).is_err()
 }
 priv fn relay_loop(mut relay: brt_transport.Relay, output: brt_io.Handle, input: brt_io.Handle, rounds: u64) -> u8
- needs { brt_io.Native, brt_transport.Linux, std.Unsafe } {
+ needs { std.os.Libc, brt_io.Native, brt_transport.Linux, std.Unsafe } {
  let pacer = brt_transport.Pacer.new(1000000,8,0) catch { _ => return 1 }
  let buffers = brt_transport.BufferPool.open(2,64) catch { _ => return 1 }
  let ok = relay_iterations(mut relay,mut buffers,mut pacer,output,input,rounds)
@@ -36,7 +36,7 @@ priv fn relay_loop(mut relay: brt_transport.Relay, output: brt_io.Handle, input:
 }
 priv fn relay_iterations(mut relay: brt_transport.Relay, mut buffers: brt_transport.BufferPool,
  mut pacer: brt_transport.Pacer, output: brt_io.Handle, input: brt_io.Handle, rounds: u64) -> bool
- needs { brt_io.Native, brt_transport.Linux, std.Unsafe } {
+ needs { std.os.Libc, brt_io.Native, brt_transport.Linux, std.Unsafe } {
  for i in 0u64..rounds {
   let lease = buffers.acquire() catch { _ => return false }
   buffers.store(lease,b"blood") catch { _ => return false }
@@ -52,19 +52,18 @@ priv fn relay_iterations(mut relay: brt_transport.Relay, mut buffers: brt_transp
  true
 }
 priv fn accept_run() -> bool
- needs { brt_io.Native, brt_net.Linux, brt_asyncio.Linux, std.Unsafe } {
+ needs { std.os.Libc, brt_io.Native, brt_net.Linux, brt_asyncio.Linux, std.Unsafe } {
  let listener = brt_net.tcp(.V4) catch { _ => return false }
  defer { let _ = try brt_io.close(move listener) }
- brt_net.bind(listener,brt_net.Address.V4 { ip: 0x7f000001, port: 0 }) catch { _ => return false }
+ brt_net.bind(listener,std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([127,0,0,1]),0)) catch { _ => return false }
  brt_net.listen(listener,16) catch { _ => return false }
- let addr = brt_net.local_addr(listener) catch { _ => return false }
  let acceptor = brt_asyncio.Acceptor.open(brt_io.raw(listener),16) catch { _ => return false }
  let ok = accept_many(mut acceptor,listener)
  brt_asyncio.Acceptor.close(move acceptor) catch { _ => return false }
  ok
 }
 priv fn accept_many(mut a: brt_asyncio.Acceptor, listener: brt_io.Handle) -> bool
- needs { brt_io.Native, brt_net.Linux, brt_asyncio.Linux, std.Unsafe } {
+ needs { std.os.Libc, brt_io.Native, brt_net.Linux, brt_asyncio.Linux, std.Unsafe } {
  let addr = brt_net.local_addr(listener) catch { _ => return false }
  let deadline = std.perf.now_ns()+5000000000
  a.start() catch { _ => return false }

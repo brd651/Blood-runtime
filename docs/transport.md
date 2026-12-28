@@ -11,3 +11,5 @@
 `brt_asyncio.Acceptor` owns a dedicated strict io_uring multishot accept ring. Keep the listener open through close. Each returned Accepted owns a nonblocking close-on-exec descriptor. Cancel requests do not establish completion. Close cancels the request and drains unclaimed accepted descriptors. Treat a failed close as a shutdown error. If the kernel cannot complete cancellation, the final cleanup can reclaim only descriptors visible in the completion queue. Kernel support and permission are required for multishot accept.
 
 Run `transport_demo.main` for the silent local splice and buffer self-check. Run with `--stress` for 1,000 verified relay rounds and eight local loopback clients on one multishot accept and an explicit cancellation drain. Stress requires io_uring access and emits JSON on success. The counts describe application operations and payload bytes.
+
+The byte pacer adapts the official ratelimit bucket to partial grants and clamps backward timestamps. Socket relay and lease ownership remain local.

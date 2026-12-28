@@ -2,7 +2,7 @@ namespace brt_filesystem
 
 /// Files own their descriptor. Direct files require 4096-byte aligned
 /// offsets and lengths. The queue supplies aligned storage.
-pub linear struct File { priv fd: i32, priv direct: bool }
+pub linear struct File { priv fd: std.os.Fd, priv direct: bool }
 pub linear struct Filesystem { priv queue: brt_asyncio.FileQueue }
 
 priv fn os_error() -> brt_asyncio.Error needs { brt_asyncio.Linux, std.Unsafe } {
@@ -12,7 +12,7 @@ priv fn os_error() -> brt_asyncio.Error needs { brt_asyncio.Linux, std.Unsafe } 
 pub fn File.memory() -> File needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
  let fd = brt_asyncio.Linux.call(319,c"brt-filesystem".as_ptr(),1,0,0,0,0)
  if fd < 0 { fail os_error() }
- File { fd: fd.to_i32(), direct: false }
+ File { fd: std.os.from_raw(fd.to_i32()), direct: false }
 }
 /// Open an existing file for reading and writing. Paths are NUL-terminated.
 pub fn File.open(path: std.ffi.CStr, direct: bool) -> File
@@ -20,7 +20,7 @@ pub fn File.open(path: std.ffi.CStr, direct: bool) -> File
  let flags = 0x80002u64 | if direct { 0x4000u64 } else { 0u64 }
  let fd = brt_asyncio.Linux.call(257,0xffffffffffffff9c,path.as_ptr(),flags,0,0,0)
  if fd < 0 { fail os_error() }
- File { fd: fd.to_i32(), direct }
+ File { fd: std.os.from_raw(fd.to_i32()), direct }
 }
 /// Create an unnamed file on the supplied directory's filesystem.
 pub fn File.temporary(directory: std.ffi.CStr, direct: bool) -> File
@@ -28,35 +28,11 @@ pub fn File.temporary(directory: std.ffi.CStr, direct: bool) -> File
  let flags = 0x490002u64 | if direct { 0x4000u64 } else { 0u64 }
  let fd = brt_asyncio.Linux.call(257,0xffffffffffffff9c,directory.as_ptr(),flags,384,0,0)
  if fd < 0 { fail os_error() }
- File { fd: fd.to_i32(), direct }
+ File { fd: std.os.from_raw(fd.to_i32()), direct }
 }
-pub fn File.close(move f: File) needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
+pub fn File.close(move f: File) needs { std.os.Libc } fails { brt_asyncio.Error } {
  let File { fd, .. } = move f
- if brt_asyncio.Linux.call(3,fd.to_u64(),0,0,0,0,0) < 0 { fail os_error() }
-}
-pub fn Filesystem.open(depth: u32, max_bytes: u64) -> Filesystem
- needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
- Filesystem { queue: brt_asyncio.FileQueue.open(depth,max_bytes)? }
-}
-/// Submission duplicates the descriptor. The file can close after submission.
-pub fn Filesystem.read(mut fs: Filesystem, f: File, offset: u64, size: u64) -> brt_asyncio.FileToken
- needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
- fs.queue.read(f.fd,offset,size,f.direct)?
-}
-pub fn Filesystem.write(mut fs: Filesystem, f: File, offset: u64, data: [u8]) -> brt_asyncio.FileToken
- needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
- fs.queue.write(f.fd,offset,data,f.direct)?
-}
-/// Await preceding writes before submitting a flush if ordering is required.
-pub fn Filesystem.flush(mut fs: Filesystem, f: File, data_only: bool) -> brt_asyncio.FileToken
- needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
- fs.queue.flush(f.fd,data_only)?
-}
-pub fn Filesystem.poll(mut fs: Filesystem, wait: bool) -> Option<brt_asyncio.FileCompletion>
- needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } { fs.queue.poll(wait)? }
-pub fn Filesystem.drain_until(mut fs: Filesystem, deadline: u64) -> bool
- needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } { fs.queue.drain_until(deadline)? }
-pub fn Filesystem.close(move fs: Filesystem) needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
- let Filesystem { queue } = move fs
- brt_asyncio.FileQueue.close(move queue)?
+ std.os.close(move fd) catch {
+  std.os.Errno { code } => { fail brt_asyncio.Error.Os { code } }
+ }
 }

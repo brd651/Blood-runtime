@@ -1,1 +1,1 @@
-Package { name: "brt_workers", version: "1.15.0", caps: [.Scheduler] }
+Package { name: "brt_workers", version: "2.0.0", caps: [.Scheduler] }

@@ -1,6 +1,6 @@
 # Scheduler
 
-`brt_scheduler` runs a bounded batch on Blood's task worker pool. It creates
+`brt_scheduler` runs a bounded batch on Blood's task worker pool. It uses scoped `fork` and `std.tasks.Task.join_ok` to launch and join
 worker loops up to the smaller of the plan's worker limit and the runtime
 width. The loops take local work from the tail of a deque and steal from the
 head of other deques. A shared mutex protects queue operations and result

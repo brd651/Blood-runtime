@@ -1,0 +1,80 @@
+namespace brt_numa
+
+priv fn exercise_pool(mut p: LeasePool) -> bool needs { std.Unsafe } {
+    let a = p.acquire() catch { _ => return false }
+    let b = p.acquire() catch { _ => return false }
+    if p.in_use() != 2 || !(try p.acquire()).is_err() { return false }
+    let data = [0u8;4]
+    if !p.write(a,4092,[1u8,2,3,4]) || !p.read(a,4092,mut data) { return false }
+    if data != [1u8,2,3,4] || p.write(a,4093,[1u8,2,3,4]) { return false }
+    if !p.release(a) || p.release(a) || p.read(a,0,mut data) { return false }
+    let c = p.acquire() catch { _ => return false }
+    if !p.read(c,0,mut data) || data != [0u8;4] { return false }
+    if p.write(a,0,[1u8]) || !p.write(c,0,[5u8]) { return false }
+    p.release(b) && p.release(c) && p.in_use() == 0
+}
+
+test "pool leases enforce bounds balance and stale handles" {
+    provide { Linux, std.Unsafe } {
+        let p = LeasePool.open(2,4096,.None,.Ordinary)?
+        let valid = exercise_pool(mut p)
+        let closed = p.close()
+        assert valid && closed
+    }
+}
+
+priv fn pool_rejected(move r: Result<LeasePool, Error>) -> bool needs { Linux } {
+    match move r {
+        .Ok(p) => { let _ = p.close(); false },
+        .Err(_) => true,
+    }
+}
+
+test "pool validates sizes and node masks" {
+    provide { Linux, std.Unsafe } {
+        assert pool_rejected(try LeasePool.open(0,4096,.None,.Ordinary))
+        assert pool_rejected(try LeasePool.open(1,0,.None,.Ordinary))
+        assert pool_rejected(try LeasePool.open(4096,16777216,.None,.Ordinary))
+        assert pool_rejected(try LeasePool.open(1,4096,.Some(64),.Ordinary))
+    }
+}
+
+test "pool page requests and outstanding lease close" {
+    provide { Linux, std.Unsafe } {
+        let p = LeasePool.open(2,4096,.None,.Transparent)?
+        let mode = p.page_backing()
+        assert mode == PageBacking.TransparentHint || mode == PageBacking.Ordinary
+        let acquired = try p.acquire()
+        assert acquired.is_ok()
+        assert !p.close()
+        match try LeasePool.open(1,4096,.None,.HugeRequired) {
+            .Ok(huge) => {
+                assert huge.page_backing() == PageBacking.Huge
+                assert huge.close()
+            },
+            .Err(.Os { code }) => { assert code != 0 },
+            .Err(_) => assert false,
+        }
+    }
+}
+
+test "pool rejects handles from another owner" {
+    provide { Linux, std.Unsafe } {
+        let first = LeasePool.open(1,4096,.None,.Ordinary)?
+        let b = first.acquire() catch { _ => {
+            let _ = first.close()
+            assert false
+            return
+        } }
+        let _ = first.close()
+        let second = LeasePool.open(1,4096,.None,.Ordinary)?
+        let c = second.acquire() catch { _ => {
+            let _ = second.close()
+            assert false
+            return
+        } }
+        assert !second.release(b)
+        assert second.release(c)
+        assert second.close()
+    }
+}

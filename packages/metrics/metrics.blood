@@ -14,12 +14,10 @@ pub fn Histogram.new() -> Histogram {
 }
 
 pub fn Histogram.record(mut h: Histogram, value: u64) {
-    let bucket = 0u64
-    let v = value
-    while v > 1 { v >>= 1; bucket += 1 }
+    let bucket = 63u64 - std.u64.leading_zeros(std.num.max(value, 1u64))
     if h.bins[bucket] < std.u64.MAX { h.bins[bucket] += 1 }
     if h.count < std.u64.MAX { h.count += 1 }
-    h.total = if value > std.u64.MAX - h.total { std.u64.MAX } else { h.total + value }
+    h.total = std.u64.saturating_add(h.total, value)
     if value > h.maximum { h.maximum = value }
 }
 
@@ -45,10 +43,10 @@ pub fn Histogram.percentile(h: Histogram, percent: u64) -> Option<u64> {
 
 pub fn Histogram.merge(mut h: Histogram, other: Histogram) {
     for i in 0u64..64u64 {
-        h.bins[i] = if other.bins[i] > std.u64.MAX - h.bins[i] { std.u64.MAX } else { h.bins[i] + other.bins[i] }
+        h.bins[i] = std.u64.saturating_add(h.bins[i], other.bins[i])
     }
-    h.count = if other.count > std.u64.MAX - h.count { std.u64.MAX } else { h.count + other.count }
-    h.total = if other.total > std.u64.MAX - h.total { std.u64.MAX } else { h.total + other.total }
+    h.count = std.u64.saturating_add(h.count, other.count)
+    h.total = std.u64.saturating_add(h.total, other.total)
     if other.maximum > h.maximum { h.maximum = other.maximum }
 }
 

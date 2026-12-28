@@ -1,0 +1,84 @@
+namespace brt_transport
+
+/// Pool owns duplicated descriptors, so caller may close the original.
+/// Tickets identify a particular checkout and cannot release a later checkout.
+@derive(Copy)
+pub struct Ticket { priv owner: u64, priv index: u32, priv generation: u64 }
+pub linear struct Pool {
+ priv owner: u64, priv fds: u64, priv generations: u64, priv busy: u64, priv capacity: u32
+}
+pub fn Pool.open(capacity: u32) -> Pool needs { Linux, std.Unsafe } fails { Error } {
+ if capacity == 0 || capacity > 65536 { fail Error.Invalid }
+ let fds = Linux.alloc(capacity.to_u64(),4)
+ if fds == 0 { fail os_error() }
+ let generations = Linux.alloc(capacity.to_u64(),8)
+ let busy = Linux.alloc(capacity.to_u64(),1)
+ if generations == 0 || busy == 0 {
+  let e = os_error()
+  Linux.free(fds); Linux.free(generations); Linux.free(busy)
+  fail e
+ }
+ for i in 0u64..capacity.to_u64() { std.ffi.MutPtr.from_raw<i32>(fds+i*4).write(-1) }
+ Pool { owner: std.sync.next_unique_id(), fds, generations, busy, capacity }
+}
+priv fn pool_fd(p: Pool, i: u32) -> i32 needs { std.Unsafe } {
+ std.ffi.Ptr.from_raw<i32>(p.fds+i.to_u64()*4).read()
+}
+priv fn generation(p: Pool, i: u32) -> u64 needs { std.Unsafe } {
+ std.ffi.Ptr.from_raw<u64>(p.generations+i.to_u64()*8).read()
+}
+priv fn occupied(p: Pool, i: u32) -> bool needs { std.Unsafe } {
+ std.ffi.Ptr.from_raw<u8>(p.busy+i.to_u64()).read() != 0
+}
+pub fn Pool.insert(mut p: Pool, fd: i32) -> u32 needs { Linux, std.Unsafe } fails { Error } {
+ if fd < 0 { fail Error.Invalid }
+ for i in 0u32..p.capacity {
+  if pool_fd(p,i) < 0 {
+   let copy = Linux.call(72,fd.to_u64(),1030,0,0,0,0) // F_DUPFD_CLOEXEC
+   if copy < 0 { fail os_error() }
+   std.ffi.MutPtr.from_raw<i32>(p.fds+i.to_u64()*4).write(copy.to_i32())
+   return i
+  }
+ }
+ fail Error.Busy
+}
+pub fn Pool.checkout(mut p: Pool) -> Ticket needs { std.Unsafe } fails { Error } {
+ for i in 0u32..p.capacity {
+  if pool_fd(p,i) >= 0 && !occupied(p,i) {
+   let gen = generation(p,i)
+   if gen == 0xffffffffffffffff { continue }
+   gen += 1
+   std.ffi.MutPtr.from_raw<u64>(p.generations+i.to_u64()*8).write(gen)
+   std.ffi.MutPtr.from_raw<u8>(p.busy+i.to_u64()).write(1)
+   return Ticket { owner: p.owner, index: i, generation: gen }
+  }
+ }
+ fail Error.Busy
+}
+pub fn Pool.fd(p: Pool, t: Ticket) -> i32 needs { std.Unsafe } fails { Error } {
+ if t.owner != p.owner || t.index >= p.capacity || !occupied(p,t.index) || generation(p,t.index) != t.generation {
+  fail Error.Stale
+ }
+ pool_fd(p,t.index)
+}
+pub fn Pool.release(mut p: Pool, t: Ticket) needs { std.Unsafe } fails { Error } {
+ let _ = p.fd(t)?
+ std.ffi.MutPtr.from_raw<u8>(p.busy+t.index.to_u64()).write(0)
+}
+pub fn Pool.remove(mut p: Pool, i: u32) needs { Linux, std.Unsafe } fails { Error } {
+ if i >= p.capacity || pool_fd(p,i) < 0 { fail Error.Invalid }
+ if occupied(p,i) { fail Error.Busy }
+ close_fd(pool_fd(p,i))
+ std.ffi.MutPtr.from_raw<i32>(p.fds+i.to_u64()*4).write(-1)
+}
+pub fn Pool.close(move p: Pool) needs { Linux, std.Unsafe } fails { Error } {
+ let busy = false
+ for i in 0u32..p.capacity {
+  if occupied(p,i) { busy = true }
+  let fd = pool_fd(p,i)
+  if fd >= 0 { close_fd(fd) }
+ }
+ let Pool { fds, generations, busy: flags, .. } = move p
+ Linux.free(fds); Linux.free(generations); Linux.free(flags)
+ if busy { fail Error.Busy }
+}

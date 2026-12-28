@@ -19,10 +19,10 @@ test "queue capacity FIFO and wrap" {
 test "word operations return prior values" {
     assert stress_deadline(0) == 15000000000
     assert stress_deadline(std.u64.MAX - 1) == std.u64.MAX
-    let w = Word.new(3)
-    assert w.add(4, .AcqRel) == 3
-    assert w.and(6, .SeqCst) == 7
-    assert w.or(1, .Release) == 6
+    let w = std.sync.Atomic.new<u64>(3)
+    assert w.fetch_add(4, .AcqRel) == 3
+    assert w.fetch_and(6, .SeqCst) == 7
+    assert w.fetch_or(1, .Release) == 6
     let (old, won) = w.compare_exchange(7, 9, .AcqRel, .Acquire)
     assert old == 7 && won
     let (other, failed) = w.compare_exchange(7, 0, .AcqRel, .Acquire)

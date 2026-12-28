@@ -4,7 +4,7 @@ Package {
     entry: "runtime_demo.main"
     caps: [.Stdio, .Clock, .Scheduler]
     deps: [
-        Dep { name: "blood_runtime", source: .Path { path: "../../packages/runtime" }, caps: [] },
+        Dep { name: "blood_runtime_ext", source: .Path { path: "../../packages/runtime" }, caps: [] },
         Dep { name: "brt_workers", source: .Path { path: "../../packages/workers" }, caps: [.Scheduler] }
     ]
 }

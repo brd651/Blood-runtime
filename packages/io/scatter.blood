@@ -48,7 +48,7 @@ pub fn send_segments(socket: Handle, mut s: Segments) -> u64 needs { Native, std
         iov.write_at(i*2+1, s.lengths[i])
     }
     loop {
-        let n = Native.sendmsg(socket.fd,p,0x4000)
+        let n = Native.sendmsg(raw(socket),p,0x4000)
         if n >= 0 { return n.to_u64() }
         let e = error()
         if e is .Os { code: 4 } { continue }
@@ -78,7 +78,7 @@ pub fn receive_segments(socket: Handle, mut s: Segments) -> (u64, i32)
     }
     s.clear()
     loop {
-        let n = Native.recvmsg(socket.fd,p,0x40)
+        let n = Native.recvmsg(raw(socket),p,0x40)
         if n >= 0 {
             let size = n.to_u64()
             for i in 0..count {

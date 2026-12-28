@@ -95,3 +95,7 @@ Use [FixedQueue](fixed.md) for registered file descriptors, buffer pooling and r
 ## Socket I/O
 
 [Net](ringnet.md) keeps a registered datagram socket and recycles provided buffers across multishot receives. It uses a separate ring.
+
+## Standard library boundary
+
+The standard poll timeout conversion handles rounding and saturation. Drain loops retain their 10 ms maximum wait. The native ring remains responsible for registered files and buffers, positioned file operations, multishot accept and terminal-completion ownership. Standard socket Uring has a different operation and ownership contract.

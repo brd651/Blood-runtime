@@ -1,0 +1,44 @@
+namespace brt_scheduler
+
+priv struct Lane {
+    items: Vec<u64>,
+    head: u64 = 0,
+    tail: u64 = 0,
+}
+priv struct State {
+    lanes: Vec<Lane>,
+    values: Vec<u64>,
+    queued: u64,
+    completed: u64 = 0,
+    stolen: u64 = 0,
+    active: u64 = 0,
+    peak: u64 = 0,
+}
+
+// A worker takes from its own tail and steals from the head of another
+// lane. All changes to the queues and result publication use one mutex.
+priv fn take(mut s: State, worker: u64, grain: u64) -> Option<u64> {
+    if s.queued == 0 { return .None }
+    let width = s.lanes.len()
+    let target = 1 + (s.queued - 1) / grain
+    if worker >= std.num.min(width, target) { return .None }
+    if s.lanes[worker].head < s.lanes[worker].tail {
+        let index = s.lanes[worker].tail - 1
+        let job = s.lanes[worker].items[index]
+        s.lanes[worker].tail = index
+        s.queued -= 1
+        return .Some(job)
+    }
+    for offset in 1..width {
+        let victim = (worker + offset) % width
+        let head = s.lanes[victim].head
+        if head < s.lanes[victim].tail {
+            let job = s.lanes[victim].items[head]
+            s.lanes[victim].head = head + 1
+            s.queued -= 1
+            s.stolen += 1
+            return .Some(job)
+        }
+    }
+    .None
+}

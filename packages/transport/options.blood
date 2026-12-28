@@ -1,0 +1,15 @@
+namespace brt_transport
+
+/// TCP_USER_TIMEOUT in milliseconds, zero restores the kernel default.
+pub fn user_timeout(fd: i32, ms: u32) needs { Linux, std.Unsafe } fails { Error } {
+ set_option(fd,std.os.IPPROTO_TCP.to_u64(),18,ms)?
+}
+/// TCP_NOTSENT_LOWAT in bytes.
+pub fn notsent_lowat(fd: i32, bytes: u32) needs { Linux, std.Unsafe } fails { Error } {
+ set_option(fd,std.os.IPPROTO_TCP.to_u64(),std.os.TCP_NOTSENT_LOWAT.to_u64(),bytes)?
+}
+/// SO_BUSY_POLL in microseconds. Availability depends on kernel configuration.
+pub fn busy_poll(fd: i32, us: u32) needs { Linux, std.Unsafe } fails { Error } {
+ if us > 0x7fffffff { fail Error.Invalid }
+ set_option(fd,std.os.SOL_SOCKET.to_u64(),46,us)?
+}

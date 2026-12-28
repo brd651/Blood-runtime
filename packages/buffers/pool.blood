@@ -21,9 +21,9 @@ pub struct BufferPool { inner: std.sync.Shared<std.sync.Mutex<PoolState>> }
 pub fn BufferPool.new(slots: u64, size: u64, budget: u64) -> Option<BufferPool> {
     if slots == 0 || size == 0 || slots > 1048576 || slots > budget / size { return .None }
     let blocks: Vec<Block> = []
+    blocks.reserve(slots)
     for _ in 0..slots {
-        let bytes: Vec<u8> = []
-        for _ in 0..size { bytes.push(0) }
+        let bytes = Vec.zeroed_u8(size)
         blocks.push(Block { data: bytes, generation: 0, used: false })
     }
     .Some(BufferPool { inner: std.sync.Shared.new_mutex(PoolState { id: std.sync.next_unique_id(), blocks, size, live: 0 }) })
@@ -67,7 +67,7 @@ pub fn BufferPool.return_slot(p: BufferPool, lease: Lease) -> bool {
 pub fn BufferPool.write(p: BufferPool, lease: Lease, offset: u64, data: [u8]) -> bool {
     std.sync.Shared.with_mutex(p.inner) { mut s =>
         if !valid_lease(s, lease) || offset > s.size || data.len() > s.size - offset { return false }
-        for i in 0..data.len() { s.blocks[lease.slot].data[offset + i] = data[i] }
+        s.blocks[lease.slot].data.copy_from_slice(offset, data, 0, data.len())
         true
     }
 }
@@ -76,8 +76,8 @@ pub fn BufferPool.write(p: BufferPool, lease: Lease, offset: u64, data: [u8]) ->
 pub fn BufferPool.read_bytes(p: BufferPool, lease: Lease, offset: u64, count: u64) -> Option<Vec<u8>> {
     std.sync.Shared.with_mutex(p.inner) { s =>
         if !valid_lease(s, lease) || offset > s.size || count > s.size - offset { return .None }
-        let result: Vec<u8> = []
-        for i in 0..count { result.push(s.blocks[lease.slot].data[offset + i]) }
+        let result = Vec.zeroed_u8(count)
+        result.copy_from_slice(0, s.blocks[lease.slot].data.view_of(), offset, count)
         .Some(result)
     }
 }

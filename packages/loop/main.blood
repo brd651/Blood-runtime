@@ -173,63 +173,8 @@ pub fn Driver.next(mut d: Driver, until: u64) -> Option<Step> needs { brt_events
         if now >= until || d.tasks.snapshot().live == 0 { return .None }
         let due = std.num.min(d.tasks.next_deadline().unwrap_or(until),until)
         if due <= now { advance(mut d,now)?; continue }
-        let ms = std.num.min(2147483647,(due-now-1)/1000000+1)
-        receive(mut d,ms.to_i32())?
+        let ms = std.sys.poll_timeout_ms(.Some(due - now))
+        receive(mut d,ms)?
     }
     .None
-}
-
-test "watcher cancellation detaches descendants and rejects stale tasks" {
-    provide { brt_events.Native, std.Unsafe } {
-        let w = brt_events.Wake.new()?
-        defer brt_events.Wake.close(move w)
-        let d = Driver.new(2)?
-        defer Driver.close(move d)
-        let .Some(a) = d.spawn(1,.None) else { assert false; return }
-        let .Some(b) = d.spawn(2,.Some(a)) else { assert false; return }
-        assert d.spawn(3,.None).is_none()
-        assert d.next(0)?.is_some()
-        assert d.next(0)?.is_some()
-        d.watch(b,w.fd(),brt_events.READ,std.u64.MAX)?
-        assert (try d.watch(a,w.fd(),brt_events.READ,std.u64.MAX)).is_err()
-        assert d.finish(a,.Completed)?
-        assert d.registered() == 0
-        assert d.join(b) is .Some(.Cancelled)
-        assert d.join(a) is .Some(.Completed)
-        assert !d.cancel(b)?
-    }
-}
-
-test "timeout releases interest and eventfd stops an idle waiter" {
-    provide { brt_events.Native, std.Unsafe } {
-        let w = brt_events.Wake.new()?
-        defer brt_events.Wake.close(move w)
-        let d = Driver.new(1)?
-        defer Driver.close(move d)
-        let .Some(t) = d.spawn(1,.None) else { assert false; return }
-        assert d.next(0)?.is_some()
-        d.watch(t,w.fd(),brt_events.READ,0)?
-        let .Some(s) = d.next(0)? else { assert false; return }
-        assert s.timed_out && s.flags == 0 && d.registered() == 0
-        d.watch(t,w.fd(),brt_events.READ,std.u64.MAX)?
-        brt_events.signal_fd(d.stop_fd())?
-        assert d.next(0)?.is_none() && d.stopped()
-        assert d.registered() == 0 && d.join(t) is .Some(.Cancelled)
-    }
-}
-
-test "an interrupted poll still services expired waits and stop requests" {
-    provide { brt_events.Native, std.Unsafe } {
-        let d = Driver.new(1)?
-        defer Driver.close(move d)
-        let .Some(t) = d.spawn(1,.None) else { assert false; return }
-        assert d.next(0)?.is_some()
-        let due = std.perf.now_ns()
-        assert d.sleep_until(t,due)
-        interrupted(mut d)?
-        assert d.tasks.dispatch().is_some()
-        brt_events.signal_fd(d.stop_fd())?
-        interrupted(mut d)?
-        assert d.stopped()
-    }
 }

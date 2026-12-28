@@ -18,12 +18,12 @@ pub enum Error { Os { code: i32 }, Invalid, Full, Stale }
 priv fn error() -> Error needs { Native, std.Unsafe } {
  Error.Os { code: std.ffi.Ptr.from_raw<i32>(Native.errno()).read() }
 }
-pub const READ: u32 = 1
-pub const WRITE: u32 = 4
-pub const ERROR: u32 = 8
-pub const HANGUP: u32 = 16
-pub const EDGE: u32 = 0x80000000
-pub const ONESHOT: u32 = 0x40000000
+pub const READ: u32 = std.os.EPOLLIN
+pub const WRITE: u32 = std.os.EPOLLOUT
+pub const ERROR: u32 = std.os.EPOLLERR
+pub const HANGUP: u32 = std.os.EPOLLHUP
+pub const EDGE: u32 = std.os.EPOLLET
+pub const ONESHOT: u32 = std.os.EPOLLONESHOT
 pub const INFINITE: i32 = -1
 
 @derive(Copy, std.Eq)
@@ -37,16 +37,14 @@ priv fn valid(p: Poller, r: Registration) -> bool {
  r.owner == p.id && r.slot < p.slots.len() && p.slots[r.slot].active && p.slots[r.slot].generation == r.generation
 }
 priv fn record(p: u64, flags: u32, token: u64) needs { std.Unsafe } {
- std.ffi.MutPtr.from_raw<u32>(p).write(flags)
- // epoll_event is packed on Linux x86-64.
- let bytes = std.ffi.MutPtr.from_raw<u8>(p+4)
- for i in 0u64..8u64 { bytes.write_at(i,(token >> (i*8)).to_u8()) }
+ // Use Blood's Linux x86-64 epoll layout.
+ let entry = std.os.ep_entry_for(.X86_64, flags, token)
+ let words = std.ffi.MutPtr.from_raw<u32>(p)
+ for i in 0u64..3u64 { words.write_at(i, entry.words[i]) }
 }
 priv fn token_at(p: u64) -> u64 needs { std.Unsafe } {
- let bytes = std.ffi.Ptr.from_raw<u8>(p)
- let v = 0u64
- for i in 0u64..8u64 { v |= bytes.read_at(i).to_u64() << (i*8) }
- v
+ let words = std.ffi.Ptr.from_raw<u32>(p)
+ words.read_at(0).to_u64() | (words.read_at(1).to_u64() << 32)
 }
 pub fn Poller.new(capacity: u64) -> Poller needs { Native, std.Unsafe } fails { Error } {
  if capacity == 0 || capacity > 65535 { fail Error.Invalid }
@@ -123,65 +121,3 @@ pub fn Poller.poll(mut p: Poller, timeout_ms: i32, mut events: Vec<Event>) -> u6
  }
  events.len()
 }
-
-// Counter descriptors are nonblocking and close-on-exec. Wake handles may
-// be shared by borrowing the owner while it remains open.
-pub linear struct Wake { priv fd: i32 }
-pub linear struct Timer { priv fd: i32 }
-pub fn Wake.new() -> Wake needs { Native, std.Unsafe } fails { Error } {
- let fd = Native.eventfd(0,0x80800)
- if fd < 0 { fail error() }
- Wake { fd }
-}
-pub fn Wake.fd(w: Wake) -> i32 { w.fd }
-pub fn Wake.signal(w: Wake) needs { Native, std.Unsafe } fails { Error } {
- signal_fd(w.fd)?
-}
-// Borrowed descriptor must refer to a live Wake until this call returns.
-pub fn signal_fd(fd: i32) needs { Native, std.Unsafe } fails { Error } {
- if fd < 0 { fail Error.Invalid }
- let bytes = [1u8,0,0,0,0,0,0,0]
- loop {
-  let n = Native.write(fd,bytes,8)
-  if n == 8 { return }
-  let e = error()
-  if e is .Os { code: 4 } { continue }
-  if e is .Os { code: 11 } { return }
-  fail e
- }
-}
-priv fn drain(fd: i32) -> u64 needs { Native, std.Unsafe } fails { Error } {
- let bytes = [0u8; 8]
- loop {
-  let n = Native.read(fd,mut bytes,8)
-  if n == 8 { return std.bytes.load_u64_le(bytes,0) }
-  let e = error()
-  if e is .Os { code: 4 } { continue }
-  if e is .Os { code: 11 } { return 0 }
-  fail e
- }
- 0
-}
-pub fn Wake.drain(w: Wake) -> u64 needs { Native, std.Unsafe } fails { Error } { drain(w.fd)? }
-pub fn Wake.close(move w: Wake) needs { Native } { let Wake { fd } = move w; let _ = Native.close(fd) }
-pub fn Timer.new() -> Timer needs { Native, std.Unsafe } fails { Error } {
- let fd = Native.timerfd(1,0x80800)
- if fd < 0 { fail error() }
- Timer { fd }
-}
-pub fn Timer.fd(t: Timer) -> i32 { t.fd }
-// Relative durations in nanoseconds. Zero disarms; interval zero is one-shot.
-pub fn Timer.arm(t: Timer, delay_ns: u64, interval_ns: u64)
- needs { Native, std.Unsafe } fails { Error } {
- let p = Native.alloc(1,32)
- if p == 0 { fail Error.Os { code: 12 } }
- defer Native.free(p)
- let words = std.ffi.MutPtr.from_raw<u64>(p)
- words.write_at(0,interval_ns / 1000000000)
- words.write_at(1,interval_ns % 1000000000)
- words.write_at(2,delay_ns / 1000000000)
- words.write_at(3,delay_ns % 1000000000)
- if Native.timer_set(t.fd,0,p,0) < 0 { fail error() }
-}
-pub fn Timer.drain(t: Timer) -> u64 needs { Native, std.Unsafe } fails { Error } { drain(t.fd)? }
-pub fn Timer.close(move t: Timer) needs { Native } { let Timer { fd } = move t; let _ = Native.close(fd) }

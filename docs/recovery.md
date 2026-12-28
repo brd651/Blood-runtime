@@ -19,3 +19,5 @@ The program checks its descriptor count before opening and after closing the
 reactor. It exits unsuccessfully on a missed deadline, data mismatch, leaked
 descriptor or outstanding task. A real service must decide whether an
 interrupted application request can be retried safely.
+
+The supervisor uses standard saturating arithmetic for deadlines. Circuit epochs and retained resource leases govern safe retries.

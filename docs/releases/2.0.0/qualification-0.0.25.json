@@ -1,0 +1,1733 @@
+{
+  "blood": "0.0.25",
+  "clang": "Ubuntu clang version 21.1.8 (6ubuntu1)",
+  "compiler": "blood 0.0.25 (store vintage #e480e909)",
+  "elapsed_ns": 13268138044,
+  "host_sha256": "acafaa3a0836742a8b402a19e1cec46601ba81607ef87382b11d862b8c50a5a3",
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "ordinary": {
+    "affinity_widths": [
+      1,
+      2
+    ],
+    "benchmark": {
+      "baseline_ns": 30632444,
+      "checksum": 25493856,
+      "lost": 0,
+      "operations": 1000000,
+      "reuse_ns": 3844389,
+      "reuse_p50_ns": 852047,
+      "reuse_p95_ns": 852047,
+      "samples": 5
+    },
+    "numa": {
+      "bytes": 8192,
+      "errno": null,
+      "mask": 1,
+      "node": 0,
+      "policy": "bind",
+      "policy_verified": true,
+      "resident_node": 0,
+      "status": "verified"
+    },
+    "reduced_limit": {
+      "delivered": 480,
+      "elapsed_ns": 1472281,
+      "errors": 0,
+      "registered": 60,
+      "round_p95_ns": 112612,
+      "rounds": 8,
+      "signals": 480,
+      "valid": true
+    },
+    "runs": [
+      {
+        "atomic": {
+          "elapsed_ns": 10187042,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 24,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 8,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20889192,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "features": {
+          "blocking_demo": {
+            "cancelled": 1,
+            "completed": 8,
+            "full": true,
+            "valid": true,
+            "wake": true
+          },
+          "executor_demo": {
+            "cancelled": 200,
+            "completed": 400,
+            "elapsed_ns": 25032708,
+            "notifications": 400,
+            "passed": true,
+            "suite": "executor",
+            "tasks": 600,
+            "timer_wakes": 400
+          },
+          "filesystem_demo": {
+            "buffered": true,
+            "completed": 8,
+            "direct": true,
+            "flush": true,
+            "rejected": true,
+            "valid": true
+          },
+          "fixed_demo": {
+            "backend": "ring",
+            "fixed_reads": 64,
+            "fixed_writes": 64,
+            "forwarded": 64,
+            "iterations": 64,
+            "normal_writes": 64,
+            "registered_files": 1,
+            "valid": true
+          },
+          "hardware_demo": {
+            "affinity_restored": true,
+            "allowed_nodes": 1,
+            "bytes_per_run": 65536,
+            "checksum": 8192,
+            "cpu_nodes": 1,
+            "cross_node": "untested",
+            "errno": null,
+            "interleave": "untested",
+            "local_ns": 27910,
+            "nodes": 1,
+            "remote_ns": null,
+            "status": "verified",
+            "trials": 1,
+            "verified_nodes": 1
+          },
+          "loop_demo": {
+            "completed": 1026,
+            "ready": 1024,
+            "ring": 1,
+            "timer": 1,
+            "valid": true
+          },
+          "net_demo": {
+            "cancelled": true,
+            "multicast": true,
+            "tcp4": true,
+            "tcp6": true,
+            "timeout": true,
+            "tuning": true,
+            "udp4": true,
+            "udp6": true,
+            "valid": true
+          },
+          "observe_demo": {
+            "cancelled": 1000,
+            "completed": 1000,
+            "contentions": 1000,
+            "dispatches": 3000,
+            "elapsed_ns": 824867,
+            "failures": 1000,
+            "latency_p50_ns": 63,
+            "latency_p99_ns": 63,
+            "live_bytes": 0,
+            "passed": true,
+            "peak_bytes": 64,
+            "retained": 256,
+            "rounds": 1000,
+            "suite": "observe",
+            "wait_p99_ns": 127,
+            "wait_total_ns": 56160,
+            "waits": 1000
+          },
+          "placement_demo": {
+            "bound": true,
+            "leases": 64,
+            "node": 0,
+            "page_mode": "transparent",
+            "reused": 60,
+            "valid": true
+          },
+          "recovery_demo": {
+            "bytes": 262144,
+            "cycles": 32,
+            "elapsed_ns": 100614730,
+            "fd_after": 4,
+            "fd_before": 4,
+            "retries": 32,
+            "valid": true
+          },
+          "resilience_demo": {
+            "grace": true,
+            "io": true,
+            "isolation": true,
+            "probe": true,
+            "retry": true,
+            "stale": true,
+            "unknown": true,
+            "valid": true
+          },
+          "resources_demo": {
+            "outstanding": 0,
+            "passed": true,
+            "rejected": 10000,
+            "released": 20000,
+            "reserved": 20000,
+            "rounds": 10000,
+            "stale_rejected": 10000,
+            "suite": "resources"
+          },
+          "ringnet_demo": {
+            "cancelled": true,
+            "fixed_socket": true,
+            "multishot_received": 8,
+            "passed": true,
+            "receives": 1,
+            "recycled": 8,
+            "sends": 1,
+            "suite": "ringnet"
+          },
+          "scheduler_demo": {
+            "completed": 4096,
+            "elapsed_ns": 3792398,
+            "passed": true,
+            "stolen": 2407,
+            "submitted": 4096,
+            "suite": "scheduler",
+            "workers": 4
+          },
+          "shared_demo": {
+            "bytes": 637923,
+            "elapsed_ns": 28449324,
+            "frames": 10000,
+            "passed": true,
+            "suite": "shared"
+          },
+          "sync_demo": {
+            "cancelled": 100,
+            "elapsed_ns": 271451,
+            "notifications": 300,
+            "operations": 400,
+            "passed": true,
+            "suite": "sync"
+          },
+          "transport_demo": {
+            "accepted": 8,
+            "buffer_leases": 1000,
+            "bytes": 5000,
+            "cancelled": true,
+            "passed": true,
+            "relay_rounds": 1000,
+            "suite": "transport"
+          }
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 30624318,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 643411655,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 4458,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 41770293,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 5582072,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 65535,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 313653142,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 9108273,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 30,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 2,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20559364,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "features": {
+          "blocking_demo": {
+            "cancelled": 1,
+            "completed": 8,
+            "full": true,
+            "valid": true,
+            "wake": true
+          },
+          "executor_demo": {
+            "cancelled": 200,
+            "completed": 400,
+            "elapsed_ns": 24498398,
+            "notifications": 400,
+            "passed": true,
+            "suite": "executor",
+            "tasks": 600,
+            "timer_wakes": 400
+          },
+          "filesystem_demo": {
+            "buffered": true,
+            "completed": 8,
+            "direct": true,
+            "flush": true,
+            "rejected": true,
+            "valid": true
+          },
+          "fixed_demo": {
+            "backend": "ring",
+            "fixed_reads": 64,
+            "fixed_writes": 64,
+            "forwarded": 64,
+            "iterations": 64,
+            "normal_writes": 64,
+            "registered_files": 1,
+            "valid": true
+          },
+          "hardware_demo": {
+            "affinity_restored": true,
+            "allowed_nodes": 1,
+            "bytes_per_run": 65536,
+            "checksum": 8192,
+            "cpu_nodes": 1,
+            "cross_node": "untested",
+            "errno": null,
+            "interleave": "untested",
+            "local_ns": 28491,
+            "nodes": 1,
+            "remote_ns": null,
+            "status": "verified",
+            "trials": 1,
+            "verified_nodes": 1
+          },
+          "loop_demo": {
+            "completed": 1026,
+            "ready": 1024,
+            "ring": 1,
+            "timer": 1,
+            "valid": true
+          },
+          "net_demo": {
+            "cancelled": true,
+            "multicast": true,
+            "tcp4": true,
+            "tcp6": true,
+            "timeout": true,
+            "tuning": true,
+            "udp4": true,
+            "udp6": true,
+            "valid": true
+          },
+          "observe_demo": {
+            "cancelled": 1000,
+            "completed": 1000,
+            "contentions": 1000,
+            "dispatches": 3000,
+            "elapsed_ns": 1455691,
+            "failures": 1000,
+            "latency_p50_ns": 31,
+            "latency_p99_ns": 63,
+            "live_bytes": 0,
+            "passed": true,
+            "peak_bytes": 64,
+            "retained": 256,
+            "rounds": 1000,
+            "suite": "observe",
+            "wait_p99_ns": 127,
+            "wait_total_ns": 46660,
+            "waits": 1000
+          },
+          "placement_demo": {
+            "bound": true,
+            "leases": 64,
+            "node": 0,
+            "page_mode": "transparent",
+            "reused": 60,
+            "valid": true
+          },
+          "recovery_demo": {
+            "bytes": 262144,
+            "cycles": 32,
+            "elapsed_ns": 95915662,
+            "fd_after": 4,
+            "fd_before": 4,
+            "retries": 32,
+            "valid": true
+          },
+          "resilience_demo": {
+            "grace": true,
+            "io": true,
+            "isolation": true,
+            "probe": true,
+            "retry": true,
+            "stale": true,
+            "unknown": true,
+            "valid": true
+          },
+          "resources_demo": {
+            "outstanding": 0,
+            "passed": true,
+            "rejected": 10000,
+            "released": 20000,
+            "reserved": 20000,
+            "rounds": 10000,
+            "stale_rejected": 10000,
+            "suite": "resources"
+          },
+          "ringnet_demo": {
+            "cancelled": true,
+            "fixed_socket": true,
+            "multishot_received": 8,
+            "passed": true,
+            "receives": 1,
+            "recycled": 8,
+            "sends": 1,
+            "suite": "ringnet"
+          },
+          "scheduler_demo": {
+            "completed": 4096,
+            "elapsed_ns": 3738049,
+            "passed": true,
+            "stolen": 1677,
+            "submitted": 4096,
+            "suite": "scheduler",
+            "workers": 4
+          },
+          "shared_demo": {
+            "bytes": 637923,
+            "elapsed_ns": 29995661,
+            "frames": 10000,
+            "passed": true,
+            "suite": "shared"
+          },
+          "sync_demo": {
+            "cancelled": 100,
+            "elapsed_ns": 119632,
+            "notifications": 300,
+            "operations": 400,
+            "passed": true,
+            "suite": "sync"
+          },
+          "transport_demo": {
+            "accepted": 8,
+            "buffer_leases": 1000,
+            "bytes": 5000,
+            "cancelled": true,
+            "passed": true,
+            "relay_rounds": 1000,
+            "suite": "transport"
+          }
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 29891854,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 659874715,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 4389,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 31901080,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 2912045,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 65535,
+          "batch_p95_ns": 131071,
+          "dropped": 0,
+          "elapsed_ns": 321059900,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 39928286,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 23,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 9,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 21035491,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "features": {
+          "blocking_demo": {
+            "cancelled": 1,
+            "completed": 8,
+            "full": true,
+            "valid": true,
+            "wake": true
+          },
+          "executor_demo": {
+            "cancelled": 200,
+            "completed": 400,
+            "elapsed_ns": 43380039,
+            "notifications": 400,
+            "passed": true,
+            "suite": "executor",
+            "tasks": 600,
+            "timer_wakes": 400
+          },
+          "filesystem_demo": {
+            "buffered": true,
+            "completed": 8,
+            "direct": true,
+            "flush": true,
+            "rejected": true,
+            "valid": true
+          },
+          "fixed_demo": {
+            "backend": "ring",
+            "fixed_reads": 64,
+            "fixed_writes": 64,
+            "forwarded": 64,
+            "iterations": 64,
+            "normal_writes": 64,
+            "registered_files": 1,
+            "valid": true
+          },
+          "hardware_demo": {
+            "affinity_restored": true,
+            "allowed_nodes": 1,
+            "bytes_per_run": 65536,
+            "checksum": 8192,
+            "cpu_nodes": 1,
+            "cross_node": "untested",
+            "errno": null,
+            "interleave": "untested",
+            "local_ns": 26181,
+            "nodes": 1,
+            "remote_ns": null,
+            "status": "verified",
+            "trials": 1,
+            "verified_nodes": 1
+          },
+          "loop_demo": {
+            "completed": 1026,
+            "ready": 1024,
+            "ring": 1,
+            "timer": 1,
+            "valid": true
+          },
+          "net_demo": {
+            "cancelled": true,
+            "multicast": true,
+            "tcp4": true,
+            "tcp6": true,
+            "timeout": true,
+            "tuning": true,
+            "udp4": true,
+            "udp6": true,
+            "valid": true
+          },
+          "observe_demo": {
+            "cancelled": 1000,
+            "completed": 1000,
+            "contentions": 1000,
+            "dispatches": 3000,
+            "elapsed_ns": 615963,
+            "failures": 1000,
+            "latency_p50_ns": 31,
+            "latency_p99_ns": 63,
+            "live_bytes": 0,
+            "passed": true,
+            "peak_bytes": 64,
+            "retained": 256,
+            "rounds": 1000,
+            "suite": "observe",
+            "wait_p99_ns": 63,
+            "wait_total_ns": 36593,
+            "waits": 1000
+          },
+          "placement_demo": {
+            "bound": true,
+            "leases": 64,
+            "node": 0,
+            "page_mode": "transparent",
+            "reused": 60,
+            "valid": true
+          },
+          "recovery_demo": {
+            "bytes": 262144,
+            "cycles": 32,
+            "elapsed_ns": 99376351,
+            "fd_after": 4,
+            "fd_before": 4,
+            "retries": 32,
+            "valid": true
+          },
+          "resilience_demo": {
+            "grace": true,
+            "io": true,
+            "isolation": true,
+            "probe": true,
+            "retry": true,
+            "stale": true,
+            "unknown": true,
+            "valid": true
+          },
+          "resources_demo": {
+            "outstanding": 0,
+            "passed": true,
+            "rejected": 10000,
+            "released": 20000,
+            "reserved": 20000,
+            "rounds": 10000,
+            "stale_rejected": 10000,
+            "suite": "resources"
+          },
+          "ringnet_demo": {
+            "cancelled": true,
+            "fixed_socket": true,
+            "multishot_received": 8,
+            "passed": true,
+            "receives": 1,
+            "recycled": 8,
+            "sends": 1,
+            "suite": "ringnet"
+          },
+          "scheduler_demo": {
+            "completed": 4096,
+            "elapsed_ns": 4256730,
+            "passed": true,
+            "stolen": 2576,
+            "submitted": 4096,
+            "suite": "scheduler",
+            "workers": 4
+          },
+          "shared_demo": {
+            "bytes": 637923,
+            "elapsed_ns": 34365161,
+            "frames": 10000,
+            "passed": true,
+            "suite": "shared"
+          },
+          "sync_demo": {
+            "cancelled": 100,
+            "elapsed_ns": 122613,
+            "notifications": 300,
+            "operations": 400,
+            "passed": true,
+            "suite": "sync"
+          },
+          "transport_demo": {
+            "accepted": 8,
+            "buffer_leases": 1000,
+            "bytes": 5000,
+            "cancelled": true,
+            "passed": true,
+            "relay_rounds": 1000,
+            "suite": "transport"
+          }
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 39572273,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 653207390,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 4530,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 37812191,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 3725312,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 65535,
+          "batch_p95_ns": 131071,
+          "dropped": 0,
+          "elapsed_ns": 319864601,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      }
+    ],
+    "sha256": {
+      "asyncio_demo": "f5e2f6b68fafa96acdd2d40b616f257ae38060514f45fa5fe3ff915d7ce3ad1d",
+      "atomic_demo": "42bf9054e49b726a1c8d48cd66be1ea643c23fd78a70da58bf23c37f113d75e6",
+      "blocking_demo": "3a7a4cb265c30a32b9913a975360a0e2f9a87efdcba1e3602ee3ce67e465e290",
+      "events_demo": "38bc3a2fe164e7946b26325056939265502111e91aff3498f9037b4d5231d225",
+      "executor_demo": "852c492f7b26c46d45437abc4546c33ddb6a9f97b067b898fdb1b46f3d669e8b",
+      "filesystem_demo": "08060ae0203c577a4dec0c2b7e0800a85690edfc3219185c2f2dd6dc3f76a94e",
+      "fixed_demo": "db52a2e7dc809c72875edba1bdcad5e46400c0c6e077b9f9616c138f3a06a0b0",
+      "hardware_demo": "0da6e0fbc4582ca4faad0263d0a8c170da115b2f7a220cf2c07e6d0743f74166",
+      "inspect_runtime": "0b51943b7528c95585f23b09d6eeb09816c3cca3ecbe4f58c7e25830be224884",
+      "ipc_demo": "0840bf493331ae32a416898cdfc8cada053380de058c24bdb680df7e2a62a64d",
+      "lifecycle_demo": "40d9c8d51af4dcd642b89568abe58d29b1989ba32c37c9fa8d400cbefd667018",
+      "loop_demo": "5ab338f77db908a554f3c5d5d8c351105172de4fec829bf266a94828c94a97d0",
+      "memory_demo": "b3f091accdca1036fef69a917ac543412b568664ce42d29df39afc2900f064d2",
+      "mmsg_demo": "853f9e7edfec167ada148662d901af6f396645537a5cacd94caf2f75d9238e94",
+      "net_demo": "f5e282916dbe7791ac20721e2a39cb4344cba714adf75338aa548b77d629fa77",
+      "numa_demo": "dd1bee12080a30fb25cafeba49e9bda77933f94a33614a8df9d941edf9c2e1db",
+      "observe_demo": "c2776631852c359de30a91d53b4b305c9d9466d9a15f594d3282301061812314",
+      "offload_demo": "35a7564651f389024cc46572398bf4415dbb14290314412d827990c41f8b98e1",
+      "pipeline_demo": "2a5f4b9b73075648fc706ed467c4870b3b32fcfdefd5bed6899a67f1073d34cb",
+      "placement_demo": "067a0583ddd7bdf70b1d23db4fbd08d54a16a7a929ecee9c074b5cb61ce6c237",
+      "profile_demo": "630c82f5dc002842cfe64ac6e235105d0877b1e6ae1496cd4a5bf036b4fe0d03",
+      "recorder_demo": "7ee2c20b8c15893fd534c58e5b68f8bb48d1f8eba1ae8b9010362d08c3c0705c",
+      "recovery_demo": "9c87f011e42f874556c0e22fdf30c946083c3b9e06f2f65bbd44e88dd9c5dfe8",
+      "relay_demo": "03775981a8f183d336038d23ec61c5352b1bc8256697c165561a5bf194a0dd40",
+      "resilience_demo": "1556c54d8481a015776b723387c8d9b10ca162d81ddc2810c1ed96f7afed0212",
+      "resources_demo": "e106f02ffd3c1d74972dd87cef8d5c5c43457488adc909bbc73065056ea0f5f2",
+      "ringnet_demo": "48ad18e0131b0038070d0cc9f89be1b8893f6267fc9d4790a3ba3fba9971399e",
+      "runtime_demo": "c524e18b1013b1f464d91e6c64c06d1742ec38ddfb5adad2e55c9dddb0890da2",
+      "scale_demo": "4a9c4cdb788f67fc9671144486887bc3e3fb67c2f51ef914fa4b471b56bd4740",
+      "scheduler_demo": "1b273cbe03365cdf3856e4419a5227a717007695a88e394e7d1694f243897b5a",
+      "shared_demo": "5e0e6ff23e576a15ac9851869da0dd8e15a6961901292e9780af4051523219ee",
+      "soak_demo": "15b8ac343ca3f370e5fa8caa2a9fb26f4058a7c2a2e57cd4990539fd6857b2ec",
+      "supervisor_demo": "a8d38db17859d0252277bacb0991dd21d035a5b6834013588bd01c36691f7caa",
+      "sync_demo": "3374e0ea6b853bf08c0800b2108b5e72e329e60e3c0d33e9b97aa2d178189f3f",
+      "threads_demo": "f6b955fe2caacc330c2594e4cc6ee6d9f04364b98851f2636cd06ac144d2c43b",
+      "topology_demo": "91c668be0b21c2a58306b733ffe4f5ac95940424a45fa45d5bb00c64a753a619",
+      "transport_demo": "5ffdb0f14dbfe871f45f866f9c8eb44e158f8f1d9c6db70ec2e4d5ca73050a42"
+    },
+    "soak": {
+      "backend": "ring",
+      "checkpoints": 11,
+      "cycles": 5576,
+      "elapsed_ns": 2000174449,
+      "fd_after": 4,
+      "fd_before": 4,
+      "items": 5709824,
+      "max_fd": 4,
+      "seconds": 2,
+      "valid": true,
+      "writes": 44608
+    },
+    "udp": [
+      "IPv4",
+      "IPv6"
+    ]
+  },
+  "passed": true,
+  "rounds": 3,
+  "runtime": "2.0.0",
+  "soak_seconds": 2,
+  "source_sha256": "2fa71da9b216d6b5e46694515553a093440b5f2a59e379660de6aab846fdd83a",
+  "static": {
+    "affinity_widths": [
+      1,
+      2
+    ],
+    "benchmark": {
+      "baseline_ns": 29768225,
+      "checksum": 25493856,
+      "lost": 0,
+      "operations": 1000000,
+      "reuse_ns": 4634386,
+      "reuse_p50_ns": 1048575,
+      "reuse_p95_ns": 1058992,
+      "samples": 5
+    },
+    "numa": {
+      "bytes": 8192,
+      "errno": null,
+      "mask": 1,
+      "node": 0,
+      "policy": "bind",
+      "policy_verified": true,
+      "resident_node": 0,
+      "status": "verified"
+    },
+    "reduced_limit": {
+      "delivered": 480,
+      "elapsed_ns": 1508851,
+      "errors": 0,
+      "registered": 60,
+      "round_p95_ns": 118232,
+      "rounds": 8,
+      "signals": 480,
+      "valid": true
+    },
+    "runs": [
+      {
+        "atomic": {
+          "elapsed_ns": 48050916,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 31,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 1,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 21338893,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "features": {
+          "blocking_demo": {
+            "cancelled": 1,
+            "completed": 8,
+            "full": true,
+            "valid": true,
+            "wake": true
+          },
+          "executor_demo": {
+            "cancelled": 200,
+            "completed": 400,
+            "elapsed_ns": 22864578,
+            "notifications": 400,
+            "passed": true,
+            "suite": "executor",
+            "tasks": 600,
+            "timer_wakes": 400
+          },
+          "filesystem_demo": {
+            "buffered": true,
+            "completed": 8,
+            "direct": true,
+            "flush": true,
+            "rejected": true,
+            "valid": true
+          },
+          "fixed_demo": {
+            "backend": "ring",
+            "fixed_reads": 64,
+            "fixed_writes": 64,
+            "forwarded": 64,
+            "iterations": 64,
+            "normal_writes": 64,
+            "registered_files": 1,
+            "valid": true
+          },
+          "hardware_demo": {
+            "affinity_restored": true,
+            "allowed_nodes": 1,
+            "bytes_per_run": 65536,
+            "checksum": 8192,
+            "cpu_nodes": 1,
+            "cross_node": "untested",
+            "errno": null,
+            "interleave": "untested",
+            "local_ns": 24610,
+            "nodes": 1,
+            "remote_ns": null,
+            "status": "verified",
+            "trials": 1,
+            "verified_nodes": 1
+          },
+          "loop_demo": {
+            "completed": 1026,
+            "ready": 1024,
+            "ring": 1,
+            "timer": 1,
+            "valid": true
+          },
+          "net_demo": {
+            "cancelled": true,
+            "multicast": true,
+            "tcp4": true,
+            "tcp6": true,
+            "timeout": true,
+            "tuning": true,
+            "udp4": true,
+            "udp6": true,
+            "valid": true
+          },
+          "observe_demo": {
+            "cancelled": 1000,
+            "completed": 1000,
+            "contentions": 1000,
+            "dispatches": 3000,
+            "elapsed_ns": 11942788,
+            "failures": 1000,
+            "latency_p50_ns": 1023,
+            "latency_p99_ns": 1023,
+            "live_bytes": 0,
+            "passed": true,
+            "peak_bytes": 64,
+            "retained": 256,
+            "rounds": 1000,
+            "suite": "observe",
+            "wait_p99_ns": 1023,
+            "wait_total_ns": 656870,
+            "waits": 1000
+          },
+          "placement_demo": {
+            "bound": true,
+            "leases": 64,
+            "node": 0,
+            "page_mode": "transparent",
+            "reused": 60,
+            "valid": true
+          },
+          "recovery_demo": {
+            "bytes": 262144,
+            "cycles": 32,
+            "elapsed_ns": 94022428,
+            "fd_after": 4,
+            "fd_before": 4,
+            "retries": 32,
+            "valid": true
+          },
+          "resilience_demo": {
+            "grace": true,
+            "io": true,
+            "isolation": true,
+            "probe": true,
+            "retry": true,
+            "stale": true,
+            "unknown": true,
+            "valid": true
+          },
+          "resources_demo": {
+            "outstanding": 0,
+            "passed": true,
+            "rejected": 10000,
+            "released": 20000,
+            "reserved": 20000,
+            "rounds": 10000,
+            "stale_rejected": 10000,
+            "suite": "resources"
+          },
+          "ringnet_demo": {
+            "cancelled": true,
+            "fixed_socket": true,
+            "multishot_received": 8,
+            "passed": true,
+            "receives": 1,
+            "recycled": 8,
+            "sends": 1,
+            "suite": "ringnet"
+          },
+          "scheduler_demo": {
+            "completed": 4096,
+            "elapsed_ns": 5782067,
+            "passed": true,
+            "stolen": 3072,
+            "submitted": 4096,
+            "suite": "scheduler",
+            "workers": 4
+          },
+          "shared_demo": {
+            "bytes": 637923,
+            "elapsed_ns": 40015105,
+            "frames": 10000,
+            "passed": true,
+            "suite": "shared"
+          },
+          "sync_demo": {
+            "cancelled": 100,
+            "elapsed_ns": 167303,
+            "notifications": 300,
+            "operations": 400,
+            "passed": true,
+            "suite": "sync"
+          },
+          "transport_demo": {
+            "accepted": 8,
+            "buffer_leases": 1000,
+            "bytes": 5000,
+            "cancelled": true,
+            "passed": true,
+            "relay_rounds": 1000,
+            "suite": "transport"
+          }
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 79383859,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 470838994,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 4581,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 34182639,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 3007094,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 65535,
+          "batch_p95_ns": 131071,
+          "dropped": 0,
+          "elapsed_ns": 337882493,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 29657604,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 31,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 1,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20219894,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "features": {
+          "blocking_demo": {
+            "cancelled": 1,
+            "completed": 8,
+            "full": true,
+            "valid": true,
+            "wake": true
+          },
+          "executor_demo": {
+            "cancelled": 200,
+            "completed": 400,
+            "elapsed_ns": 25765358,
+            "notifications": 400,
+            "passed": true,
+            "suite": "executor",
+            "tasks": 600,
+            "timer_wakes": 400
+          },
+          "filesystem_demo": {
+            "buffered": true,
+            "completed": 8,
+            "direct": true,
+            "flush": true,
+            "rejected": true,
+            "valid": true
+          },
+          "fixed_demo": {
+            "backend": "ring",
+            "fixed_reads": 64,
+            "fixed_writes": 64,
+            "forwarded": 64,
+            "iterations": 64,
+            "normal_writes": 64,
+            "registered_files": 1,
+            "valid": true
+          },
+          "hardware_demo": {
+            "affinity_restored": true,
+            "allowed_nodes": 1,
+            "bytes_per_run": 65536,
+            "checksum": 8192,
+            "cpu_nodes": 1,
+            "cross_node": "untested",
+            "errno": null,
+            "interleave": "untested",
+            "local_ns": 29300,
+            "nodes": 1,
+            "remote_ns": null,
+            "status": "verified",
+            "trials": 1,
+            "verified_nodes": 1
+          },
+          "loop_demo": {
+            "completed": 1026,
+            "ready": 1024,
+            "ring": 1,
+            "timer": 1,
+            "valid": true
+          },
+          "net_demo": {
+            "cancelled": true,
+            "multicast": true,
+            "tcp4": true,
+            "tcp6": true,
+            "timeout": true,
+            "tuning": true,
+            "udp4": true,
+            "udp6": true,
+            "valid": true
+          },
+          "observe_demo": {
+            "cancelled": 1000,
+            "completed": 1000,
+            "contentions": 1000,
+            "dispatches": 3000,
+            "elapsed_ns": 14316664,
+            "failures": 1000,
+            "latency_p50_ns": 1023,
+            "latency_p99_ns": 1023,
+            "live_bytes": 0,
+            "passed": true,
+            "peak_bytes": 64,
+            "retained": 256,
+            "rounds": 1000,
+            "suite": "observe",
+            "wait_p99_ns": 2047,
+            "wait_total_ns": 705034,
+            "waits": 1000
+          },
+          "placement_demo": {
+            "bound": true,
+            "leases": 64,
+            "node": 0,
+            "page_mode": "transparent",
+            "reused": 60,
+            "valid": true
+          },
+          "recovery_demo": {
+            "bytes": 262144,
+            "cycles": 32,
+            "elapsed_ns": 97954968,
+            "fd_after": 4,
+            "fd_before": 4,
+            "retries": 32,
+            "valid": true
+          },
+          "resilience_demo": {
+            "grace": true,
+            "io": true,
+            "isolation": true,
+            "probe": true,
+            "retry": true,
+            "stale": true,
+            "unknown": true,
+            "valid": true
+          },
+          "resources_demo": {
+            "outstanding": 0,
+            "passed": true,
+            "rejected": 10000,
+            "released": 20000,
+            "reserved": 20000,
+            "rounds": 10000,
+            "stale_rejected": 10000,
+            "suite": "resources"
+          },
+          "ringnet_demo": {
+            "cancelled": true,
+            "fixed_socket": true,
+            "multishot_received": 8,
+            "passed": true,
+            "receives": 1,
+            "recycled": 8,
+            "sends": 1,
+            "suite": "ringnet"
+          },
+          "scheduler_demo": {
+            "completed": 4096,
+            "elapsed_ns": 6778529,
+            "passed": true,
+            "stolen": 2906,
+            "submitted": 4096,
+            "suite": "scheduler",
+            "workers": 4
+          },
+          "shared_demo": {
+            "bytes": 637923,
+            "elapsed_ns": 38916955,
+            "frames": 10000,
+            "passed": true,
+            "suite": "shared"
+          },
+          "sync_demo": {
+            "cancelled": 100,
+            "elapsed_ns": 133283,
+            "notifications": 300,
+            "operations": 400,
+            "passed": true,
+            "suite": "sync"
+          },
+          "transport_demo": {
+            "accepted": 8,
+            "buffer_leases": 1000,
+            "bytes": 5000,
+            "cancelled": true,
+            "passed": true,
+            "relay_rounds": 1000,
+            "suite": "transport"
+          }
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 85600261,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 424636351,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 4255,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 34447754,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 3193860,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 65535,
+          "batch_p95_ns": 131071,
+          "dropped": 0,
+          "elapsed_ns": 329039686,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 46040602,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 26,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 6,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20215989,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "features": {
+          "blocking_demo": {
+            "cancelled": 1,
+            "completed": 8,
+            "full": true,
+            "valid": true,
+            "wake": true
+          },
+          "executor_demo": {
+            "cancelled": 200,
+            "completed": 400,
+            "elapsed_ns": 27628974,
+            "notifications": 400,
+            "passed": true,
+            "suite": "executor",
+            "tasks": 600,
+            "timer_wakes": 400
+          },
+          "filesystem_demo": {
+            "buffered": true,
+            "completed": 8,
+            "direct": true,
+            "flush": true,
+            "rejected": true,
+            "valid": true
+          },
+          "fixed_demo": {
+            "backend": "ring",
+            "fixed_reads": 64,
+            "fixed_writes": 64,
+            "forwarded": 64,
+            "iterations": 64,
+            "normal_writes": 64,
+            "registered_files": 1,
+            "valid": true
+          },
+          "hardware_demo": {
+            "affinity_restored": true,
+            "allowed_nodes": 1,
+            "bytes_per_run": 65536,
+            "checksum": 8192,
+            "cpu_nodes": 1,
+            "cross_node": "untested",
+            "errno": null,
+            "interleave": "untested",
+            "local_ns": 22590,
+            "nodes": 1,
+            "remote_ns": null,
+            "status": "verified",
+            "trials": 1,
+            "verified_nodes": 1
+          },
+          "loop_demo": {
+            "completed": 1026,
+            "ready": 1024,
+            "ring": 1,
+            "timer": 1,
+            "valid": true
+          },
+          "net_demo": {
+            "cancelled": true,
+            "multicast": true,
+            "tcp4": true,
+            "tcp6": true,
+            "timeout": true,
+            "tuning": true,
+            "udp4": true,
+            "udp6": true,
+            "valid": true
+          },
+          "observe_demo": {
+            "cancelled": 1000,
+            "completed": 1000,
+            "contentions": 1000,
+            "dispatches": 3000,
+            "elapsed_ns": 17254833,
+            "failures": 1000,
+            "latency_p50_ns": 1023,
+            "latency_p99_ns": 1023,
+            "live_bytes": 0,
+            "passed": true,
+            "peak_bytes": 64,
+            "retained": 256,
+            "rounds": 1000,
+            "suite": "observe",
+            "wait_p99_ns": 1023,
+            "wait_total_ns": 679551,
+            "waits": 1000
+          },
+          "placement_demo": {
+            "bound": true,
+            "leases": 64,
+            "node": 0,
+            "page_mode": "transparent",
+            "reused": 60,
+            "valid": true
+          },
+          "recovery_demo": {
+            "bytes": 262144,
+            "cycles": 32,
+            "elapsed_ns": 99222075,
+            "fd_after": 4,
+            "fd_before": 4,
+            "retries": 32,
+            "valid": true
+          },
+          "resilience_demo": {
+            "grace": true,
+            "io": true,
+            "isolation": true,
+            "probe": true,
+            "retry": true,
+            "stale": true,
+            "unknown": true,
+            "valid": true
+          },
+          "resources_demo": {
+            "outstanding": 0,
+            "passed": true,
+            "rejected": 10000,
+            "released": 20000,
+            "reserved": 20000,
+            "rounds": 10000,
+            "stale_rejected": 10000,
+            "suite": "resources"
+          },
+          "ringnet_demo": {
+            "cancelled": true,
+            "fixed_socket": true,
+            "multishot_received": 8,
+            "passed": true,
+            "receives": 1,
+            "recycled": 8,
+            "sends": 1,
+            "suite": "ringnet"
+          },
+          "scheduler_demo": {
+            "completed": 4096,
+            "elapsed_ns": 8931096,
+            "passed": true,
+            "stolen": 1970,
+            "submitted": 4096,
+            "suite": "scheduler",
+            "workers": 4
+          },
+          "shared_demo": {
+            "bytes": 637923,
+            "elapsed_ns": 44905676,
+            "frames": 10000,
+            "passed": true,
+            "suite": "shared"
+          },
+          "sync_demo": {
+            "cancelled": 100,
+            "elapsed_ns": 191394,
+            "notifications": 300,
+            "operations": 400,
+            "passed": true,
+            "suite": "sync"
+          },
+          "transport_demo": {
+            "accepted": 8,
+            "buffer_leases": 1000,
+            "bytes": 5000,
+            "cancelled": true,
+            "passed": true,
+            "relay_rounds": 1000,
+            "suite": "transport"
+          }
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 72359897,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 474683824,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 4476,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 54080322,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 6638906,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 65535,
+          "batch_p95_ns": 131071,
+          "dropped": 0,
+          "elapsed_ns": 342871275,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      }
+    ],
+    "sha256": {
+      "asyncio_demo": "54fd83e7c7d7f66a434895b933dbe11130436df9b4d1cd48aa86be14b4c5588e",
+      "atomic_demo": "1b5bcd48862e3a6e369fb4f2be03dded1c50aa85d868d922a6eb3a68601310cd",
+      "blocking_demo": "0053cffb2cd8736cb932bda447c69c359e2006e50667f056e834b0221a460336",
+      "events_demo": "3c32be1e91971fc2259ecbd46654f2e1141759d9c91e2b1773cb195969915a06",
+      "executor_demo": "0a980fb09b3268f42b5bed0661d08ff6eeb9869e3b7957bd004fc3f21d6c5c7c",
+      "filesystem_demo": "735a34df33b02d2a9f6f347d8aac10db9b913065246cf17aae0f4d51a10d6374",
+      "fixed_demo": "a255e7bd12de9fa46a17d5b5762b4ea203f684e590aad22835a69f41956b47fd",
+      "flowcount": "bf2279002d6e958849b1646a2f3f762bd770b6be69ccc71abcd89fd34a758bb0",
+      "hardware_demo": "e26393201400dfcd620c81308dc85676d8bb2010dca5b72ea9e94c669f7cd8de",
+      "inspect_runtime": "4efefb9072455ce50a17c7421e55fbc4f122b255c97aa1051b182924be00323b",
+      "ipc_demo": "6a17ae6892247ad0bd2ec8310851ef9084c98b4aa5ed3a382351dcf49214f845",
+      "lifecycle_demo": "b6fcce01ecd3616e9f9202fb6ede2eff55a32fb44030590427b53a6d1091c54a",
+      "loop_demo": "5248a3ec33491a99a6e57c7cca6bac21ab877cb4a8b503e8c7444057194af74e",
+      "memory_demo": "14d95ced5842da10c940af1e74ba4a245c935a72dedbfb9292bdc1c38bb6c5df",
+      "mmsg_demo": "ea0cd58c5b29949500ffd89888e297b571a455913fc7e738ff3a296362bec056",
+      "net_demo": "213b9c5abd7a23179f48265405dc08d3abded7743d0d7aad8b8015e6d04a8562",
+      "numa_demo": "3a5e3c7ed194b01e60e518055475a9727f87f01a6caf29a6b2959e054281ddce",
+      "observe_demo": "66d0f5a7388bc4b9af6393dc387c3186a5ff2d5b63019a3e0055a7d6a769ad25",
+      "offload_demo": "fe2afd12c3b9f046eb0920143c8ab060ce15229edc5425e92a99fd76d656c02e",
+      "pipeline_demo": "fc56eefc00e30016b20f930ba46fbc77fb0e122f0d074bddfd5c776b47cd5c2c",
+      "placement_demo": "a328bb4fb973ba3074736b1b1fa57ae635eca66c43e6d8d3b276a9370831328c",
+      "profile_demo": "44163057a8ae97aecb0329dc14c7f029d1fa445ee4e83b29bc3ccb531426d781",
+      "recorder_demo": "7187a88211f9486c923eade013ea3d870430e830d46555d27af04d03cbb91c0e",
+      "recovery_demo": "8e0b16c09ef4fc869d1002ab4dbd0d1f68266474b740630b10ea21159127d813",
+      "relay_demo": "a42f8d2a0d2d799207a201eaa3291c664f9d3a1efedd623523d2001aa730729c",
+      "resilience_demo": "ed76875c7045d08bf7609013c0527c947c241993a85fcdfb5e52c4fd5a0ef9ae",
+      "resources_demo": "bef060e2e68622d58e01b43878df6a55e92e8412fc8a3ba3810cc3e43b145af2",
+      "ringnet_demo": "418877b374495844f2ee45c0641754d568dc890baa4722e99d9586763d1ee07f",
+      "runtime_demo": "0176282d32021b94cf9a06fcae152b5233d54ccb7b3fc3ee9579bd282c27c465",
+      "scale_demo": "db9026d1b5f61fbaf5099249825b5e3496f268827ee8f8735857b28cea451a4f",
+      "scheduler_demo": "6febce66be37afce847ed74336b014d2e67254ebcfbe60f19708e455f2859eef",
+      "shared_demo": "30fc82423f18083a2a02fa7035a732c1cb3e35c2d4d278e76a4a624bab945ad3",
+      "soak_demo": "e0e1ce8c6093b09f4f8881c8fafd0d30bbe0045e9f1ef1e70050379685109d48",
+      "supervisor_demo": "6009559229d962d9b35052b65064e128eb02d9ae945f66caaef1b64473d9b65b",
+      "sync_demo": "9a4756c7d30ca9a39d270877c4a58aad117d20e367dbf27c6db6a3e803929fe2",
+      "threads_demo": "c6ca4e87b55d3a7e05ae8b750f52032db1c19111ea09ce31193ecd7c5fb6bfaa",
+      "topology_demo": "dd548011f8367c385154250aa7a787074beab2f382f7fd7888c412865b9eff3d",
+      "transport_demo": "9c52c5c376d29f9a53a617faec0540168db9d62b5eefa2a4378d180cd45d2175"
+    },
+    "soak": {
+      "backend": "ring",
+      "checkpoints": 10,
+      "cycles": 4741,
+      "elapsed_ns": 2000159414,
+      "fd_after": 4,
+      "fd_before": 4,
+      "items": 4854784,
+      "max_fd": 4,
+      "seconds": 2,
+      "valid": true,
+      "writes": 37928
+    },
+    "udp": [
+      "IPv4",
+      "IPv6"
+    ]
+  },
+  "target": "linux-x86_64"
+}

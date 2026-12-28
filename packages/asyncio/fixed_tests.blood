@@ -1,0 +1,154 @@
+namespace brt_asyncio
+
+priv fn fixed_fixture(mut q: FixedQueue) -> bool needs { Linux, std.Unsafe } fails { Error } {
+    let b = q.reserve()?
+    q.fill(b,b"abcdef")?
+    let file = FixedFile.Registered { index: 0 }
+    q.write(b,file,0,6)?
+    if !(try q.recycle(b)).is_err() || !(try q.write(b,file,0,6)).is_err() { return false }
+    if !q.drain_until(std.perf.now_ns()+2000000000)? { return false }
+    let c = q.poll(false)?
+    if !(c is .Some(_)) { return false }
+    q.read(b,file,4,12)?
+    let read = q.poll(true)?
+    if read is .Some(done) { if done.result != 2 { return false } } else { return false }
+    if !(try q.write(b,file,32,3)).is_err() { return false }
+    q.write(b,file,32,2)?
+    let forwarded = q.poll(true)?
+    if forwarded is .Some(done) { if done.result != 2 { return false } } else { return false }
+    q.recycle(b)?
+    if !(try q.recycle(b)).is_err() { return false }
+    let next = q.reserve()?
+    if !(try q.fill(b,b"stale")).is_err() { return false }
+    q.fill(next,b"x")?
+    q.write(next,FixedFile.Descriptor { fd: 2147483647 },0,1)?
+    let failure = q.poll(true)?
+    if failure is .Some(done) { if done.result >= 0 { return false } } else { return false }
+    q.read(next,file,0,6)?
+    let resumed = q.poll(true)?
+    if resumed is .Some(done) { if done.result != 6 { return false } } else { return false }
+    let dest = [0u8;6]
+    if q.copy_result(next,mut dest)? != 6 || !std.bytes.eq(dest,b"abcdef") { return false }
+    q.recycle(next)?
+    true
+}
+
+priv fn fixed_cancel_fixture(mut q: FixedQueue) -> bool needs { Linux, std.Unsafe } fails { Error } {
+    let b = q.reserve()?
+    q.read(b,FixedFile.Registered { index: 0 },0,16)?
+    let requested = q.cancel(b)?
+    if requested && q.cancel(b)? { return false }
+    if !q.drain_until(std.perf.now_ns()+2000000000)? { return false }
+    let c = q.poll(false)?
+    if c is .Some(done) {
+        if done.result != 0 && done.result != -125 { return false }
+    } else { return false }
+    q.recycle(b)?
+    !(q.cancel(b)?)
+}
+
+test "fixed buffers retain completions and reject stale or in-flight handles" {
+    provide { Linux, std.Unsafe } {
+        let fd = Linux.call(319,c"brt-fixed-test".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        match try FixedQueue.open(2,16,[fd.to_i32()]) {
+            .Err(.Os { code }) => {
+                assert code == 1 || code == 13 || code == 38 || code == 95
+                closefd(fd.to_u64())
+            },
+            .Err(_) => { closefd(fd.to_u64()) },
+            .Ok(q) => {
+                closefd(fd.to_u64())
+                let result = try fixed_fixture(mut q)
+                let closed = try q.close()
+                assert result.is_ok() && closed.is_ok()
+                if result is .Ok(ok) { assert ok }
+            },
+        }
+    }
+}
+
+test "fixed cancellation retains original result and rejects duplicates" {
+    provide { Linux, std.Unsafe } {
+        let fd = Linux.call(319,c"brt-fixed-cancel".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        match try FixedQueue.open(2,16,[fd.to_i32()]) {
+            .Err(.Os { code }) => {
+                assert code == 1 || code == 13 || code == 38 || code == 95
+                closefd(fd.to_u64())
+            },
+            .Err(_) => { closefd(fd.to_u64()) },
+            .Ok(q) => {
+                closefd(fd.to_u64())
+                let result = try fixed_cancel_fixture(mut q)
+                let closed = try q.close()
+                assert result.is_ok() && closed.is_ok()
+                if result is .Ok(ok) { assert ok }
+            },
+        }
+    }
+}
+
+priv fn invalid_open(count: u32, size: u64, files: [i32]) -> bool needs { Linux, std.Unsafe } {
+    match try FixedQueue.open(count,size,files) {
+        .Err(_) => true,
+        .Ok(q) => {
+            let _ = try q.close()
+            false
+        },
+    }
+}
+test "fixed registration validates bounds and file indices" {
+    provide { Linux, std.Unsafe } {
+        assert invalid_open(0,64,[])
+        assert invalid_open(1,0,[])
+        assert invalid_open(256,1048576,[])
+        assert invalid_open(1,64,[-1i32])
+    }
+}
+
+test "fixed queue rejects foreign handles and preserves failed submission state" {
+    provide { Linux, std.Unsafe } {
+        let fd = Linux.call(319,c"brt-fixed-owner".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        match try FixedQueue.open(2,16,[fd.to_i32()]) {
+            .Err(_) => { closefd(fd.to_u64()) },
+            .Ok(first) => {
+                match try first.reserve() {
+                    .Err(_) => {
+                        let _ = try first.close()
+                        closefd(fd.to_u64())
+                    },
+                    .Ok(old) => {
+                        let _ = try first.close()
+                        match try FixedQueue.open(2,16,[fd.to_i32()]) {
+                            .Err(_) => { closefd(fd.to_u64()) },
+                            .Ok(q) => {
+                                closefd(fd.to_u64())
+                                let result = try owner_fixture(mut q,old)
+                                let closed = try q.close()
+                                assert result.is_ok() && closed.is_ok()
+                                if result is .Ok(ok) { assert ok }
+                            },
+                        }
+                    },
+                }
+            },
+        }
+    }
+}
+priv fn owner_fixture(mut q: FixedQueue, old: FixedBuffer) -> bool needs { Linux, std.Unsafe } fails { Error } {
+    let b = q.reserve()?
+    if !(try q.fill(old,b"x")).is_err() { return false }
+    q.fill(b,b"abc")?
+    let ringfd = q.queue.fd
+    q.queue.fd = 0xffffffffffffffff
+    let rejected = try q.write(b,FixedFile.Registered { index: 0 },0,3)
+    q.queue.fd = ringfd
+    if !rejected.is_err() { return false }
+    q.write(b,FixedFile.Registered { index: 0 },0,3)?
+    let c = q.poll(true)?
+    if c is .Some(done) { if done.result != 3 { return false } } else { return false }
+    q.recycle(b)?
+    true
+}

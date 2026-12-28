@@ -1,15 +1,1 @@
 namespace brt_atomic
-
-/// Atomic word with explicit memory ordering. Invalid load/store orderings
-/// remain the caller's responsibility, as for std.sync.Atomic.
-pub struct Word { priv value: std.sync.Atomic<u64> }
-pub fn Word.new(value: u64) -> Word { Word { value: std.sync.Atomic.new(value) } }
-pub fn Word.load(w: Word, order: std.sync.Ordering) -> u64 { w.value.load(order) }
-pub fn Word.store(w: Word, value: u64, order: std.sync.Ordering) { w.value.store(value, order) }
-pub fn Word.add(w: Word, value: u64, order: std.sync.Ordering) -> u64 { w.value.fetch_add(value, order) }
-pub fn Word.and(w: Word, value: u64, order: std.sync.Ordering) -> u64 { w.value.fetch_and(value, order) }
-pub fn Word.or(w: Word, value: u64, order: std.sync.Ordering) -> u64 { w.value.fetch_or(value, order) }
-pub fn Word.compare_exchange(w: Word, expected: u64, desired: u64,
-    success: std.sync.Ordering, failure: std.sync.Ordering) -> (u64, bool) {
-    w.value.compare_exchange(expected, desired, success, failure)
-}

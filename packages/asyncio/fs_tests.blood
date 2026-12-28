@@ -1,0 +1,20 @@
+namespace brt_asyncio
+
+test "failed file drain releases pending descriptors but preserves reused numbers" {
+ provide { Linux, std.Unsafe } {
+  let p = Linux.alloc(2,40)
+  assert p != 0
+  defer Linux.free(p)
+  let submitted = Linux.call(290,0,0x80800,0,0,0,0)
+  let reused = Linux.call(290,0,0x80800,0,0,0,0)
+  assert submitted >= 0 && reused >= 0
+  defer closefd(reused.to_u64())
+  put(p+8,1)
+  wide(p+16,submitted.to_u64())
+  put(p+48,2)
+  wide(p+56,reused.to_u64())
+  close_submitted_files(p,2)
+  assert Linux.call(72,submitted.to_u64(),1,0,0,0,0) < 0
+  assert Linux.call(72,reused.to_u64(),1,0,0,0,0) >= 0
+ }
+}

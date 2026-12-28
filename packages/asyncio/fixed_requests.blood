@@ -1,0 +1,75 @@
+namespace brt_asyncio
+
+priv fn fixed_submit(mut f: FixedQueue, b: FixedBuffer, file: FixedFile, offset: u64, size: u64, reading: bool)
+    needs { Linux, std.Unsafe } fails { Error } {
+    if !valid_buffer(f,b) || (word(fixed_slot(f,b.index)+8) != 1 && word(fixed_slot(f,b.index)+8) != 4) ||
+        size > f.size || offset > 0x7fffffffffffffff || size > 0x7fffffffffffffff-offset { fail Error.Invalid }
+    let s = fixed_slot(f,b.index)
+    if !reading && size > get64(s+24) { fail Error.Invalid }
+    if f.generation >= 0x7fffffffffffffff { fail Error.Busy }
+    let request = f.generation
+    f.generation += 1
+    let fd = 0u32
+    let fixed = false
+    match file {
+        .Descriptor { fd: d } => {
+            if d < 0 { fail Error.Invalid }
+            fd = d.to_u32()
+        },
+        .Registered { index } => {
+            if index >= f.files { fail Error.Invalid }
+            fd = index
+            fixed = true
+        },
+    }
+    let tail = acquire(f.queue.sqtail)
+    if tail.wrapping_sub(acquire(f.queue.sqhead)) >= f.queue.entries { fail Error.Busy }
+    let (index, sqe) = sqe_prepare(f.queue,tail)
+    // IORING_OP_READ_FIXED / WRITE_FIXED, IOSQE_FIXED_FILE.
+    put(sqe,if reading { 4 } else { 5 })
+    if fixed { std.ffi.MutPtr.from_raw<u8>(sqe+1).write(1) }
+    put(sqe+4,fd)
+    wide(sqe+8,offset)
+    wide(sqe+16,fixed_ptr(f,b))
+    put(sqe+24,size.to_u32())
+    wide(sqe+32,request)
+    std.ffi.MutPtr.from_raw<u16>(sqe+40).write(b.index.to_u16())
+    sqe_publish(f.queue,tail,index)
+    // The queue is single-owner. Commit metadata only after enter has
+    // consumed the SQE; a withdrawn submission leaves the prior result intact.
+    submit_one(f.queue,tail)?
+    wide(s+32,size)
+    wide(s+40,request)
+    put(s+12,if reading { 1 } else { 0 })
+    if reading { wide(s+24,0) }
+    put(s+8,2)
+}
+
+pub fn FixedQueue.read(mut f: FixedQueue, b: FixedBuffer, file: FixedFile, offset: u64, size: u64)
+    needs { Linux, std.Unsafe } fails { Error } {
+    fixed_submit(mut f,b,file,offset,size,true)?
+}
+pub fn FixedQueue.write(mut f: FixedQueue, b: FixedBuffer, file: FixedFile, offset: u64, size: u64)
+    needs { Linux, std.Unsafe } fails { Error } {
+    fixed_submit(mut f,b,file,offset,size,false)?
+}
+
+/// Request best-effort cancellation. True means the control was submitted,
+/// not that the original operation was cancelled. Poll its original result.
+pub fn FixedQueue.cancel(mut f: FixedQueue, b: FixedBuffer) -> bool
+    needs { Linux, std.Unsafe } fails { Error } {
+    if !valid_buffer(f,b) || f.controls >= f.count { return false }
+    let s = fixed_slot(f,b.index)
+    if word(s+8) != 2 || (word(s+12) & 2) != 0 { return false }
+    let tail = acquire(f.queue.sqtail)
+    if tail.wrapping_sub(acquire(f.queue.sqhead)) >= f.queue.entries { return false }
+    let (index, sqe) = sqe_prepare(f.queue,tail)
+    put(sqe,14)
+    wide(sqe+16,get64(s+40))
+    // Zero user_data identifies control completions.
+    sqe_publish(f.queue,tail,index)
+    submit_one(f.queue,tail)?
+    put(s+12,word(s+12) | 2)
+    f.controls += 1
+    true
+}

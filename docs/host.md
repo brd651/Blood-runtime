@@ -9,9 +9,9 @@ Install the Blood release pinned in [workspace.blood](../workspace.blood), Clang
 ~~~sh
 export BRT_WORK="$PWD/.runtime-work"
 mkdir -p "$BRT_WORK"
-bash /path/to/blood-runtime/host/host.sh "$BRT_WORK/bfhost.o"
+bash /path/to/blood-runtime-ext/host/host.sh "$BRT_WORK/bfhost.o"
 cd /path/to/application
-bash /path/to/blood-runtime/host/build-hosted.sh "$PWD/app-static"
+bash /path/to/blood-runtime-ext/host/build-hosted.sh "$PWD/app-static"
 ~~~
 
 The wrapper builds the application in its current directory and writes its linker map to BRT_WORK/linkmaps using the output basename. BRT_WORK defaults to .work beside the host directory. Use distinct work directories for concurrent builds or identical output basenames. The wrapper rejects unexpected -l libraries. The audited link uses neither libcrypto nor libatomic. The build uses stock compiler output with checked adaptations to fifteen functions. Compiler upgrades require reviewing the emitted code.
@@ -21,8 +21,8 @@ For the minimal path, run host/build.sh with an output filename and optionally a
 ## Test
 
 ~~~sh
-bash /path/to/blood-runtime/host/test-host.sh
-bash /path/to/blood-runtime/host/test_runtime.sh
+bash /path/to/blood-runtime-ext/host/test-host.sh
+bash /path/to/blood-runtime-ext/host/test_runtime.sh
 ~~~
 
 Host conformance covers startup, allocation, atomics, thread isolation, destructors, signals, descriptors, networking and DNS. Additional tests cover address formatting, affinity failure and current-thread naming. Link maps and executable checks should also run for each consumer.
@@ -48,7 +48,7 @@ Hardware memory and device atomics require their own aligned access and ordering
 The bootstrap regression test requires an existing host object at BRT_WORK/bfhost.o.
 
 ~~~sh
-python3 /path/to/blood-runtime/host/tests/test_bootstrap.py
+python3 /path/to/blood-runtime-ext/host/tests/test_bootstrap.py
 ~~~
 
 The minimal build also writes its map under BRT_WORK/linkmaps. Its default is the same as the hosted build. The bootstrap test checks early startup, overflow termination, rejection of unknown trap dependencies and the layout of the host's zero-initialized storage.

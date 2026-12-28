@@ -1,6 +1,16 @@
-# Linux release validation
+# Runtime validation history
 
 These reports record completed releases. Current builds use only the [pinned compiler](compatibility.md#compiler-policy).
+
+## 2.0.0
+
+[Linux x86-64 qualification report](releases/2.0.0/qualification-0.0.25.json) using Blood 0.0.25 and Clang 21. All 182 native tests passed with one scheduler thread in development mode and four in release mode with underflow guards. Both runs included the connected UDP empty-datagram regression. The API checks cover 671 Blood declarations, 187 host exports and 28 package manifests.
+
+The 37 ordinary programs and 38 static executables passed verification. The link audit checks the two submission stores and their intervening fence in `sqe_publish`. Strict qualification ran 3 stress rounds and a 2-second soak in each build mode. This run did not require multiple NUMA nodes or a production-length soak.
+
+All six tagged extension libraries at v2.0.0 built and ran their static demos with this host. A separate workspace exercised the capture, DNS, HTTP and storage runtime adapters. All seven adapter tests passed in each native configuration.
+
+The separate `make lint` check reports 479 warnings, including 426 from example programs. Most warnings concern catch-all handling. The original 1.15 workspace produced 476 warnings under the same compiler. Both counts include test code.
 
 ## 1.15.0
 

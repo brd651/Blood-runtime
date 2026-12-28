@@ -1,0 +1,51 @@
+namespace brt_numa
+
+pub fn LeasePool.page_backing(p: LeasePool) -> PageBacking { p.backing }
+pub fn LeasePool.in_use(p: LeasePool) -> u32 { p.active }
+
+/// Round-robin acquisition avoids repeatedly selecting the same idle slot.
+pub fn LeasePool.acquire(mut p: LeasePool) -> Lease needs { std.Unsafe } fails { Error } {
+    if p.active == p.count || p.next >= 0x7fffffffffffffff { fail Error.Invalid }
+    for n in 0u32..p.count {
+        let i = (p.cursor+n) % p.count
+        let s = pool_slot(p,i)
+        if pool_word(s+8) == 0 {
+            let g = p.next
+            p.next += 1
+            pool_store(s,g)
+            pool_store(s+8,1)
+            p.cursor = (i+1) % p.count
+            p.active += 1
+            return Lease { owner: p.owner, owner_hi: p.owner_hi, index: i, generation: g }
+        }
+    }
+    fail Error.Invalid
+}
+
+pub fn LeasePool.write(mut p: LeasePool, b: Lease, offset: u64, data: [u8]) -> bool needs { std.Unsafe } {
+    if !pool_valid(p,b) || offset > p.bytes || data.len() > p.bytes-offset { return false }
+    p.mapping.write(b.index.to_u64()*p.stride+offset,data)
+}
+pub fn LeasePool.read(p: LeasePool, b: Lease, offset: u64, mut data: [u8]) -> bool needs { std.Unsafe } {
+    if !pool_valid(p,b) || offset > p.bytes || data.len() > p.bytes-offset { return false }
+    p.mapping.read(b.index.to_u64()*p.stride+offset,mut data)
+}
+pub fn LeasePool.release(mut p: LeasePool, b: Lease) -> bool needs { std.Unsafe } {
+    if !pool_valid(p,b) { return false }
+    // Clear the whole slot before returning it to another lease.
+    let start = p.mapping.address + b.index.to_u64()*p.stride
+    for i in 0..p.stride/8 { pool_store(start+i*8,0) }
+    pool_store(pool_slot(p,b.index)+8,0)
+    p.active -= 1
+    true
+}
+
+/// Consumes the pool and invalidates every outstanding handle. Returns false
+/// if any leases were outstanding or the unmap failed. Handles cannot access
+/// memory without a live pool, including after close.
+pub fn LeasePool.close(move p: LeasePool) -> bool needs { Linux } {
+    let LeasePool { mapping, slots, active, .. } = move p
+    Linux.free(slots)
+    let unmapped = Mapping.close(move mapping)
+    active == 0 && unmapped
+}

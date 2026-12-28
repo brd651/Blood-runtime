@@ -41,6 +41,7 @@ pub struct Stats {
 pub struct Executor {
     priv id: u64,
     priv slots: Vec<Slot>,
+    priv timers: std.sys.TimerHeap,
     priv serial: u64 = 0,
     priv order: u64 = 0,
     priv now: u64 = 0,
@@ -60,7 +61,7 @@ pub fn Executor.new(capacity: u64) -> Option<Executor> {
     let slots: Vec<Slot> = []
     slots.reserve(capacity)
     for _ in 0..capacity { slots.push(Slot {}) }
-    .Some(Executor { id: std.sync.next_unique_id(), slots })
+    .Some(Executor { id: std.sync.next_unique_id(), slots, timers: std.sys.TimerHeap.new() })
 }
 
 priv fn live(e: Executor, t: Task) -> bool {
@@ -72,12 +73,14 @@ priv fn token(e: Executor, i: u64) -> Task {
 }
 priv fn enqueue(mut e: Executor, i: u64) -> bool {
     if e.order == std.u64.MAX { return false }
+    e.timers.set(i, .None)
     e.order += 1
     e.slots[i].order = e.order
     e.slots[i].state = .Ready
     true
 }
 priv fn terminal(mut e: Executor, i: u64, outcome: Outcome) {
+    e.timers.set(i, .None)
     e.slots[i].state = .Terminal
     e.slots[i].outcome = outcome
     e.stats.live -= 1
@@ -113,13 +116,18 @@ pub fn Executor.spawn(mut e: Executor, value: u64, parent: Option<Task>) -> Opti
 pub fn Executor.advance(mut e: Executor, now: u64) -> bool {
     if now < e.now { return false }
     e.now = now
-    for i in 0..e.slots.len() {
+    let due: Vec<u64> = []
+    loop {
+        let i = e.timers.pop_due(now) ?? break
+        due.push(i)
+    }
+    // Preserve slot-order dispatch for all timers due on this advance.
+    due.sort()
+    for i in due {
         let timed_wait = e.slots[i].state is .TimedWaiting
-        if (e.slots[i].state is .Sleeping || timed_wait) && e.slots[i].due <= now {
-            if timed_wait { e.slots[i].wake = .Some(.Timeout) }
-            if enqueue(mut e,i) { e.stats.timer_wakes += 1 }
-            else { terminal(mut e,i,.Failed) }
-        }
+        if timed_wait { e.slots[i].wake = .Some(.Timeout) }
+        if enqueue(mut e,i) { e.stats.timer_wakes += 1 }
+        else { terminal(mut e,i,.Failed) }
     }
     true
 }
@@ -154,6 +162,7 @@ pub fn Executor.sleep_until(mut e: Executor, t: Task, due: u64) -> bool {
     if e.slots[t.slot].cancelled { terminal(mut e,t.slot,.Cancelled); return true }
     if due <= e.now { return e.yield_now(t) }
     e.slots[t.slot].due = due
+    e.timers.set(t.slot, .Some(due))
     e.slots[t.slot].state = .Sleeping
     true
 }
@@ -185,100 +194,7 @@ pub fn Executor.wait_until(mut e: Executor, t: Task, key: u64, due: u64) -> bool
     e.slots[t.slot].order = e.order
     e.slots[t.slot].key = key
     e.slots[t.slot].due = due
+    e.timers.set(t.slot, .Some(due))
     e.slots[t.slot].state = .TimedWaiting
     true
-}
-
-// Consume the reason for the most recent notification or timeout after dispatch.
-pub fn Executor.take_wake(mut e: Executor, t: Task) -> Option<WakeReason> {
-    if !live(e,t) || !(e.slots[t.slot].state is .Running) { return .None }
-    let reason = e.slots[t.slot].wake
-    e.slots[t.slot].wake = .None
-    reason
-}
-
-// Wake the oldest waiter for this key. A notification is not retained when
-// there is no waiter, so external producers must coordinate their state.
-pub fn Executor.notify_one(mut e: Executor, key: u64) -> bool {
-    let best: Option<u64> = .None
-    for i in 0..e.slots.len() {
-        if (e.slots[i].state is .Waiting || e.slots[i].state is .TimedWaiting) &&
-           e.slots[i].key == key {
-            if best is .Some(j) {
-                if e.slots[i].order < e.slots[j].order { best = .Some(i) }
-            } else { best = .Some(i) }
-        }
-    }
-    let i = best ?? return false
-    if !enqueue(mut e,i) { terminal(mut e,i,.Failed); return false }
-    e.slots[i].wake = .Some(.Notification)
-    e.stats.notifications += 1
-    true
-}
-
-priv fn descendant(e: Executor, candidate: Task, root: Task) -> bool {
-    let t = candidate
-    for _ in 0..e.slots.len() {
-        if t == root { return true }
-        if !live(e,t) { return false }
-        t = e.slots[t.slot].parent ?? return false
-    }
-    false
-}
-// Running tasks remain live until the owner acknowledges cancellation.
-pub fn Executor.cancel(mut e: Executor, t: Task) -> bool {
-    if !live(e,t) || e.slots[t.slot].state is .Terminal { return false }
-    for i in 0..e.slots.len() {
-        if !(e.slots[i].state is .Free) && !(e.slots[i].state is .Terminal) &&
-           descendant(e,token(e,i),t) {
-            e.slots[i].cancelled = true
-            if !(e.slots[i].state is .Running) { terminal(mut e,i,.Cancelled) }
-        }
-    }
-    true
-}
-pub fn Executor.finish(mut e: Executor, t: Task, outcome: Outcome) -> bool {
-    if !live(e,t) || !(e.slots[t.slot].state is .Running) { return false }
-    // A parent leaving its step cancels its still-live descendants.
-    let actual = if e.slots[t.slot].cancelled { Outcome.Cancelled } else { outcome }
-    for i in 0..e.slots.len() {
-        if i != t.slot && !(e.slots[i].state is .Free) && !(e.slots[i].state is .Terminal) &&
-           descendant(e,token(e,i),t) {
-            e.slots[i].cancelled = true
-            if !(e.slots[i].state is .Running) { terminal(mut e,i,.Cancelled) }
-        }
-    }
-    terminal(mut e,t.slot,actual)
-    true
-}
-
-// Join consumes the terminal record and permits slot reuse. Stale handles
-// cannot affect a later task in that slot.
-pub fn Executor.join(mut e: Executor, t: Task) -> Option<Outcome> {
-    if !live(e,t) || !(e.slots[t.slot].state is .Terminal) { return .None }
-    let result = e.slots[t.slot].outcome
-    e.slots[t.slot] = Slot {}
-    .Some(result)
-}
-pub fn Executor.next_deadline(e: Executor) -> Option<u64> {
-    let due: Option<u64> = .None
-    for i in 0..e.slots.len() {
-        let slot = e.slots[i]
-        if slot.state is .Sleeping || slot.state is .TimedWaiting {
-            if due is .Some(d) {
-                if slot.due < d { due = .Some(slot.due) }
-            } else { due = .Some(slot.due) }
-        }
-    }
-    due
-}
-pub fn Executor.snapshot(e: Executor) -> Stats { e.stats }
-pub fn Executor.shutdown(mut e: Executor) {
-    e.closed = true
-    for i in 0..e.slots.len() {
-        if !(e.slots[i].state is .Free) && !(e.slots[i].state is .Terminal) {
-            e.slots[i].cancelled = true
-            if !(e.slots[i].state is .Running) { terminal(mut e,i,.Cancelled) }
-        }
-    }
 }

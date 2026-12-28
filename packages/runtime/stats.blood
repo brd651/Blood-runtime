@@ -1,0 +1,22 @@
+namespace blood_runtime_ext
+
+@derive(Copy, std.Json)
+pub struct Stats {
+    pub accepted: u64 = 0,
+    pub rejected: u64 = 0,
+    pub dropped: u64 = 0,
+    pub retries: u64 = 0,
+    pub completed: u64 = 0,
+    pub failed: u64 = 0,
+    pub cancelled: u64 = 0,
+    pub unknown: u64 = 0,
+    pub active: u64 = 0,
+    pub active_bytes: u64 = 0,
+    pub peak_jobs: u64 = 0,
+    pub peak_bytes: u64 = 0,
+    pub queued: u64 = 0,
+    pub queued_bytes: u64 = 0,
+    pub peak_queued: u64 = 0,
+    pub peak_queued_bytes: u64 = 0,
+    pub timed_out: bool = false,
+}

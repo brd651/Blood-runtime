@@ -3,7 +3,7 @@ namespace soak_demo
 // Exercise repeated allocation and teardown in one process. Verify each
 // completion independently of the order in which the kernel finishes it.
 priv fn batch(mut q: brt_asyncio.Queue, file: brt_io.Handle, mut mapping: brt_numa.Mapping, seed: u64) -> bool
-    needs { brt_asyncio.Linux, brt_io.Native, std.Unsafe } {
+    needs { std.os.Libc, brt_asyncio.Linux, brt_io.Native, std.Unsafe } {
     let .Some(staged) = brt_atomic.MultiQueue.new(1024) else { return false }
     defer brt_atomic.MultiQueue.release(move staged)
     for n in 0u64..1024u64 {
@@ -44,7 +44,7 @@ priv fn batch(mut q: brt_asyncio.Queue, file: brt_io.Handle, mut mapping: brt_nu
 }
 
 priv fn cycle(strict: bool, seed: u64) -> bool
-    needs { brt_asyncio.Linux, brt_io.Native, brt_numa.Linux, std.Unsafe } {
+    needs { std.os.Libc, brt_asyncio.Linux, brt_io.Native, brt_numa.Linux, std.Unsafe } {
     let mapping = brt_numa.Mapping.anonymous(8192) catch { _ => return false }
     let file = brt_io.memory_file() catch { _ => {
         let _ = brt_numa.Mapping.close(move mapping)
@@ -68,7 +68,7 @@ priv fn descriptors() -> u64 needs { std.sys.Fs } {
 }
 
 pub fn main() -> u8 {
-    provide { brt_asyncio.Linux, brt_io.Native, brt_numa.Linux, std.Unsafe,
+    provide { std.os.Libc, brt_asyncio.Linux, brt_io.Native, brt_numa.Linux, std.Unsafe,
               std.sys.SystemFs, std.sys.Env.Snapshot, std.sys.SystemStdio } {
         let args = std.os.args()
         let seconds = 0u64

@@ -1,0 +1,16 @@
+namespace brt_shared
+
+// Linux test and application helper. The returned descriptor owns the memfd.
+shareable extern service FrameLinux {
+    fn memfd(name: std.ffi.CStr, flags: u32) -> i32 = "memfd_create"
+    fn truncate(fd: i32, size: i64) -> i32 = "ftruncate"
+    fn close(fd: i32) -> i32 = "close"
+}
+pub fn frame_memfd(size: u64) -> std.os.Fd needs { FrameLinux, std.sys.Fs } fails { std.sys.IoError } {
+    if size == 0 || size > 67108864 { fail std.sys.io(.Invalid, "frame size") }
+    let fd = FrameLinux.memfd(c"brt-frames",1)
+    if fd < 0 { fail std.sys.io(.Invalid, "memfd_create") }
+    defer { let _ = FrameLinux.close(fd) }
+    if FrameLinux.truncate(fd,size.to_i64()) < 0 { fail std.sys.io(.Invalid, "ftruncate") }
+    std.sys.Fs.open("/proc/self/fd/${fd}",std.sys.OpenHow.ReadWriteCreate)?
+}

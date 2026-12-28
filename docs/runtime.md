@@ -6,7 +6,7 @@ The [batch example](../examples/service/main.blood) handles finite jobs. The [re
 
 1. Read `brt_workers.capacity()`. Use an explicit reserve for coordinators that must run independently. Set `allowed_cpus` to the measured mask count when that limit applies. Call `plan(capacity, requested, reserve, endpoints, fixed)`. The result is per endpoint. Handle a zero-worker result before starting the application.
 2. Check `brt_system.headroom(limits, reserve_fds, reserve_bytes)` if the application uses those resources. Decide how to handle missing or changing measurements. A reading cannot reserve capacity on the machine.
-3. Construct `blood_runtime.Config`. Assign a unique `run_id` per live or potentially delayed ticket stream. Pass positive `requested`, `workers`, `max_jobs` and `max_bytes`, with workers no greater than requested. Set `grace_ns` to the drain window. Set `retries` to the maximum number of extra attempts per eligible job. It defaults to zero.
+3. Construct `blood_runtime_ext.Config`. Assign a unique `run_id` per live or potentially delayed ticket stream. Pass positive `requested`, `workers`, `max_jobs` and `max_bytes`, with workers no greater than requested. Set `grace_ns` to the drain window. Set `retries` to the maximum number of extra attempts per eligible job. It defaults to zero.
 
 The service charges declared active bytes. Include queued and in-flight payloads in each charge. Code, metadata, thread stacks, temporary workspaces and other allocations still consume memory. Use the buffer pool for a separate physical payload limit.
 

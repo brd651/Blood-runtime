@@ -10,7 +10,7 @@ priv shareable extern service Signals {
 }
 
 pub fn main() -> u8 {
-    provide { Signals, brt_io.Native, std.Unsafe, std.tasks.PoolTasks } {
+    provide { std.os.Libc, Signals, brt_io.Native, std.Unsafe, std.tasks.PoolTasks } {
         let old = Signals.signal(10,Signals.handler_addr().raw())
         if old == std.u64.MAX { return 1 }
         defer { let _ = Signals.signal(10,old) }

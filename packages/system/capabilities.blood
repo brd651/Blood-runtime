@@ -17,7 +17,3 @@ pub fn availability(snapshot: Option<std.sys.CapSnapshot>, feature: std.sys.Cap)
         .Yes => .Available, .No => .Unavailable, .Denied => .Denied,
     }
 }
-
-pub fn probe() -> std.sys.CapSnapshot needs { std.sys.Caps } {
-    std.sys.caps_snapshot()
-}

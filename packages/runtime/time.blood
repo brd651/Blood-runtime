@@ -1,15 +1,11 @@
-namespace blood_runtime
+namespace blood_runtime_ext
 
-// Only compare readings that come from one monotonic clock.
-priv fn saturating_sum(a: u64, b: u64) -> u64 {
-    if b > std.u64.MAX - a { std.u64.MAX } else { a + b }
-}
-
+/// Absolute nanosecond deadline on the caller’s monotonic clock.
 @derive(Copy)
 pub struct Deadline { pub at_ns: u64 }
 
 pub fn after(now_ns: u64, delay_ns: u64) -> Deadline {
-    Deadline { at_ns: saturating_sum(now_ns, delay_ns) }
+    Deadline { at_ns: std.u64.saturating_add(now_ns, delay_ns) }
 }
 
 pub fn timeout(delay_ns: u64) -> Deadline needs { std.sys.Clock } {
@@ -17,14 +13,12 @@ pub fn timeout(delay_ns: u64) -> Deadline needs { std.sys.Clock } {
 }
 
 pub fn Deadline.remaining(d: Deadline, now_ns: u64) -> u64 {
-    if now_ns >= d.at_ns { 0 } else { d.at_ns - now_ns }
+    std.u64.saturating_sub(d.at_ns, now_ns)
 }
 
 // Round up short waits. Callers must recheck the deadline after EINTR.
 pub fn Deadline.poll_ms(d: Deadline, now_ns: u64) -> i32 {
-    let n = d.remaining(now_ns)
-    if n == 0 { return 0 }
-    std.num.min(2147483647, 1 + (n - 1) / 1000000).to_i32()
+    std.sys.poll_timeout_ms(.Some(d.remaining(now_ns)))
 }
 
 @derive(Copy, std.Eq)
@@ -39,32 +33,4 @@ pub fn wait_until(d: Deadline, token: std.tasks.CancelToken) -> Wake
         if remaining == 0 { return .DeadlineReached }
         if token.wait_timeout(std.num.min(remaining, 1000000000)) { return .Cancelled }
     }
-}
-
-@derive(Copy)
-pub struct Tick {
-    pub due_ns: u64,
-    pub skipped: u64,
-}
-
-pub struct Interval {
-    priv period: u64,
-    priv due: Option<Deadline>,
-}
-
-// Coalesce missed ticks, preserving the phase of the original start.
-pub fn interval(start_ns: u64, period_ns: u64) -> Option<Interval> {
-    if period_ns == 0 || period_ns > std.u64.MAX - start_ns { return .None }
-    .Some(Interval { period: period_ns, due: .Some(after(start_ns, period_ns)) })
-}
-
-pub fn Interval.next(i: Interval) -> Option<Deadline> { i.due }
-
-pub fn Interval.poll(mut i: Interval, now_ns: u64) -> Option<Tick> {
-    let d = i.due ?? return .None
-    if now_ns < d.at_ns { return .None }
-    let missed = (now_ns - d.at_ns) / i.period
-    let last = d.at_ns + missed * i.period
-    i.due = if i.period > std.u64.MAX - last { .None } else { .Some(after(last, i.period)) }
-    .Some(Tick { due_ns: last, skipped: missed })
 }

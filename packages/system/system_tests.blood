@@ -27,9 +27,9 @@ test "current thread pin and restore" {
 
 test "live telemetry has usable capacity" {
     let s = provide { std.os.Libc } {
-        provide { std.sys.HostTelemetry.Live } { snapshot() }
+        provide { std.sys.HostTelemetry.Live } { std.sys.HostTelemetry.sample() }
     }
-    let (n, _) = entitlement(s)
+    let (n, _) = std.sys.effective_entitlement(s)
     assert s.logical_cpus > 0 && n > 0
 }
 
@@ -40,17 +40,17 @@ test "shared file sequence widths and pin lifetime" {
         let fd = std.sys.Fs.open(std.path.join(dir, "map"), std.sys.OpenHow.ReadWriteCreate)?
         defer std.sys.close_quiet(move fd)
         assert std.sys.Fs.write_at(fd, 0, [0u8; 32])? == 32
-        let a = map_shared(fd)?
+        let a = std.sys.mmap_shm_rw_fd(fd)?
         defer { let _ = (try std.SharedReadWriteMap.close(move a)).ok() }
-        let b = map_shared(fd)?
+        let b = std.sys.mmap_shm_rw_fd(fd)?
         defer { let _ = (try std.SharedReadWriteMap.close(move b)).ok() }
         let p = pin_shared(a.handle())?
         defer std.SharedRwPin.release(move p)
         let q = pin_shared(b.handle())?
         defer std.SharedRwPin.release(move q)
-        assert sequence_store16(p, 0, 42)
-        assert sequence_store32(p, 4, 12345)
-        assert sequence_store(p, 8, 98765)
+        assert p.store_u16_le(0, 42)
+        assert p.store_u32_le(4, 12345)
+        assert p.store_u64_le(8, 98765)
         assert sequence_load16(q, 0) is .Some(42)
         assert sequence_load32(q, 4) is .Some(12345)
         assert sequence_load(q, 8) is .Some(98765)
@@ -60,7 +60,7 @@ test "shared file sequence widths and pin lifetime" {
         assert sequence_load16(q, std.u64.MAX).is_none()
         assert sequence_load32(q, std.u64.MAX - 3).is_none()
         assert sequence_load(q, std.u64.MAX - 7).is_none()
-        assert !sequence_store(p, 3, 1) && !sequence_store(p, 32, 1)
+        assert !p.store_u64_le(3, 1) && !p.store_u64_le(32, 1)
     }
 }
 
@@ -98,8 +98,8 @@ test "headroom respects parent usage, caller reserves and missing measurements" 
 }
 
 test "capability snapshots separate absence, permission and skipped probes" {
-    let disabled = provide { std.sys.Caps.Empty } { probe() }
-    let denied = provide { std.sys.Caps.Denied } { probe() }
+    let disabled = provide { std.sys.Caps.Empty } { std.sys.caps_snapshot() }
+    let denied = provide { std.sys.Caps.Denied } { std.sys.caps_snapshot() }
     assert availability(.Some(disabled), .IoUring) is .Unavailable
     assert availability(.Some(denied), .IoUring) is .Denied
     assert availability(.None, .IoUring) is .Unknown

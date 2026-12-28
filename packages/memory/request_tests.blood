@@ -52,4 +52,3 @@ test "requesting cancellation twice holds the final slot until completion" {
     PinnedBuffer.release(move done)
     assert p.live() == 0
 }
-

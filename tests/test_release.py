@@ -99,7 +99,7 @@ class ReleaseTests(unittest.TestCase):
         files["docs/qualification.json"] = (b"{}", 0o644)
         self.assertEqual(original, source_id(files))
         for name in ("packages/io/offload.blood", "tests/api.py", "host/start.s",
-                     "docs/manifests-1.0.txt", "docs/api-1.1.txt", "docs/manifests-1.1.txt",
+                     "package.lock", "docs/manifests-1.0.txt", "docs/api-1.1.txt", "docs/manifests-1.1.txt",
                      "examples/asyncio/main.blood"):
             self.assertNotEqual(original, source_id({**files, name: (b"changed", 0o644)}))
 

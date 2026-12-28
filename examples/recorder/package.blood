@@ -4,7 +4,7 @@ Package {
     entry: "recorder_demo.main"
     caps: [.Stdio, .Scheduler]
     deps: [
-        Dep { name: "blood_runtime", source: .Path { path: "../../packages/runtime" }, caps: [] },
+        Dep { name: "blood_runtime_ext", source: .Path { path: "../../packages/runtime" }, caps: [] },
         Dep { name: "brt_workers", source: .Path { path: "../../packages/workers" }, caps: [.Scheduler] },
         Dep { name: "brt_buffers", source: .Path { path: "../../packages/buffers" }, caps: [] }
     ]

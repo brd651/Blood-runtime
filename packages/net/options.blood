@@ -1,0 +1,112 @@
+namespace brt_net
+
+priv fn set_int(h: brt_io.Handle, level: u64, option: u64, value: u32)
+    needs { std.os.Libc } fails { Error } {
+    match try std.os.set_option(brt_io.fd(h),level.to_i32(),option.to_i32(),value.to_i32()) {
+        .Ok(_) => (),
+        .Err(e) => fail Error.Os { code: e.code },
+    }
+}
+priv fn flag(value: bool) -> u32 { if value { 1 } else { 0 } }
+
+pub fn reuse_address(h: brt_io.Handle, enabled: bool) needs { std.os.Libc } fails { Error } {
+    set_int(h,std.os.SOL_SOCKET.to_u64(),std.os.SO_REUSEADDR.to_u64(),flag(enabled))?
+}
+pub fn reuse_port(h: brt_io.Handle, enabled: bool) needs { std.os.Libc } fails { Error } {
+    set_int(h,std.os.SOL_SOCKET.to_u64(),std.os.SO_REUSEPORT.to_u64(),flag(enabled))?
+}
+pub fn no_delay(h: brt_io.Handle, enabled: bool) needs { std.os.Libc } fails { Error } {
+    set_int(h,std.os.IPPROTO_TCP.to_u64(),std.os.TCP_NODELAY.to_u64(),flag(enabled))?
+}
+pub fn keepalive(h: brt_io.Handle, enabled: bool) needs { std.os.Libc } fails { Error } {
+    set_int(h,1,9,flag(enabled))?
+}
+pub fn send_buffer(h: brt_io.Handle, bytes: u32) needs { std.os.Libc } fails { Error } {
+    if bytes == 0 || bytes > 0x7fffffff { fail Error.Invalid }
+    set_int(h,std.os.SOL_SOCKET.to_u64(),std.os.SO_SNDBUF.to_u64(),bytes)?
+}
+pub fn recv_buffer(h: brt_io.Handle, bytes: u32) needs { std.os.Libc } fails { Error } {
+    if bytes == 0 || bytes > 0x7fffffff { fail Error.Invalid }
+    set_int(h,std.os.SOL_SOCKET.to_u64(),std.os.SO_RCVBUF.to_u64(),bytes)?
+}
+pub fn ipv6_only(h: brt_io.Handle, enabled: bool) needs { std.os.Libc } fails { Error } {
+    set_int(h,std.os.IPPROTO_IPV6.to_u64(),std.os.IPV6_V6ONLY.to_u64(),flag(enabled))?
+}
+
+/// For IPv4 interface is the local interface address in network-order octets.
+/// For IPv6 it is the Linux interface index. Zero asks Linux to choose.
+/// The group port is ignored.
+priv fn multicast_membership(h: brt_io.Handle, group: std.sys.SocketAddr, interface: u32, join: bool)
+    needs { Linux, std.Unsafe } fails { Error } {
+    let p = scratch()?
+    defer Linux.free(p)
+    let level = 0u64
+    let option = 0u64
+    let size = 0u64
+    match group {
+        .V4 { ip, port: _ } => {
+            if (ip.octets()[0] & 0xf0) != 0xe0 { fail Error.Invalid }
+            // ip_mreq consists of the four network-order address bytes and interface.
+            let bytes = std.ffi.MutPtr.from_raw<u8>(p)
+            for i in 0u64..4u64 { bytes.write_at(i, ip.octets()[i]) }
+            for i in 0u64..4u64 { bytes.write_at(4+i, (interface >> ((3-i)*8).to_u32()).to_u8()) }
+            level = 0
+            option = if join { 35 } else { 36 }
+            size = 8
+        },
+        .V6 { ip, port: _, scope_id } => {
+            if ip.octets()[0] != 255 || (scope_id != 0 && scope_id != interface) { fail Error.Invalid }
+            let bytes = std.ffi.MutPtr.from_raw<u8>(p)
+            for i in 0u64..16u64 { bytes.write_at(i, ip.octets()[i]) }
+            std.ffi.MutPtr.from_raw<u32>(p+16).write(interface)
+            level = 41
+            option = if join { 20 } else { 21 }
+            size = 20
+        },
+    }
+    if Linux.call(54,brt_io.raw(h).to_u64(),level,option,p,size,0) < 0 { fail os_error() }
+}
+pub fn join_multicast(h: brt_io.Handle, group: std.sys.SocketAddr, interface: u32)
+    needs { Linux, std.Unsafe } fails { Error } {
+    multicast_membership(h,group,interface,true)?
+}
+pub fn leave_multicast(h: brt_io.Handle, group: std.sys.SocketAddr, interface: u32)
+    needs { Linux, std.Unsafe } fails { Error } {
+    multicast_membership(h,group,interface,false)?
+}
+pub fn multicast_hops(h: brt_io.Handle, family: Family, hops: u8)
+    needs { std.os.Libc } fails { Error } {
+    match family {
+        .V4 => set_int(h,0,33,hops.to_u32())?,
+        .V6 => set_int(h,41,18,hops.to_u32())?,
+    }
+}
+pub fn multicast_loop(h: brt_io.Handle, family: Family, enabled: bool)
+    needs { std.os.Libc } fails { Error } {
+    match family {
+        .V4 => set_int(h,0,34,flag(enabled))?,
+        .V6 => set_int(h,41,19,flag(enabled))?,
+    }
+}
+
+@derive(Copy)
+pub enum Shutdown { Read, Write, Both }
+pub fn shutdown(h: brt_io.Handle, how: Shutdown) needs { Linux, std.Unsafe } fails { Error } {
+    let mode = match how { .Read => 0u64, .Write => 1u64, .Both => 2u64 }
+    if Linux.call(48,brt_io.raw(h).to_u64(),mode,0,0,0,0) < 0 { fail os_error() }
+}
+
+/// Select the outgoing multicast interface using the same representation as
+/// join_multicast: IPv4 local address or IPv6 interface index.
+pub fn multicast_interface(h: brt_io.Handle, family: Family, interface: u32)
+    needs { Linux, std.Unsafe } fails { Error } {
+    let p = scratch()?
+    defer Linux.free(p)
+    let level = 0u64
+    let option = 0u64
+    match family {
+        .V4 => { for i in 0u64..4u64 { std.ffi.MutPtr.from_raw<u8>(p).write_at(i,(interface >> ((3-i)*8).to_u32()).to_u8()) }; level = 0; option = 32 },
+        .V6 => { std.ffi.MutPtr.from_raw<u32>(p).write(interface); level = 41; option = 17 },
+    }
+    if Linux.call(54,brt_io.raw(h).to_u64(),level,option,p,4,0) < 0 { fail os_error() }
+}

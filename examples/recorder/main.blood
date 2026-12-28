@@ -11,9 +11,9 @@ priv fn record() -> u8 needs { std.tasks.Tasks, std.sys.Stdio } {
         std.sys.Stdio.write_out(std.bytes.of_str(skip)) catch { _ => return 1 }
         return 0
     }
-    let config = blood_runtime.Config { run_id: 22, requested: 4, workers: plan.workers,
+    let config = blood_runtime_ext.Config { run_id: 22, requested: 4, workers: plan.workers,
         max_jobs: 4, max_bytes: 256, grace_ns: 5 }
-    let service = blood_runtime.start(config, "fixed ownership") ?? return 2
+    let service = blood_runtime_ext.start(config, "fixed ownership") ?? return 2
     let pool = brt_buffers.BufferPool.new(4, 64, 256) ?? return 3
     defer brt_buffers.BufferPool.release(move pool)
     let q = brt_buffers.Queue.new(4, 192) ?? return 4
@@ -21,14 +21,14 @@ priv fn record() -> u8 needs { std.tasks.Tasks, std.sys.Stdio } {
     let source = std.tasks.CancelSource.new()
     defer std.tasks.CancelSource.close(move source)
     let leases: Vec<brt_buffers.Lease> = []
-    let tickets: Vec<blood_runtime.Ticket> = []
+    let tickets: Vec<blood_runtime_ext.Ticket> = []
     for _ in 0..4 {
         let t = service.admit(64, false) catch { _ => return 5 }
         tickets.push(t)
         let lease = pool.acquire() ?? return 6
         leases.push(lease)
     }
-    let data = brt_workers.ordered<u8>(4, plan.workers, produce) ?? return 7
+    let data = std.tasks.for_n_bounded<u8>(4, plan.workers, produce)
     for i in 0..4 {
         if !pool.write(leases[i], 0, [data[i]]) { return 8 }
         let (result, lost) = q.push_collect(brt_buffers.Entry { value: i, bytes: 64 }, .DropNewest)

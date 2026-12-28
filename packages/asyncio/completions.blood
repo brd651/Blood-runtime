@@ -1,0 +1,191 @@
+namespace brt_asyncio
+
+/// Request cancellation. Collect the original completion before reusing its storage.
+pub fn Queue.cancel(mut q: Queue, id: u64) -> bool needs { Linux, std.Unsafe } {
+    if id == 0 || q.controls >= q.capacity { return false }
+    let found = false
+    for i in 0u32..q.capacity {
+        let s = slot(q,i)
+        if word(s+24) == 1 && get64(s) == id && get64(s+16) == 0 { found = true }
+    }
+    if !found || !q.ring { return false }
+    let tail = acquire(q.sqtail)
+    if tail.wrapping_sub(acquire(q.sqhead)) >= q.entries { return false }
+    let (index, sqe) = sqe_prepare(q,tail)
+    put(sqe,14) // IORING_OP_ASYNC_CANCEL
+    wide(sqe+16,id)
+    // user_data zero identifies the cancellation control completion.
+    sqe_publish(q,tail,index)
+    for i in 0u32..q.capacity {
+        let s = slot(q,i)
+        if word(s+24) == 1 && get64(s) == id { wide(s+16,1) }
+    }
+    q.controls += 1
+    match try submit_one(q,tail) {
+        .Ok(_) => true,
+        .Err(_) => {
+            q.controls -= 1
+            for i in 0u32..q.capacity {
+                let s = slot(q,i)
+                if word(s+24) == 1 && get64(s) == id { wide(s+16,0) }
+            }
+            false
+        },
+    }
+}
+
+/// A deadline drain leaves every original result in the queue for poll().
+pub enum Drain {
+    Ready,
+    // Counts original operations plus outstanding cancellation controls.
+    // Queue.pending() counts original requests, including retained results.
+    Pending { remaining: u32 },
+}
+
+// Transfer one completed slot to the caller. Kernel ownership has ended.
+priv fn take_ready(mut q: Queue) -> Option<Completion> needs { Linux, std.Unsafe } {
+    for i in 0u32..q.capacity {
+        let s = slot(q,i)
+        if word(s+24) == 2 {
+            let result = get64(s+16).to_i64()
+            let len = if result > 0 { std.num.min(result.to_u64(),get64(s+32)) } else { 0u64 }
+            let data = std.bytes.Bytes.zeroed(len)
+            for j in 0..len { data.set(j,std.ffi.Ptr.from_raw<u8>(get64(s+8)+j).read()) }
+            let completion = Completion { id: get64(s), result, data }
+            Linux.free(get64(s+8))
+            wide(s+16,0)
+            put(s+24,0)
+            q.active -= 1
+            return .Some(completion)
+        }
+    }
+    .None
+}
+
+// Process one published CQE. Advance the shared head only after the
+// corresponding slot or control has been accounted for.
+priv fn process_cqe(mut q: Queue) -> bool needs { std.Unsafe } fails { Error } {
+    let head = acquire(q.cqhead)
+    if head == acquire(q.cqtail) { return false }
+    let c = q.cqes + (head & word(q.cqmask)).to_u64()*16
+    let id = get64(c)
+    let result = std.ffi.Ptr.from_raw<i32>(c+8).read().to_i64()
+    if id == 0 {
+        if q.controls == 0 { fail Error.Protocol }
+        q.controls -= 1
+    } else {
+        let found = false
+        for i in 0u32..q.capacity {
+            let s = slot(q,i)
+            if word(s+24) == 1 && get64(s) == id {
+                wide(s+16,result.to_u64())
+                put(s+24,2)
+                found = true
+                break
+            }
+        }
+        if !found { fail Error.Protocol }
+    }
+    release(q.cqhead,head.wrapping_add(1))
+    true
+}
+
+/// Reap kernel completions until the deadline, keeping results in their slots.
+/// A timeout or error leaves the queue owned by the caller and safe to retry.
+/// Cancel individual IDs before calling this if desired.
+pub fn Queue.drain_until(mut q: Queue, deadline: u64) -> Drain needs { Linux, std.Unsafe } fails { Error } {
+    let pollfd = 0u64
+    defer { if pollfd != 0 { Linux.free(pollfd) } }
+    loop {
+        if q.ring {
+            // GETEVENTS with min_complete=0 runs pending task work without
+            // waiting for an operation. Check the deadline on every retry.
+            let r = Linux.call(426,q.fd,0,0,1,0,0)
+            if r < 0 {
+                let e = err()
+                if !(e is .Os { code: 4 }) { fail e }
+            }
+            while process_cqe(mut q)? { }
+        }
+        let pending = q.controls
+        for i in 0u32..q.capacity {
+            if word(slot(q,i)+24) == 1 { pending += 1 }
+        }
+        if pending == 0 { return .Ready }
+        let now = std.perf.now_ns()
+        if now >= deadline { return .Pending { remaining: pending } }
+        if pollfd == 0 {
+            pollfd = Linux.alloc(1,8)
+            if pollfd == 0 { fail err() }
+            put(pollfd,q.fd.to_u32())
+            put(pollfd+4,1) // POLLIN, revents initially zero
+        }
+        // Bound each wait so repeated EINTR and scheduling delays are observed.
+        let ms = std.num.min(10, std.sys.poll_timeout_ms(.Some(deadline - now)).to_u64())
+        let r = Linux.call(7,pollfd,1,ms,0,0,0)
+        if r < 0 {
+            let e = err()
+            if !(e is .Os { code: 4 }) { fail e }
+        }
+    }
+    .Ready
+}
+
+/// Poll or wait for one completion. Buffer ownership ends only here.
+pub fn Queue.poll(mut q: Queue, wait: bool) -> Option<Completion> needs { Linux, std.Unsafe } fails { Error } {
+    let ready = take_ready(mut q)
+    if ready is .Some(_) { return ready }
+    if q.active == 0 && q.controls == 0 { return .None }
+    while q.ring {
+        if process_cqe(mut q)? {
+            let completed = take_ready(mut q)
+            if completed is .Some(_) { return completed }
+            if q.active == 0 && q.controls == 0 { return .None }
+            continue
+        }
+        let r = Linux.call(426,q.fd,0,if wait { 1u64 } else { 0u64 },if wait { 1u64 } else { 0u64 },0,0)
+        if r < 0 {
+            let e = err()
+            if e is .Os { code: 4 } { continue }
+            fail e
+        }
+        if !wait && acquire(q.cqhead) == acquire(q.cqtail) { return .None }
+    }
+    take_ready(mut q)
+}
+
+/// Drain all original completions before unmapping or freeing payloads.
+pub fn Queue.close(move q: Queue) needs { Linux, std.Unsafe } fails { Error } {
+    let failure: Option<Error> = .None
+    while q.active != 0 || q.controls != 0 {
+        match try q.poll(true) {
+            .Ok(_) => (),
+            .Err(e) => { failure = .Some(e); break },
+        }
+    }
+    if q.ring {
+        unmap_all(Maps { sq: q.sq, cq: q.cq, sqes: q.sqes, sqsize: q.sqsize,
+            cqsize: q.cqsize, esize: q.esize })
+        closefd(q.fd)
+    }
+    let Queue { slots, capacity, .. } = move q
+    // Kernel requests reference only their payload allocations. Slot metadata
+    // and completed payloads are safe to reclaim even on a failed drain.
+    // Retain pending payloads on failure until process exit because ring close
+    // alone does not establish that the kernel has finished with the buffer.
+    for i in 0u32..capacity {
+        let s = slots + i.to_u64()*40
+        let state = word(s+24)
+        if state == 2 || (state == 1 && failure is .None) { Linux.free(get64(s+8)) }
+    }
+    Linux.free(slots)
+    if failure is .Some(e) { fail e }
+}
+
+/// Explicit synchronous backend for testing or deployments without io_uring.
+pub fn Queue.blocking(depth: u32) -> Queue needs { Linux, std.Unsafe } fails { Error } {
+    if depth == 0 || depth > 256 { fail Error.Invalid }
+    let slots = Linux.alloc(depth.to_u64(),40)
+    if slots == 0 { fail err() }
+    empty_queue(slots,depth)
+}

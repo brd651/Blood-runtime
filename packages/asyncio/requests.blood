@@ -1,0 +1,65 @@
+namespace brt_asyncio
+
+/// Copies the payload so callers may immediately reuse their input. The descriptor
+/// must remain open until completion. Offset is explicit for regular files.
+pub fn Queue.write(mut q: Queue, fd: i32, offset: u64, data: [u8]) -> u64 needs { Linux, std.Unsafe } fails { Error } {
+    q.submit(fd,offset,data,data.len(),false)?
+}
+/// Read at an explicit offset. Returned bytes are available in Completion.data.
+pub fn Queue.read(mut q: Queue, fd: i32, offset: u64, size: u64) -> u64 needs { Linux, std.Unsafe } fails { Error } {
+    q.submit(fd,offset,[],size,true)?
+}
+priv fn Queue.submit(mut q: Queue, fd: i32, offset: u64, data: [u8], size: u64, reading: bool) -> u64 needs { Linux, std.Unsafe } fails { Error } {
+    if fd < 0 || size > 1048576 || offset > 0x7fffffffffffffff || size > 0x7fffffffffffffff - offset { fail Error.Invalid }
+    if q.active >= q.capacity || q.next >= 0x7fffffffffffffff { fail Error.Busy }
+    let i = 0u32
+    while i < q.capacity && word(slot(q,i)+24) != 0 { i += 1 }
+    if i == q.capacity { fail Error.Busy }
+    let buf = Linux.alloc(1,std.num.max(1,size))
+    if buf == 0 { fail err() }
+    if !reading { for j in 0..data.len() { std.ffi.MutPtr.from_raw<u8>(buf+j).write(data[j]) } }
+    let id = q.next
+    q.next += 1
+    let s = slot(q,i)
+    wide(s,id)
+    wide(s+16,0)
+    wide(s+8,buf)
+    wide(s+32,size)
+    put(s+24,1)
+    q.active += 1
+    if !q.ring {
+        let r = Linux.call(if reading { 17 } else { 18 },fd.to_i64().to_u64(),buf,size,offset,0,0) // pwrite64
+        let result = if r < 0 { -std.ffi.Ptr.from_raw<i32>(Linux.errno()).read().to_i64() } else { r }
+        wide(s+16,result.to_u64())
+        put(s+24,2)
+        return id
+    }
+    let tail = acquire(q.sqtail)
+    if tail.wrapping_sub(acquire(q.sqhead)) >= q.entries {
+        Linux.free(buf)
+        put(s+24,0)
+        q.active -= 1
+        fail Error.Busy
+    }
+    let (index, sqe) = sqe_prepare(q,tail)
+    put(sqe,if reading { 22 } else { 23 }) // IORING_OP_READ / WRITE
+    put(sqe+4,fd.to_u32())
+    wide(sqe+8,offset)
+    wide(sqe+16,buf)
+    put(sqe+24,size.to_u32())
+    wide(sqe+32,id)
+    sqe_publish(q,tail,index)
+    // Retry interruption while the SQE is unconsumed. A reported failure
+    // means submit_one withdrew the entry before returning ownership.
+    match try submit_one(q,tail) {
+        .Ok(_) => (),
+        .Err(e) => {
+            Linux.free(buf)
+            put(s+24,0)
+            wide(s+16,0)
+            q.active -= 1
+            fail e
+        },
+    }
+    id
+}

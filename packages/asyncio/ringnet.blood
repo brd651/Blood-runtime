@@ -28,9 +28,7 @@ priv fn net_submit(q: Queue, op: u8, flags: u8, priority: u16, fd: u32, offset: 
     needs { Linux, std.Unsafe } fails { Error } {
     let tail = acquire(q.sqtail)
     if tail.wrapping_sub(acquire(q.sqhead)) >= q.entries { fail Error.Busy }
-    let index = tail & word(q.sqmask)
-    let sqe = q.sqes + index.to_u64()*64
-    for j in 0u64..8u64 { wide(sqe+j*8,0) }
+    let (index, sqe) = sqe_prepare(q,tail)
     byte_put(sqe,op)
     byte_put(sqe+1,flags)
     half_put(sqe+2,priority)
@@ -42,8 +40,7 @@ priv fn net_submit(q: Queue, op: u8, flags: u8, priority: u16, fd: u32, offset: 
     if op == 27 && priority == 2 { put(sqe+28,0x20) } // MSG_TRUNC reports full datagram size
     wide(sqe+32,id)
     half_put(sqe+40,group)
-    put(q.array+index.to_u64()*4,index)
-    release(q.sqtail,tail.wrapping_add(1))
+    sqe_publish(q,tail,index)
     submit_one(q,tail)?
 }
 
@@ -79,7 +76,7 @@ priv fn net_next(q: Queue, deadline: u64) -> Option<NetCqe>
         if acquire(q.cqhead) != acquire(q.cqtail) { continue }
         let now = std.perf.now_ns()
         if now >= deadline { return .None }
-        let ms = std.num.min(10,(deadline-now-1)/1000000+1)
+        let ms = std.num.min(10, std.sys.poll_timeout_ms(.Some(deadline - now)).to_u64())
         if Linux.call(7,pollfd,1,ms,0,0,0) < 0 {
             let e = err()
             if !(e is .Os { code: 4 }) { fail e }
@@ -288,19 +285,4 @@ pub fn Queue.send(mut q: Queue, fd: i32, data: [u8]) -> u64 needs { Linux, std.U
 /// Submit a receive with owned storage. Completion.data contains the bytes.
 pub fn Queue.recv(mut q: Queue, fd: i32, size: u64) -> u64 needs { Linux, std.Unsafe } fails { Error } {
     socket_submit(mut q,fd,[],size,true)?
-}
-
-test "multishot CQE flags distinguish terminal and selected buffers" {
-    assert has_more(3) && !has_more(1)
-    assert selected_buffer(1,4) is .Some(0)
-    assert selected_buffer((3 << 16) | 3,4) is .Some(3)
-    assert selected_buffer((4 << 16) | 1,4).is_none()
-    assert selected_buffer(2,4).is_none()
-}
-
-test "multishot lengths preserve empty datagrams and reject truncation" {
-    assert packet_length(0,64) is .Some(0)
-    assert packet_length(64,64) is .Some(64)
-    assert packet_length(65,64).is_none()
-    assert packet_length(-105,64).is_none()
 }

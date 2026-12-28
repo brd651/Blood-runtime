@@ -246,7 +246,8 @@ def main(stage):
         run(sys.executable, "tests/test_release.py")
     if stage in ("test", "verify"):
         for n in WIDTHS:
-            run(blood, "test", "--engine", "native", threads=n)
+            flags = ("--release", "--guard=underflow") if n == 4 else ()
+            run(blood, "test", "--engine", "native", *flags, threads=n)
         interrupt_checks(blood, work)
     if stage in ("memory", "test", "verify"):
         memory_checks(blood, work)

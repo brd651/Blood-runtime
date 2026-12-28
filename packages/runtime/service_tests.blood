@@ -1,4 +1,4 @@
-namespace blood_runtime
+namespace blood_runtime_ext
 
 priv fn settings() -> Config {
     Config { run_id: 321, requested: 8, workers: 2, max_jobs: 3,
@@ -49,20 +49,6 @@ test "different runs reject a ticket at the same position" {
     assert a.stop(0) is .Stopped
     cfg.workers = 0
     assert start(cfg, "").is_none()
-}
-
-test "periodic ticks skip missed intervals without drift or wrap" {
-    let timer = interval(7, 10) ?? fail std.NotFound {}
-    assert timer.poll(16).is_none()
-    let first = timer.poll(39) ?? fail std.NotFound {}
-    assert first.due_ns == 37 && first.skipped == 2
-    assert timer.poll(46).is_none()
-    assert timer.poll(47).is_some()
-    let last = interval(std.u64.MAX - 1, 1) ?? fail std.NotFound {}
-    assert last.poll(std.u64.MAX).is_some() && last.next().is_none()
-    assert interval(1,0).is_none() && interval(std.u64.MAX, 1).is_none()
-    assert after(10, std.u64.MAX).poll_ms(3) == 2147483647
-    assert after(2, 5).poll_ms(6) == 1 && after(2,5).poll_ms(7) == 0
 }
 
 test "bounded execution handles budgets, injected retry, unknown result and cancellation" {

@@ -1,0 +1,69 @@
+namespace brt_io
+
+// Send one marker byte and one descriptor over a connected Unix stream.
+// Ownership of the sending descriptor remains with the caller.
+pub fn send_handle(socket: Handle, handle: Handle) needs { Native, std.Unsafe } fails { Error } {
+    let p = Native.alloc(1, 104)
+    if p == 0 { fail Error.Os { code: 12 } }
+    defer Native.free(p)
+    let w = std.ffi.MutPtr.from_raw<u64>(p)
+    w.write_at(2, p + 56)
+    w.write_at(3, 1)
+    w.write_at(4, p + 72)
+    w.write_at(5, 24)
+    w.write_at(7, p + 96)
+    w.write_at(8, 1)
+    w.write_at(9, 20)
+    w.write_at(10, 0x100000001)
+    std.ffi.MutPtr.from_raw<i32>(p + 88).write(raw(handle))
+    loop {
+        let n = Native.sendmsg(raw(socket), p, 0x4000)
+        if n == 1 { return }
+        if n >= 0 { fail Error.Protocol }
+        let e = error()
+        if e is .Os { code: 4 } { continue }
+        fail e
+    }
+}
+
+// Receives exactly one descriptor with close-on-exec. Reject and close
+// delivered descriptors on malformed or truncated messages.
+pub fn receive_handle(socket: Handle) -> Handle needs { Native, std.Unsafe } fails { Error } {
+    let p = Native.alloc(1, 104)
+    if p == 0 { fail Error.Os { code: 12 } }
+    defer Native.free(p)
+    let w = std.ffi.MutPtr.from_raw<u64>(p)
+    w.write_at(2, p + 56)
+    w.write_at(3, 1)
+    w.write_at(4, p + 72)
+    w.write_at(5, 24)
+    w.write_at(7, p + 96)
+    w.write_at(8, 1)
+    let n = 0i64
+    loop {
+        n = Native.recvmsg(raw(socket), p, 0x40000000)
+        if n >= 0 { break }
+        let e = error()
+        if e is .Os { code: 4 } { continue }
+        fail e
+    }
+    let size = w.read_at(5)
+    let len = w.read_at(9)
+    let rights = w.read_at(10) == 0x100000001
+    let fds = std.ffi.Ptr.from_raw<i32>(p + 88)
+    if size < 20 || len < 20 || !rights { if n == 0 { fail Error.End }; fail Error.Protocol }
+    let first = fds.read()
+    if len >= 24 && size >= 24 { let _ = Native.close(fds.read_at(1)) }
+    if n != 1 || len != 20 || (w.read_at(6) & 0x28) != 0 {
+        let _ = Native.close(first)
+        fail Error.Protocol
+    }
+    Handle { fd: std.os.from_raw(first) }
+}
+
+// One sendfile operation. A short result is normal and the source position is unchanged.
+pub fn send_file_some(dst: Handle, src: Handle, offset: u64, count: u64) -> u64
+    needs { std.os.Libc } fails { Error } {
+    if offset > 0x7fffffffffffffff || count > 0x7fffffffffffffff - offset { fail Error.Invalid }
+    std.os.sendfile(dst.fd.borrow(), src.fd.borrow(), offset, count) catch { e => fail os_error(e) }
+}

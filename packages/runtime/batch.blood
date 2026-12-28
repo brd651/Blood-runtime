@@ -1,4 +1,4 @@
-namespace blood_runtime
+namespace blood_runtime_ext
 
 // TryAgain is a confirmed failure with no unaccounted side effects.
 // The caller must separately opt the batch into retries.

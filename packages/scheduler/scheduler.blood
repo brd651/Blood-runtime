@@ -1,49 +1,5 @@
 namespace brt_scheduler
 
-@derive(Copy)
-pub struct Placement { pub cpu: u64, pub node: Option<u64> }
-
-pub struct Plan {
-    pub workers: u64,
-    pub grain: u64,
-    pub placement: Vec<Placement>,
-}
-
-pub fn plan(workers: u64, grain: u64) -> Option<Plan> {
-    if workers == 0 || workers > 256 || grain == 0 { return .None }
-    .Some(Plan { workers, grain, placement: [] })
-}
-
-// Prefer spreading workers across nodes. The topology must be discovered
-// from the caller's allowed CPU mask.
-pub fn placed(t: brt_topology.Topology, workers: u64, grain: u64) -> Option<Plan> {
-    if workers == 0 || workers > 256 || grain == 0 { return .None }
-    let p = brt_topology.plan(t, workers, .Spread)
-    if p.cpus.len() == 0 { return .None }
-    let places: Vec<Placement> = []
-    for cpu in p.cpus {
-        for c in t.cpus {
-            if c.id == cpu { places.push(Placement { cpu, node: c.node }); break }
-        }
-    }
-    .Some(Plan { workers: places.len(), grain, placement: places })
-}
-
-priv struct Lane {
-    items: Vec<u64>,
-    head: u64 = 0,
-    tail: u64 = 0,
-}
-priv struct State {
-    lanes: Vec<Lane>,
-    values: Vec<u64>,
-    queued: u64,
-    completed: u64 = 0,
-    stolen: u64 = 0,
-    active: u64 = 0,
-    peak: u64 = 0,
-}
-
 pub struct Report {
     pub values: Vec<u64>,
     pub submitted: u64,
@@ -51,34 +7,6 @@ pub struct Report {
     pub stolen: u64,
     pub workers: u64,
     pub peak: u64,
-}
-
-// A worker takes from its own tail and steals from the head of another
-// lane. All changes to the queues and result publication use one mutex.
-priv fn take(mut s: State, worker: u64, grain: u64) -> Option<u64> {
-    if s.queued == 0 { return .None }
-    let width = s.lanes.len()
-    let target = 1 + (s.queued - 1) / grain
-    if worker >= std.num.min(width, target) { return .None }
-    if s.lanes[worker].head < s.lanes[worker].tail {
-        let index = s.lanes[worker].tail - 1
-        let job = s.lanes[worker].items[index]
-        s.lanes[worker].tail = index
-        s.queued -= 1
-        return .Some(job)
-    }
-    for offset in 1..width {
-        let victim = (worker + offset) % width
-        let head = s.lanes[victim].head
-        if head < s.lanes[victim].tail {
-            let job = s.lanes[victim].items[head]
-            s.lanes[victim].head = head + 1
-            s.queued -= 1
-            s.stolen += 1
-            return .Some(job)
-        }
-    }
-    .None
 }
 
 priv fn worker(s: std.sync.Shared<std.sync.Mutex<State>>, id: u64, grain: u64,

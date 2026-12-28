@@ -12,18 +12,12 @@ group(items, workers, slot) partitions indices into strided disjoint groups. Che
 
 ## Execution
 
-ordered(items, workers, job) runs a bounded batch and returns results in input order. checked_run executes boolean jobs and reports success and failure counts. Zero workers returns None. Both join their started work before returning.
+Use std.tasks.for_n_bounded for ordered results and std.tasks.for_n_unordered for callbacks. Both require a positive worker count. checked_run reports boolean job counts and returns None for zero workers.
 
-unordered(items, workers, job) invokes the caller's side-effecting callback as jobs finish and returns after the workers join. Publish inside the callback using a shared atomic or a channel. It returns false for zero workers. Completion order is unspecified. Cancellation may leave some jobs unstarted under the underlying task provider.
+Use std.sync.Atomic and CachePadded for publication and cooperative stop flags. A stop flag cannot interrupt an arbitrary blocking syscall. Unblock senders and receivers before joining workers.
 
-counter(), publish(counter, value), and read(counter) provide a padded release/acquire counter for owned memory. Use one writer per counter. stop_flag(), stop(flag), and stopping(flag) provide a cooperative stop signal. For cross-worker sharing use Blood's scoped atomic captures as shown in run_tests.blood. The structs contain noncopy atomic values and obey Blood's ownership rules.
+Run the native tests for planning and partition coverage. Use a bounded channel for publication-order collection. Receive until the requested count or channel closure, and close the channel to unblock senders on failure. Include the job index in each message when correlation is needed.
 
-Stop intake, signal workers, unblock any blocked channel senders or receivers, join workers, read final counters and release resources in that order. The stop flag alone cannot interrupt an arbitrary blocking syscall. Use the caller's timeout or cancellation-aware I/O. The package does not forcibly terminate threads or restart failed jobs.
+Use advance(group, current) for the next index without overflowing. It returns None at the end or for an invalid stride. Planning subtracts reservations and divides the remaining capacity to avoid multiplying endpoint counts.
 
-## Verification
-
-Run blood test --engine native from packages/workers. Tests cover bounded ordering, failure counts, sparse budgets, fixed ownership, partition coverage, publication, cooperative stop and join. The unordered callback is a publication point and can use application-owned error handling.
-
-collect(channel, count) receives results in publication order and returns early on channel closure. Run producers concurrently when using a bounded channel. Close the channel after producers finish, or close it to unblock senders on failure. Include the job index in each message when correlation is needed. This lets the application publish each result immediately without waiting for earlier jobs.
-
-For large index ranges, use advance(group, current) to obtain the next index safely. It returns None at the end or for an invalid stride. Planning subtracts reservations and divides the remaining capacity, avoiding multiplication of endpoint counts. The bounded producer test exercises a one-message channel, concurrent publication and early closure after three of five requested messages.
+Stop intake, signal workers, unblock channel senders and receivers, join workers and release resources in that order. Use cancellation-aware I/O for blocking operations.

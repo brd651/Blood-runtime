@@ -1,0 +1,28 @@
+namespace brt_filesystem
+
+pub fn Filesystem.open(depth: u32, max_bytes: u64) -> Filesystem
+ needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
+ Filesystem { queue: brt_asyncio.FileQueue.open(depth,max_bytes)? }
+}
+/// Submission duplicates the descriptor. The file can close after submission.
+pub fn Filesystem.read(mut fs: Filesystem, f: File, offset: u64, size: u64) -> brt_asyncio.FileToken
+ needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
+ fs.queue.read(f.fd.borrow().raw_fd(),offset,size,f.direct)?
+}
+pub fn Filesystem.write(mut fs: Filesystem, f: File, offset: u64, data: [u8]) -> brt_asyncio.FileToken
+ needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
+ fs.queue.write(f.fd.borrow().raw_fd(),offset,data,f.direct)?
+}
+/// Await preceding writes before submitting a flush if ordering is required.
+pub fn Filesystem.flush(mut fs: Filesystem, f: File, data_only: bool) -> brt_asyncio.FileToken
+ needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
+ fs.queue.flush(f.fd.borrow().raw_fd(),data_only)?
+}
+pub fn Filesystem.poll(mut fs: Filesystem, wait: bool) -> Option<brt_asyncio.FileCompletion>
+ needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } { fs.queue.poll(wait)? }
+pub fn Filesystem.drain_until(mut fs: Filesystem, deadline: u64) -> bool
+ needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } { fs.queue.drain_until(deadline)? }
+pub fn Filesystem.close(move fs: Filesystem) needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
+ let Filesystem { queue } = move fs
+ brt_asyncio.FileQueue.close(move queue)?
+}

@@ -15,3 +15,7 @@ The wrappers target Linux x86-64, including the packed 12-byte epoll event ABI. 
 Registrations also carry a unique poller identity. A registration from another poller is rejected even if its slot and generation match. Available slots are managed with a free list. Exhausted generations retire their slot permanently.
 
 Use `signal_fd` from a scoped worker to wake the poller after setting a shared cancellation flag with release ordering. Keep the owning Wake alive until the worker has joined. The [worker test](../packages/events/tests.blood) exercises this path. A one-shot registration can be rearmed with `modify` after processing. Setting interests to zero pauses normal readiness notifications until interests are restored. Error and hangup notifications may still arrive.
+
+The poller uses Blood's epoll constants and Linux x86-64 entry layout.
+Registration ownership and one-shot rearming remain local to the poller.
+Wake and timer operations live in `packages/events/wake_timer.blood`.

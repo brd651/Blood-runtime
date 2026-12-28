@@ -32,3 +32,6 @@ The [example](../examples/loop/main.blood) exercises stream readiness and
 timeouts. With `--stress` one driver completes 1,024 eventfd waits, one
 io_uring file write and one timer. This measures multiplexing. It does not
 measure TCP throughput. Allow at least 1,032 descriptors and a real ring.
+
+The driver uses `std.sys.poll_timeout_ms` to convert absolute deadlines
+to relative poll timeouts and rechecks the clock after waking.

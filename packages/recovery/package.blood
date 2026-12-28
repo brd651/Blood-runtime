@@ -1,8 +1,7 @@
 Package {
-    name: "brt_recovery", version: "1.15.0"
+    name: "brt_recovery", version: "2.0.0"
     ffi: Ffi {}
     deps: [
-        Dep { name: "brt_resources", source: .Path { path: "../resources" }, allow_ffi: true },
-        Dep { name: "brt_executor", source: .Path { path: "../executor" } }
+        Dep { name: "brt_resources", source: .Path { path: "../resources" }, allow_ffi: true }
     ]
 }

@@ -1,6 +1,6 @@
 Package {
  name: "transport_demo"
- version: "1.15.0"
+ version: "2.0.0"
  entry: "transport_demo.main"
  caps: [.Env, .Stdio]
  ffi: Ffi {}

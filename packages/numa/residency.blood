@@ -1,0 +1,26 @@
+namespace brt_numa
+
+/// Observe the node holding the page at offset. Linux may fault an untouched
+/// page into memory to answer this query.
+pub fn Mapping.resident_node(m: Mapping, offset: u64) -> u64 needs { Linux, std.Unsafe } fails { Error } {
+    if offset >= m.size { fail Error.Bounds }
+    let p = Linux.alloc(1,8)
+    if p == 0 { fail Error.Os { code: 12 } }
+    defer Linux.free(p)
+    let rc = Linux.call(239,p,0,0,m.address+offset,3,0)
+    if rc < 0 { fail error() }
+    std.ffi.Ptr.from_raw<u32>(p).read().to_u64()
+}
+
+/// Sum the first aligned word of every complete 4 KiB page, repeatedly.
+/// Useful bytes read per pass are floor(size / 4096) * 8.
+pub fn Mapping.scan_pages(m: Mapping, rounds: u64) -> u64 needs { std.Unsafe } {
+    let sum = 0u64
+    for _ in 0..rounds {
+        for page in 0..(m.size / 4096) {
+            let word = std.ffi.Ptr.from_raw<u64>(m.address + page * 4096).read()
+            sum = sum.wrapping_add(word)
+        }
+    }
+    sum
+}

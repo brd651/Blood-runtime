@@ -1,0 +1,27 @@
+namespace blood_runtime_ext
+
+// The coordinator closes producers, then polls and forwards a cancellation
+// request. No timeout frees live resources or pretends an operation ended.
+pub fn Service.tick(mut s: Service, now_ns: u64) -> Phase {
+    if s.state is .Draining && s.stop_at.remaining(now_ns) == 0 {
+        s.state = .Cancelling
+        s.stats.timed_out = true
+    }
+    s.state
+}
+
+pub fn Service.stop(mut s: Service, now_ns: u64) -> Phase {
+    if s.state is .Running {
+        s.stop_at = after(now_ns, s.config.grace_ns)
+        s.state = if s.stats.active == 0 { .Stopped } else { .Draining }
+    }
+    s.tick(now_ns)
+}
+
+// Use this instead of tick when the coordinator owns a shared cancellation
+// source. The phase remains Cancelling until all outcomes are accounted for.
+pub fn Service.poll_shutdown(mut s: Service, now_ns: u64, source: std.tasks.CancelSource) -> Phase {
+    let state = s.tick(now_ns)
+    if state is .Cancelling { source.cancel() }
+    state
+}

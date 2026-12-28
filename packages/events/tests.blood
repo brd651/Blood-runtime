@@ -143,3 +143,25 @@ test "worker cancellation wakes a blocked poller" {
   p.remove(r)?
  }
 }
+
+test "one shot rearming and stale registration remain distinct" {
+ provide { Native, std.Unsafe } {
+  let w = Wake.new()?
+  defer Wake.close(move w)
+  let p = Poller.new(1)?
+  defer Poller.close(move p)
+  let r = p.add(w.fd(), READ | ONESHOT)?
+  let events: Vec<Event> = []
+  w.signal()?
+  assert p.poll(1000, mut events)? == 1
+  assert p.poll(0, mut events)? == 0
+  p.modify(r, READ | ONESHOT)?
+  assert p.poll(1000, mut events)? == 1
+  assert w.drain()? == 1
+  p.remove(r)?
+  let next = p.add(w.fd(), READ)?
+  assert !p.current(r) && p.current(next)
+  assert (try p.modify(r, READ)).is_err()
+  p.remove(next)?
+ }
+}

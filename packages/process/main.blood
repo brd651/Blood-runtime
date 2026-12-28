@@ -73,7 +73,7 @@ pub fn stop(move child: std.sys.IoChild, grace_ns: u64) -> StopReport
         let _ = std.sys.IoChild.close_exit(move c)?
         return StopReport { status, escalated: false }
     }
-    let sent = try { request_stop(c)? } catch {
+    let _ = try { request_stop(c)? } catch {
         e => { std.sys.IoChild.abort(move c); fail e }
     }
     let result = try { std.sys.IoChild.wait_within(mut c, grace_ns)? } catch {
@@ -85,14 +85,4 @@ pub fn stop(move child: std.sys.IoChild, grace_ns: u64) -> StopReport
     }
     std.sys.IoChild.abort(move c)
     StopReport { status: .Unknown, escalated: true }
-}
-
-pub fn watch(signals: Vec<std.sys.Signal>) -> std.sys.SignalWatcher
-    needs { std.sys.Signals } fails { std.sys.IoError } {
-    std.sys.Signals.open(signals)?
-}
-
-pub fn spawn(cmd: std.sys.Command, options: std.sys.SpawnOptions) -> std.sys.IoChild
-    needs { std.sys.Process } fails { std.sys.IoError } {
-    std.sys.spawn_io(cmd, options)?
 }

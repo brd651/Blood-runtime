@@ -9,8 +9,8 @@ priv fn descriptors() -> u64 needs { std.sys.Fs } {
 
 // Hold a bound loopback port without listening on it. The kernel should
 // refuse this connect and the reactor must forget the failed descriptor.
-priv fn refused(mut r: brt_reactor.Reactor, addr: brt_net.Address) -> bool
-    needs { brt_net.Linux, brt_events.Native, brt_io.Native, std.Unsafe } {
+priv fn refused(mut r: brt_reactor.Reactor, addr: std.sys.SocketAddr) -> bool
+    needs { std.os.Libc, brt_net.Linux, brt_events.Native, brt_io.Native, std.Unsafe } {
     let h = brt_net.tcp(.V4) catch { _ => return false }
     defer { let _ = try brt_io.close(move h) }
     match try r.connect(h,addr,deadline()) {
@@ -40,8 +40,8 @@ priv fn delay_retry(mut e: brt_executor.Executor, id: u64) -> bool needs { std.s
 
 // Exercise cancellation, timeout, and a peer going away partway through
 // a record. These are independent failures on the same socket.
-priv fn interrupted(mut r: brt_reactor.Reactor, listener: brt_io.Handle, addr: brt_net.Address) -> bool
-    needs { brt_net.Linux, brt_events.Native, brt_io.Native, std.Unsafe } {
+priv fn interrupted(mut r: brt_reactor.Reactor, listener: brt_io.Handle, addr: std.sys.SocketAddr) -> bool
+    needs { std.os.Libc, brt_net.Linux, brt_events.Native, brt_io.Native, std.Unsafe } {
     let client = brt_net.tcp(.V4) catch { _ => return false }
     defer { let _ = try brt_io.close(move client) }
     r.connect(client,addr,deadline()) catch { _ => return false }
@@ -66,10 +66,10 @@ priv fn interrupted(mut r: brt_reactor.Reactor, listener: brt_io.Handle, addr: b
 }
 
 priv fn recover(mut r: brt_reactor.Reactor, mut e: brt_executor.Executor, id: u64) -> bool
-    needs { brt_net.Linux, brt_events.Native, brt_io.Native, std.sys.Clock, std.Unsafe } {
+    needs { std.os.Libc, brt_net.Linux, brt_events.Native, brt_io.Native, std.sys.Clock, std.Unsafe } {
     let listener = brt_net.tcp(.V4) catch { _ => return false }
     defer { let _ = try brt_io.close(move listener) }
-    brt_net.bind(listener,.V4 { ip: 0x7f000001, port: 0 }) catch { _ => return false }
+    brt_net.bind(listener,std.sys.SocketAddr.localhost(0)) catch { _ => return false }
     let addr = brt_net.local_addr(listener) catch { _ => return false }
     if !refused(mut r,addr) || !delay_retry(mut e,id) { return false }
     brt_net.listen(listener,4) catch { _ => return false }
@@ -93,7 +93,7 @@ priv fn recover(mut r: brt_reactor.Reactor, mut e: brt_executor.Executor, id: u6
 }
 
 pub fn main() -> u8 {
-    provide { brt_events.Native, brt_net.Linux, brt_io.Native, std.Unsafe,
+    provide { std.os.Libc, brt_events.Native, brt_net.Linux, brt_io.Native, std.Unsafe,
               std.sys.Clock.Live, std.sys.Env.Snapshot, std.sys.SystemFs, std.sys.SystemStdio } {
         let args = std.os.args()
         let before = descriptors()

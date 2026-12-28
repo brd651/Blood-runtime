@@ -1,0 +1,43 @@
+namespace brt_resources
+
+test "quota limits, overflow and generation reuse" {
+ let max = Limits { jobs: 2, bytes: 0xffffffffffffffff, fds: 2 }
+ let group = Limits { jobs: 1, bytes: 0xffffffffffffffff, fds: 2 }
+ let b = Budget.new(max,[group,max]) ?? return
+ let first = b.reserve(0,Cost { bytes: 0xffffffffffffffff, fds: 1 })?
+ assert (try b.reserve(0,Cost { bytes: 0, fds: 0 })).is_err()
+ assert (try b.reserve(1,Cost { bytes: 1, fds: 0 })).is_err()
+ assert b.release(first)
+ let second = b.reserve(1,Cost { bytes: 4, fds: 1 })?
+ assert !b.release(first)
+ assert b.usage().jobs == 1 && b.usage().bytes == 4
+ assert b.release(second) && !b.release(second)
+ assert b.usage().jobs == 0 && b.usage().fds == 0 && b.usage().rejected == 2
+}
+test "pressure hysteresis and headroom policy" {
+ let limits = Limits { jobs: 10, bytes: 100, fds: 10 }
+ let b = Budget.new(limits,[limits]) ?? return
+ assert b.configure(Policy { low: 3000, high: 8000, pause_at_high: true })
+ let a = b.reserve(0,Cost { bytes: 80, fds: 0 })?
+ assert b.pressure() is .High
+ assert (try b.reserve(0,Cost { bytes: 1, fds: 0 })).is_err()
+ assert b.release(a) && b.pressure() is .Normal
+ b.set_headroom(.Some(brt_system.Headroom { descriptors: .Some(0), bytes: .None }),true)
+ assert (try b.reserve(0,Cost { bytes: 1, fds: 0 })).is_err()
+ b.set_headroom(.Some(brt_system.Headroom { descriptors: .Some(0), bytes: .Some(5) }),true)
+ let c = b.reserve(0,Cost { bytes: 5, fds: 0 })?
+ assert (try b.reserve(0,Cost { bytes: 1, fds: 0 })).is_err()
+ assert b.release(c)
+}
+
+test "leases cannot release a different budget with the same charge" {
+ let limits = Limits { jobs: 1, bytes: 10, fds: 1 }
+ let a = Budget.new(limits,[limits]) ?? return
+ let b = Budget.new(limits,[limits]) ?? return
+ let cost = Cost { bytes: 10, fds: 1 }
+ let first = a.reserve(0,cost)?
+ let second = b.reserve(0,cost)?
+ assert !a.release(second) && !b.release(first)
+ assert a.usage().jobs == 1 && b.usage().jobs == 1
+ assert a.release(first) && b.release(second)
+}

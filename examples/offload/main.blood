@@ -1,7 +1,7 @@
 namespace offload_demo
 
 priv fn udp(addr: std.sys.SocketAddr) -> u8
-    needs { brt_io.Native, std.Unsafe, std.sys.Net } {
+    needs { std.os.Libc, brt_io.Native, std.Unsafe, std.sys.Net } {
     let receiver = std.sys.bind_udp(addr) catch { _ => return 20 }
     let port = std.sys.Net.local_port(receiver) catch { _ => { std.sys.Net.close_quiet(move receiver); return 21 } }
     let rx = brt_io.adopt(std.os.into_raw(move receiver)) catch { _ => return 23 }

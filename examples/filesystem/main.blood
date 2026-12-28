@@ -3,7 +3,7 @@ namespace filesystem_demo
 struct Counts { completed: u64 = 0, flush: bool = false, rejected: bool = false }
 
 priv fn fixture(mut fs: brt_filesystem.Filesystem, f: brt_filesystem.File, direct: bool, mut counts: Counts) -> bool
- needs { brt_asyncio.Linux, std.Unsafe } {
+ needs { std.os.Libc, brt_asyncio.Linux, std.Unsafe } {
  let size = if direct { 4096u64 } else { 5u64 }
  let data = std.bytes.Bytes.zeroed(size)
  for i in 0..size { data.set(i,(i % 251).to_u8()) }
@@ -39,7 +39,7 @@ priv fn fixture(mut fs: brt_filesystem.Filesystem, f: brt_filesystem.File, direc
  } else { return false }
  true
 }
-priv fn run(direct: bool, mut counts: Counts) -> bool needs { brt_asyncio.Linux, std.Unsafe } {
+priv fn run(direct: bool, mut counts: Counts) -> bool needs { std.os.Libc, brt_asyncio.Linux, std.Unsafe } {
  let f = brt_filesystem.File.temporary(c".",direct) catch { _ => return false }
  let fs = brt_filesystem.Filesystem.open(4,4096) catch { _ => {
   let _ = try brt_filesystem.File.close(move f)
@@ -50,7 +50,7 @@ priv fn run(direct: bool, mut counts: Counts) -> bool needs { brt_asyncio.Linux,
  let file_closed = (try brt_filesystem.File.close(move f)).is_ok()
  ok && closed && file_closed
 }
-priv fn smoke() -> bool needs { brt_asyncio.Linux, std.Unsafe } {
+priv fn smoke() -> bool needs { std.os.Libc, brt_asyncio.Linux, std.Unsafe } {
  // Anonymous memory file keeps the default self-test independent of the
  // current directory's O_TMPFILE and O_DIRECT support.
  let fd = brt_asyncio.Linux.call(319,c"brt-filesystem-demo".as_ptr(),1,0,0,0,0)
@@ -67,7 +67,7 @@ priv fn smoke() -> bool needs { brt_asyncio.Linux, std.Unsafe } {
  let _ = brt_asyncio.Linux.call(3,fd.to_u64(),0,0,0,0,0)
  ok
 }
-priv fn default_check() -> bool needs { brt_asyncio.Linux, std.Unsafe } {
+priv fn default_check() -> bool needs { std.os.Libc, brt_asyncio.Linux, std.Unsafe } {
  match try brt_filesystem.Filesystem.open(4,4096) {
   .Err(.Os { code }) => {
    if code == 1 || code == 13 || code == 38 || code == 95 { return smoke() }

@@ -1,0 +1,18 @@
+namespace brt_transport
+
+/// Byte pacing with partial grants and caller-supplied monotonic nanoseconds.
+pub struct Pacer {
+ priv limiter: ratelimit.Limiter,
+ priv last: u64,
+}
+pub fn Pacer.new(rate: u64, burst: u64, now: u64) -> Pacer fails { Error } {
+ if rate == 0 || rate > 1000000000 || burst == 0 || burst > 1000000000 { fail Error.Invalid }
+ Pacer { limiter: ratelimit.Limiter.new(ratelimit.Config.per_second(rate, burst)), last: now }
+}
+pub fn Pacer.take(mut p: Pacer, requested: u64, now: u64) -> u64 {
+ let effective = std.num.max(now, p.last)
+ p.last = effective
+ let n = std.num.min(requested, p.limiter.available_tokens(effective))
+ if n == 0 { return 0 }
+ if p.limiter.allow_n(effective, n) { n } else { 0 }
+}

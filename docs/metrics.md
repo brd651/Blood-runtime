@@ -27,3 +27,5 @@ Run `BLOOD_THREADS=4 .work/profile_demo --stress` with at least two scheduler sl
 The command emits one JSON object with `sent`, `received`, `retries`, `errors`, `checksum`, `elapsed_ns`, `live_leases`, `queued` and `valid`. Success requires matching counts, the expected arithmetic checksum, zero errors, zero live leases, an empty closed queue, and exit status zero. Retry count and timing depend on scheduling. A single run exercises repeated queue wraps and backpressure without simulating a production workload.
 
 `--bench` emits `operations`, `checksum`, `baseline_ns`, `reuse_ns`, `reuse_p50_ns`, `reuse_p95_ns`, `samples` and `lost`. Times include the clock overhead around each whole trial. Percentiles are approximate upper bucket bounds capped at the largest observed duration. The benchmark checks both paths against the expected checksum. Compiler optimizations can remove substantial work, so timings are illustrative and do not establish a general speedup.
+
+The histogram uses standard leading-zero and saturating arithmetic operations. Its integer bucket bounds remain available for local latency summaries.

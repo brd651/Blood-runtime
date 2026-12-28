@@ -39,9 +39,13 @@ def inspect_ring(path, check_submit=True):
     require(re.search(fence + r".{0,450}?" + write, completion, re.S),
             "Review io_uring completion head store and fence")
     if check_submit:
-        require(re.search(fence + r".{0,450}?" + write, method("release"), re.S),
-                "Review io_uring submission tail store and fence")
-        require(".release$" in method("Queue.submit"), "Review io_uring submission ordering")
+        # The compiler inlines release into sqe_publish. The array slot must
+        # be stored before the fence and the submission tail after it.
+        publication = method("sqe_publish")
+        require(re.search(write + r".{0,120}?" + fence + r".{0,450}?" + write, publication, re.S),
+                "Review io_uring submission index, fence and tail store")
+        require(re.search(r"\.sqe_publish\$.*?\.submit_one\$", method("Queue.submit"), re.S),
+                "Review io_uring submission ordering")
 
 
 def inspect_elf(path, minimal):
@@ -70,7 +74,10 @@ def inspect_elf(path, minimal):
     if not minimal:
         required = ['malloc', 'bf_cas']
         if name in ('net_demo', 'recovery_demo'):
-            required += ['syscall', 'epoll_ctl', 'epoll_wait', 'eventfd', 'sendto', 'recvfrom']
+            # On Linux std.os.send uses send(2) and std.os.recv uses read(2).
+            required += ['syscall', 'epoll_ctl', 'epoll_wait', 'eventfd', 'bind', 'send', 'read']
+        if name == 'net_demo':
+            required += ['sendto', 'recvfrom']
         if name in ('fixed_demo', 'ringnet_demo', 'hardware_demo'):
             required += ['syscall']
         if name == 'mmsg_demo':

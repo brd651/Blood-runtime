@@ -13,7 +13,7 @@ TARGET = "linux-x86_64"
 
 
 def inputs():
-    names = ["Makefile", "workspace.blood", ".gitignore", "VERSION", "README.md"]
+    names = ["Makefile", "workspace.blood", "package.lock", ".gitignore", "VERSION", "README.md"]
     for folder in ("host", "packages", "tests", "docs", "notices", "examples", "tools"):
         for path in (ROOT / folder).rglob("*"):
             name = path.relative_to(ROOT)
@@ -31,7 +31,7 @@ def source_id(files):
     # the identity of the tested build. The reviewed API baselines are inputs.
     content = {name: (mode, hashlib.sha256(data).hexdigest()) for name, (data, mode) in files.items()
                if name.startswith(("packages/", "examples/", "host/", "tests/", "tools/"))
-               or name in ("Makefile", "workspace.blood", "VERSION")
+               or name in ("Makefile", "workspace.blood", "package.lock", "VERSION")
                or (name.startswith(("docs/api-", "docs/manifests-")) and name.endswith(".txt"))}
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 

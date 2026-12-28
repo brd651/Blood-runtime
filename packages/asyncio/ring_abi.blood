@@ -1,0 +1,47 @@
+namespace brt_asyncio
+
+priv fn word(p: u64) -> u32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u32>(p).read() }
+// Linux x86-64 only. Naturally aligned 32-bit accesses are single-copy
+// atomic on this target. SeqCst fences constrain compiler reordering and
+// provide hardware ordering around these shared mapping accesses.
+priv fn acquire(p: u64) -> u32 needs { std.Unsafe } { let v = word(p); std.sync.fence(.SeqCst); v }
+priv fn release(p: u64, v: u32) needs { std.Unsafe } { std.sync.fence(.SeqCst); put(p,v) }
+priv fn put(p: u64, v: u32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(p).write(v) }
+priv fn wide(p: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(p).write(v) }
+priv fn addrmap(fd: u64, size: u64, offset: u64) -> u64 needs { Linux } {
+    Linux.call(9,0,size,3,1,fd,offset).to_u64()
+}
+priv fn unmap(p: u64, size: u64) needs { Linux } { let _ = Linux.call(11,p,size,0,0,0,0) }
+priv fn closefd(fd: u64) needs { Linux } { let _ = Linux.call(3,fd,0,0,0,0,0) }
+
+// Prepare an unpublished SQE after the caller has checked queue capacity.
+priv fn sqe_prepare(q: Queue, tail: u32) -> (u32, u64) needs { std.Unsafe } {
+    let index = tail & word(q.sqmask)
+    let sqe = q.sqes + index.to_u64()*64
+    for j in 0u64..8u64 { wide(sqe+j*8,0) }
+    (index, sqe)
+}
+// Publish the index only after all SQE fields have been written.
+priv fn sqe_publish(q: Queue, tail: u32, index: u32) needs { std.Unsafe } {
+    put(q.array+index.to_u64()*4,index)
+    release(q.sqtail,tail.wrapping_add(1))
+}
+
+// No SQPOLL is enabled and the queue has a single owner. If enter fails
+// before advancing SQ head, the just-published entry can be withdrawn.
+priv fn submit_one(q: Queue, previous: u32) needs { Linux, std.Unsafe } fails { Error } {
+    loop {
+        if acquire(q.sqhead) != previous { return }
+        let r = Linux.call(426,q.fd,1,0,0,0,0)
+        let e = if r < 0 { err() } else { Error.Protocol }
+        let code = if e is .Os { code } { code } else { 0 }
+        match submission_state(previous,acquire(q.sqhead),r,code) {
+            .Accepted => return,
+            .Retry => (),
+            .Withdraw => {
+                release(q.sqtail,previous)
+                fail e
+            },
+        }
+    }
+}

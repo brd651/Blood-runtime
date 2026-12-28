@@ -1,7 +1,7 @@
 namespace brt_io
 
 test "scatter gather preserves datagram boundaries and truncation" {
-    provide { Native, std.Unsafe } {
+    provide { std.os.Libc, Native, std.Unsafe } {
         let (a,b) = datagram_pair()?
         defer { let _ = try close(move a) }
         defer { let _ = try close(move b) }
@@ -48,7 +48,7 @@ test "ancillary validates timestamp and overflow" {
 }
 
 test "metadata receive closes unexpected rights including truncated control" {
-    provide { Native, std.Unsafe } {
+    provide { std.os.Libc, Native, std.Unsafe } {
         let (a,b) = datagram_pair()?
         defer { let _ = try close(move a) }
         defer { let _ = try close(move b) }

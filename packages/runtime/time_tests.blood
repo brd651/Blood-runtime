@@ -1,0 +1,25 @@
+namespace blood_runtime_ext
+
+test "periodic ticks skip missed intervals without drift or wrap" {
+    let timer = interval(7, 10) ?? fail std.NotFound {}
+    assert timer.poll(16).is_none()
+    let first = timer.poll(39) ?? fail std.NotFound {}
+    assert first.due_ns == 37 && first.skipped == 2
+    assert timer.poll(46).is_none()
+    assert timer.poll(47).is_some()
+    let last = interval(std.u64.MAX - 1, 1) ?? fail std.NotFound {}
+    assert last.poll(std.u64.MAX).is_some() && last.next().is_none()
+    assert interval(1,0).is_none() && interval(std.u64.MAX, 1).is_none()
+    assert after(10, std.u64.MAX).poll_ms(3) == 2147483647
+    assert after(2, 5).poll_ms(6) == 1 && after(2,5).poll_ms(7) == 0
+}
+
+test "poll conversion rounds up and saturates at the epoll limit" {
+    for n in [0u64, 1, 999999, 1000000, 1000001, 2000000000000001, 2147483647000000, std.u64.MAX] {
+        let d = after(0, n)
+        assert d.poll_ms(0) == std.sys.poll_timeout_ms(.Some(n))
+        assert d.remaining(n) == 0 && d.poll_ms(std.u64.MAX) == 0
+    }
+    assert after(9, std.u64.MAX).at_ns == std.u64.MAX
+    assert after(0, 2000000000000001).poll_ms(0) == 2000000001
+}

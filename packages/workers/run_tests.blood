@@ -5,30 +5,19 @@ priv fn even(i: u64) -> bool { i % 2 == 0 }
 
 test "bounded execution preserves order and counts failures" {
     provide { std.tasks.PoolTasks } {
-        if ordered<u64>(31, 3, square) is .Some(values) {
-            for i in 0..31 { assert values[i] == i * i }
-        } else { assert false }
+        let values = std.tasks.for_n_bounded<u64>(31, 3, square)
+        for i in 0..31 { assert values[i] == i * i }
         if checked_run(31, 3, even) is .Some(counts) {
             assert counts.completed == 16 && counts.failed == 15
         } else { assert false }
-        assert ordered<u64>(3, 0, square).is_none()
     }
-}
-test "publication and stop" {
-    let c = counter()
-    publish(c, 91)
-    assert read(c) == 91
-    let s = stop_flag()
-    assert !stopping(s)
-    stop(s)
-    assert stopping(s)
 }
 
 test "unordered workers publish before join and observe cancellation" {
     provide { std.tasks.PoolTasks } {
         let total = std.sync.Atomic.new<u64>(0)
         let done = std.sync.Atomic.new<bool>(false)
-        assert unordered(100, 4, |i: u64| -> () {
+        std.tasks.for_n_unordered(100, 4, |i: u64| -> () {
             if i == 0 { done.store(true, .Release) }
             if done.load(.Acquire) { let _ = total.fetch_add(1, .AcqRel) }
         })

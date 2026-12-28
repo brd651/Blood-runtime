@@ -25,3 +25,7 @@ The default `blocking_demo.main` silently checks file I/O on one worker.
 `--stress` uses four workers, blocked pipe reads, backpressure, cancellation,
 completion wakeups, and file I/O. JSON fields are `completed`, `cancelled`,
 `full`, `wake`, and `valid`.
+
+## Standard library boundary
+
+The pool uses standard OS threads and shared mutexes directly. Its dedicated workers and bounded completion tickets remain local. The package has no dependency on the asynchronous ring.

@@ -1,0 +1,30 @@
+namespace brt_scheduler
+
+@derive(Copy)
+pub struct Placement { pub cpu: u64, pub node: Option<u64> }
+
+pub struct Plan {
+    pub workers: u64,
+    pub grain: u64,
+    pub placement: Vec<Placement>,
+}
+
+pub fn plan(workers: u64, grain: u64) -> Option<Plan> {
+    if workers == 0 || workers > 256 || grain == 0 { return .None }
+    .Some(Plan { workers, grain, placement: [] })
+}
+
+// Prefer spreading workers across nodes. The topology must be discovered
+// from the caller's allowed CPU mask.
+pub fn placed(t: brt_topology.Topology, workers: u64, grain: u64) -> Option<Plan> {
+    if workers == 0 || workers > 256 || grain == 0 { return .None }
+    let p = brt_topology.plan(t, workers, .Spread)
+    if p.cpus.len() == 0 { return .None }
+    let places: Vec<Placement> = []
+    for cpu in p.cpus {
+        for c in t.cpus {
+            if c.id == cpu { places.push(Placement { cpu, node: c.node }); break }
+        }
+    }
+    .Some(Plan { workers: places.len(), grain, placement: places })
+}

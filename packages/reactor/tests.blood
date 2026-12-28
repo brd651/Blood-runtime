@@ -1,7 +1,7 @@
 namespace brt_reactor
 
 test "absolute deadlines and cancellation leave registrations reusable" {
- provide { brt_events.Native, brt_net.Linux, brt_io.Native, std.Unsafe } {
+ provide { std.os.Libc, brt_events.Native, brt_net.Linux, brt_io.Native, std.Unsafe } {
   let r = Reactor.new()?
   defer Reactor.close(move r)
   let (a,b) = brt_io.socket_pair()?

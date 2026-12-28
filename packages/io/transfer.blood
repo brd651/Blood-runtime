@@ -1,0 +1,96 @@
+namespace brt_io
+
+pub fn read_exact_at(h: Handle, offset: u64, mut data: [u8]) needs { Native, std.Unsafe, std.os.Libc } fails { Error } {
+    if offset > 0x7fffffffffffffff || data.len() > 0x7fffffffffffffff - offset { fail Error.Invalid }
+    let done = 0u64
+    let size = data.len()
+    while done < size {
+        let n = read_at(h, offset + done, mut data[done..size])?
+        if n == 0 { fail Error.End }
+        done += n
+    }
+}
+pub fn write_all_at(h: Handle, offset: u64, data: [u8]) needs { Native, std.Unsafe, std.os.Libc } fails { Error } {
+    if offset > 0x7fffffffffffffff || data.len() > 0x7fffffffffffffff - offset { fail Error.Invalid }
+    let done = 0u64
+    let size = data.len()
+    while done < size {
+        let n = write_at(h, offset + done, data[done..data.len()])?
+        if n == 0 { fail Error.End }
+        done += n
+    }
+}
+pub fn write_all(h: Handle, data: [u8]) needs { Native, std.Unsafe } fails { Error } {
+    let done = 0u64
+    let size = data.len()
+    while done < size {
+        let n = write_some(h, data[done..size])?
+        if n == 0 { fail Error.End }
+        done += n
+    }
+}
+pub fn read_exact(h: Handle, mut data: [u8]) needs { Native, std.Unsafe, std.os.Libc } fails { Error } {
+    let done = 0u64
+    let size = data.len()
+    while done < size {
+        let n = read_some(h, mut data[done..size])?
+        if n == 0 { fail Error.End }
+        done += n
+    }
+}
+
+// Copy to a regular file at an explicit destination offset. This also
+// provides a portable fallback for unsupported sendfile destinations.
+pub fn copy_at(dst: Handle, dst_offset: u64, src: Handle, src_offset: u64, count: u64) -> u64
+    needs { Native, std.Unsafe, std.os.Libc } fails { Error } {
+    if src_offset > 0x7fffffffffffffff || dst_offset > 0x7fffffffffffffff ||
+       count > 0x7fffffffffffffff - src_offset || count > 0x7fffffffffffffff - dst_offset { fail Error.Invalid }
+    let done = 0u64
+    let buf = [0u8; 65536]
+    while done < count {
+        let size = std.num.min(count - done, 65536)
+        let n = read_at(src, src_offset + done, mut buf[0..size])?
+        if n == 0 { return done }
+        write_all_at(dst, dst_offset + done, buf[0..n])?
+        done += n
+    }
+    done
+}
+
+// A single progress step to a stream. Unsupported sendfile destinations
+// fall back to a positioned read and a single write. The caller advances
+// offset by the returned count and controls SIGPIPE disposition.
+pub fn transfer_step(dst: Handle, src: Handle, offset: u64, count: u64) -> u64
+    needs { Native, std.Unsafe, std.os.Libc } fails { Error } {
+    if count == 0 { return 0 }
+    let n = try send_file_some(dst, src, offset, count)
+    match n {
+        .Ok(amount) => amount,
+        .Err(e) => {
+            if e is .Os { code: 22 } || e is .Os { code: 38 } || e is .Os { code: 95 } {
+                let buf = [0u8; 65536]
+                let size = std.num.min(count, 65536)
+                let got = read_at(src, offset, mut buf[0..size])?
+                if got == 0 { return 0 }
+                return write_some(dst, buf[0..got])?
+            }
+            fail e
+        },
+    }
+}
+
+
+// Explicit process-wide SIGPIPE guard around a batch of writes. Concurrent
+// guards are coordinated by Blood. Keep the guard lifetime short.
+pub fn write_all_guarded(h: Handle, data: [u8]) needs { Native, std.Unsafe, std.sys.Process } fails { Error } {
+    let guard = std.sys.ignore_sigpipe_scoped() catch { e => fail Error.Os { code: e.code } }
+    defer std.sys.SigpipeGuard.restore(move guard)
+    write_all(h, data)?
+}
+
+pub fn transfer_step_guarded(dst: Handle, src: Handle, offset: u64, count: u64) -> u64
+    needs { Native, std.Unsafe, std.sys.Process, std.os.Libc } fails { Error } {
+    let guard = std.sys.ignore_sigpipe_scoped() catch { e => fail Error.Os { code: e.code } }
+    defer std.sys.SigpipeGuard.restore(move guard)
+    transfer_step(dst, src, offset, count)?
+}

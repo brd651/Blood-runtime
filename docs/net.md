@@ -1,8 +1,7 @@
 # Linux networking
 
-Import `brt_net` and `brt_io` with FFI permission. Provide
-`brt_net.Linux` and `std.Unsafe` for networking calls. Closing a socket
-requires `brt_io.Native` and `std.Unsafe`.
+Import `brt_net` and `brt_io` with FFI permission. Linux-specific operations require
+`brt_net.Linux` and `std.Unsafe`. Provide `std.os.Libc` for standard socket operations and descriptor close.
 
 `tcp(family)` and `udp(family)` create nonblocking, close-on-exec sockets.
 `accept` returns a separately owned socket with the same flags. Close every
@@ -11,20 +10,17 @@ retain their original flags and can block if created elsewhere.
 
 ## Addresses
 
-`Family.V4` and `Family.V6` select the socket family. `Address.V4` contains
-an IPv4 integer in network octet order and a host-order port. For example,
-127.0.0.1 is `0x7f000001`. `Address.V6` contains the high and low 64-bit
-halves in network octet order, a host-order port and a Linux interface
-index in `scope`. IPv6 loopback has hi 0 and lo 1. A scope of zero requests
-the kernel default. Use `ipv6_only` to control IPv4-mapped IPv6 behavior
-before binding. Linux defaults can vary.
-IPv6 flowinfo is not represented. Conversion and address retrieval reject
-nonzero flowinfo with `Error.Protocol`.
+`Family.V4` and `Family.V6` select the socket family. Addresses use
+`std.sys.SocketAddr`, the same type used by `brt_io.MessageBatch`.
+Construct loopback addresses with `SocketAddr.localhost(port)` and
+`SocketAddr.localhost_v6(port)`, or use `SocketAddr.v4` and
+`SocketAddr.v6_scoped` for explicit IP addresses and IPv6 scope IDs.
+Ports are in host order. Use `ipv6_only` before binding to control
+IPv4-mapped IPv6 behavior. Linux defaults can vary.
 
-`local_addr` and `peer_addr` return the kernel's addresses. Use
-`to_socket_addr` and `from_socket_addr` to exchange addresses with
-`std.sys.SocketAddr` and `brt_io.MessageBatch`. The conversion follows the
-compiler's socket address representation.
+`local_addr` and `peer_addr` return the kernel's addresses. Address
+retrieval rejects nonzero IPv6 flowinfo with `Error.Protocol` because
+SocketAddr does not represent it.
 
 ## Streams and datagrams
 
@@ -38,13 +34,14 @@ The caller supplies its own deadline and readiness mechanism, such as
 `send` and `recv` operate on connected sockets. `send_to` and
 `recv_from` carry an address for unconnected UDP. A successful operation
 may transfer fewer bytes than requested. On a stream, a zero-byte receive
-with a nonempty buffer means EOF. An empty UDP datagram also returns zero.
+with a nonempty buffer means EOF. An empty UDP datagram also returns zero. A connected UDP send with no payload still emits a packet. A receive with a zero-length destination consumes the datagram and discards its payload.
 Linux truncates UDP payloads larger than the receive buffer. Use
 `brt_io.receive_metadata` or a message batch when truncation flags are
 needed. Sends suppress SIGPIPE. Readiness
 races return `Error.Os { code: 11 }` for EAGAIN. Other OS errors preserve
-errno. EINTR is returned to the caller for data operations and accept so
-deadline-aware callers can recheck their deadlines. `Error.Invalid`
+errno. Standard send and receive helpers may retry interrupted calls internally.
+Accept returns interruptions to the caller so deadline-aware callers can
+recheck their deadlines. `Error.Invalid`
 indicates rejected arguments and `Error.Protocol`
 indicates an unexpected address representation.
 

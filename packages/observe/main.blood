@@ -59,21 +59,3 @@ pub fn Trace.peak_bytes(t: Trace) -> u64 { t.peak }
 pub fn Trace.wait_total_ns(t: Trace) -> u64 { t.waits.total() }
 pub fn Trace.wait_percentile(t: Trace, p: u64) -> Option<u64> { t.waits.percentile(p) }
 pub fn Trace.latency_percentile(t: Trace, p: u64) -> Option<u64> { t.latency.percentile(p) }
-
-// Compare measurements in the same units. Tolerance is an allowed increase
-// in basis points. A zero baseline only accepts zero.
-priv fn sat_mul(a: u64, b: u64) -> u64 {
- if a != 0 && b > std.u64.MAX / a { std.u64.MAX } else { a * b }
-}
-priv fn sat_add(a: u64, b: u64) -> u64 {
- if b > std.u64.MAX - a { std.u64.MAX } else { a + b }
-}
-pub fn regression(baseline: u64, observed: u64, tolerance_bps: u64) -> bool {
- if observed <= baseline { return false }
- if baseline == 0 { return true }
- // floor(baseline * tolerance_bps / 10000) without overflowing.
- let q = sat_mul(baseline / 10000, tolerance_bps)
- let r = baseline % 10000
- let tail = sat_add(sat_mul(r, tolerance_bps / 10000), (r * (tolerance_bps % 10000)) / 10000)
- observed - baseline > sat_add(q,tail)
-}

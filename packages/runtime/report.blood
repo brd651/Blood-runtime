@@ -1,0 +1,20 @@
+namespace blood_runtime_ext
+
+@derive(std.Json)
+pub struct Report {
+    pub run_id: u64,
+    pub requested_workers: u64,
+    pub workers: u64,
+    pub reason: str,
+    pub phase: str,
+    pub stats: Stats,
+}
+
+pub fn Service.report(s: Service) -> Report {
+    let phase = match s.state {
+        .Running => "running", .Draining => "draining",
+        .Cancelling => "cancelling", .Stopped => "stopped",
+    }
+    Report { run_id: s.config.run_id, requested_workers: s.config.requested,
+        workers: s.config.workers, reason: s.reason.clone(), phase, stats: s.stats }
+}

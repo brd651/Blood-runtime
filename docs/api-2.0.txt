@@ -1,0 +1,858 @@
+blood_runtime_ext.BatchReport | pub struct BatchReport { pub report: Report, pub unstarted: u64, pub deadline_reached: bool, pub cancellation_requested: bool, }
+blood_runtime_ext.Config | @derive(Copy) pub struct Config { pub run_id: u64, pub requested: u64, pub workers: u64, pub max_jobs: u64, pub max_bytes: u64, pub grace_ns: u64, pub retries: u64 = 0, }
+blood_runtime_ext.Deadline | @derive(Copy) pub struct Deadline { pub at_ns: u64 }
+blood_runtime_ext.Deadline.poll_ms | pub fn Deadline.poll_ms(d: Deadline, now_ns: u64) -> i32
+blood_runtime_ext.Deadline.remaining | pub fn Deadline.remaining(d: Deadline, now_ns: u64) -> u64
+blood_runtime_ext.Eq_for_Outcome | impl std.Eq for blood_runtime_ext.Outcome
+blood_runtime_ext.Eq_for_Phase | impl std.Eq for blood_runtime_ext.Phase
+blood_runtime_ext.Eq_for_Refusal | impl std.Eq for blood_runtime_ext.Refusal
+blood_runtime_ext.Eq_for_Step | impl std.Eq for blood_runtime_ext.Step
+blood_runtime_ext.Eq_for_Wake | impl std.Eq for blood_runtime_ext.Wake
+blood_runtime_ext.Interval | pub struct Interval { priv period: u64, priv due: Option<Deadline>, }
+blood_runtime_ext.Interval.next | pub fn Interval.next(i: Interval) -> Option<Deadline>
+blood_runtime_ext.Interval.poll | pub fn Interval.poll(mut i: Interval, now_ns: u64) -> Option<Tick>
+blood_runtime_ext.Json_for_Report | impl std.Json for blood_runtime_ext.Report
+blood_runtime_ext.Json_for_Stats | impl std.Json for blood_runtime_ext.Stats
+blood_runtime_ext.Options | @derive(Copy) pub struct Options { pub safe_to_repeat: bool = false, pub deadline: Option<Deadline> = .None, }
+blood_runtime_ext.Outcome | @derive(Copy, std.Eq) pub enum Outcome { Completed, Failed, Cancelled, Unknown }
+blood_runtime_ext.Phase | @derive(Copy, std.Eq) pub enum Phase { Running, Draining, Cancelling, Stopped }
+blood_runtime_ext.Refusal | @derive(Copy, std.Eq) pub enum Refusal { Closed, JobLimit, ByteLimit, TooLarge, Exhausted }
+blood_runtime_ext.Report | @derive(std.Json) pub struct Report { pub run_id: u64, pub requested_workers: u64, pub workers: u64, pub reason: str, pub phase: str, pub stats: Stats, }
+blood_runtime_ext.Service | pub struct Service { priv config: Config, priv reason: str, priv state: Phase = .Running, priv stop_at: Deadline = Deadline { at_ns: 0 }, priv jobs: Vec<Job> = [], priv free: Vec<u64> = [], priv serial: u64 = 0, priv stats: Stats = Stats {}, }
+blood_runtime_ext.Service.admit | pub fn Service.admit(mut s: Service, bytes: u64, safe_to_repeat: bool) -> Ticket fails { Refusal }
+blood_runtime_ext.Service.finish | pub fn Service.finish(mut s: Service, t: Ticket, result: Outcome) -> bool
+blood_runtime_ext.Service.observe_queue | pub fn Service.observe_queue(mut s: Service, count: u64, bytes: u64, drops_total: u64) -> bool
+blood_runtime_ext.Service.phase | pub fn Service.phase(s: Service) -> Phase
+blood_runtime_ext.Service.poll_shutdown | pub fn Service.poll_shutdown(mut s: Service, now_ns: u64, source: std.tasks.CancelSource) -> Phase
+blood_runtime_ext.Service.report | pub fn Service.report(s: Service) -> Report
+blood_runtime_ext.Service.retry | pub fn Service.retry(mut s: Service, t: Ticket) -> Option<Ticket>
+blood_runtime_ext.Service.snapshot | pub fn Service.snapshot(s: Service) -> Stats
+blood_runtime_ext.Service.stop | pub fn Service.stop(mut s: Service, now_ns: u64) -> Phase
+blood_runtime_ext.Service.tick | pub fn Service.tick(mut s: Service, now_ns: u64) -> Phase
+blood_runtime_ext.Stats | @derive(Copy, std.Json) pub struct Stats { pub accepted: u64 = 0, pub rejected: u64 = 0, pub dropped: u64 = 0, pub retries: u64 = 0, pub completed: u64 = 0, pub failed: u64 = 0, pub cancelled: u64 = 0, pub unknown: u64 = 0, pub active: u64 = 0, pub active_bytes: u64 = 0, pub peak_jobs: u64 = 0, pub peak_bytes: u64 = 0, pub queued: u64 = 0, pub queued_bytes: u64 = 0, pub peak_queued: u64 = 0, pub peak_queued_bytes: u64 = 0, pub timed_out: bool = false, }
+blood_runtime_ext.Step | @derive(Copy, std.Eq) pub enum Step { Done, TryAgain, Failed, Cancelled, Unknown }
+blood_runtime_ext.Tick | @derive(Copy) pub struct Tick { pub due_ns: u64, pub skipped: u64, }
+blood_runtime_ext.Ticket | @derive(Copy) pub struct Ticket { priv run_id: u64, priv slot: u64, priv serial: u64, }
+blood_runtime_ext.Wake | @derive(Copy, std.Eq) pub enum Wake { DeadlineReached, Cancelled }
+blood_runtime_ext.Work | @derive(Copy) pub struct Work { pub index: u64, priv ticket: Ticket, pub attempt: u64, }
+blood_runtime_ext.after | pub fn after(now_ns: u64, delay_ns: u64) -> Deadline
+blood_runtime_ext.interval | pub fn interval(start_ns: u64, period_ns: u64) -> Option<Interval>
+blood_runtime_ext.run_batch | pub fn run_batch(config: Config, move reason: str, costs: [u64], options: Options, token: std.tasks.CancelToken, job: |Work| -> Step from {}) -> Option<BatchReport> needs { std.tasks.Tasks, std.sys.Clock }
+blood_runtime_ext.start | pub fn start(config: Config, move reason: str) -> Option<Service>
+blood_runtime_ext.timeout | pub fn timeout(delay_ns: u64) -> Deadline needs { std.sys.Clock }
+blood_runtime_ext.wait_until | pub fn wait_until(d: Deadline, token: std.tasks.CancelToken) -> Wake needs { std.sys.Clock, std.tasks.Tasks }
+brt_asyncio.Accepted | pub linear struct Accepted { priv fd: i32 }
+brt_asyncio.Accepted.close | pub fn Accepted.close(move a: Accepted) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Accepted.raw | pub fn Accepted.raw(a: Accepted) -> i32
+brt_asyncio.Acceptor | pub linear struct Acceptor { priv ring: Queue, priv listener: i32, priv active: bool, priv cancelling: bool, priv controls: u32, }
+brt_asyncio.Acceptor.active | pub fn Acceptor.active(a: Acceptor) -> bool
+brt_asyncio.Acceptor.cancel | pub fn Acceptor.cancel(mut a: Acceptor) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Acceptor.close | pub fn Acceptor.close(move a: Acceptor) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Acceptor.controls | pub fn Acceptor.controls(a: Acceptor) -> u32
+brt_asyncio.Acceptor.next | pub fn Acceptor.next(mut a: Acceptor, deadline: u64) -> Option<Accepted> from {} needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Acceptor.open | pub fn Acceptor.open(listener: i32, depth: u32) -> Acceptor needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Acceptor.start | pub fn Acceptor.start(mut a: Acceptor) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Backend | pub enum Backend { Ring, Blocking }
+brt_asyncio.Completion | pub struct Completion { pub id: u64, pub result: i64, pub data: std.bytes.Bytes }
+brt_asyncio.Drain | pub enum Drain { Ready, Pending { remaining: u32 }, }
+brt_asyncio.Eq_for_FileToken | impl std.Eq for brt_asyncio.FileToken
+brt_asyncio.Error | pub enum Error { Invalid, Busy, Os { code: i32 }, Protocol, Closed }
+brt_asyncio.FileCompletion | pub struct FileCompletion { pub token: FileToken, pub result: i64, pub data: std.bytes.Bytes }
+brt_asyncio.FileQueue | pub linear struct FileQueue { priv queue: Queue, priv memory: u64, priv slots: u64, priv count: u32, priv stride: u64, priv size: u64, priv owner: u64, priv next: u64, }
+brt_asyncio.FileQueue.close | pub fn FileQueue.close(move f: FileQueue) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.drain_until | pub fn FileQueue.drain_until(mut f: FileQueue, deadline: u64) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.flush | pub fn FileQueue.flush(mut f: FileQueue, fd: i32, data_only: bool) -> FileToken needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.open | pub fn FileQueue.open(count: u32, size: u64) -> FileQueue needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.poll | pub fn FileQueue.poll(mut f: FileQueue, wait: bool) -> Option<FileCompletion> needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.read | pub fn FileQueue.read(mut f: FileQueue, fd: i32, offset: u64, size: u64, direct: bool) -> FileToken needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.write | pub fn FileQueue.write(mut f: FileQueue, fd: i32, offset: u64, data: [u8], direct: bool) -> FileToken needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileToken | @derive(Copy, std.Eq) pub struct FileToken { priv owner: u64, priv index: u32, priv generation: u64 }
+brt_asyncio.FixedBuffer | pub struct FixedBuffer { priv owner: u64, priv owner_hi: u64, priv index: u32, priv generation: u64, }
+brt_asyncio.FixedCompletion | pub struct FixedCompletion { pub buffer: FixedBuffer, pub result: i64, }
+brt_asyncio.FixedFile | pub enum FixedFile { Descriptor { fd: i32 }, Registered { index: u32 }, }
+brt_asyncio.FixedQueue | pub linear struct FixedQueue { priv queue: Queue, priv memory: u64, priv slots: u64, priv count: u32, priv size: u64, priv files: u32, priv generation: u64, priv owner: u64, priv owner_hi: u64, priv controls: u32, }
+brt_asyncio.FixedQueue.cancel | pub fn FixedQueue.cancel(mut f: FixedQueue, b: FixedBuffer) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.close | pub fn FixedQueue.close(move f: FixedQueue) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.copy_result | pub fn FixedQueue.copy_result(f: FixedQueue, b: FixedBuffer, mut dest: [u8]) -> u64 needs { std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.drain_until | pub fn FixedQueue.drain_until(mut f: FixedQueue, deadline: u64) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.fill | pub fn FixedQueue.fill(mut f: FixedQueue, b: FixedBuffer, data: [u8]) needs { std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.open | pub fn FixedQueue.open(count: u32, size: u64, files: [i32]) -> FixedQueue needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.poll | pub fn FixedQueue.poll(mut f: FixedQueue, wait: bool) -> Option<FixedCompletion> needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.read | pub fn FixedQueue.read(mut f: FixedQueue, b: FixedBuffer, file: FixedFile, offset: u64, size: u64) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.recycle | pub fn FixedQueue.recycle(mut f: FixedQueue, b: FixedBuffer) needs { std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.reserve | pub fn FixedQueue.reserve(mut f: FixedQueue) -> FixedBuffer needs { std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.write | pub fn FixedQueue.write(mut f: FixedQueue, b: FixedBuffer, file: FixedFile, offset: u64, size: u64) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Linux | pub extern service Linux { fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall" fn alloc(n: u64, size: u64) -> u64 = "calloc" fn free(p: u64) = "free" fn errno() -> u64 = "__errno_location" }
+brt_asyncio.Net | pub linear struct Net { priv ring: Queue, priv buffers: u64, priv size: u32, priv count: u32, priv group: u32, priv controls: u32, priv receiving: bool, priv cancelling: bool, }
+brt_asyncio.Net.cancel | pub fn Net.cancel(mut n: Net) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Net.close | pub fn Net.close(move n: Net) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Net.controls | pub fn Net.controls(n: Net) -> u32
+brt_asyncio.Net.next | pub fn Net.next(mut n: Net, deadline: u64) -> Option<Packet> needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Net.open | pub fn Net.open(socket: i32, depth: u32, count: u32, size: u32) -> Net needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Net.receiving | pub fn Net.receiving(n: Net) -> bool
+brt_asyncio.Net.start | pub fn Net.start(mut n: Net) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Packet | pub struct Packet { pub data: std.bytes.Bytes, pub more: bool, pub buffer: Option<u32> }
+brt_asyncio.Queue | pub linear struct Queue { priv fd: u64, priv sq: u64, priv cq: u64, priv sqes: u64, priv sqsize: u64, priv cqsize: u64, priv esize: u64, priv sqhead: u64, priv sqtail: u64, priv sqmask: u64, priv array: u64, priv cqhead: u64, priv cqtail: u64, priv cqmask: u64, priv cqes: u64, priv entries: u32, priv next: u64, priv slots: u64, priv capacity: u32, priv active: u32, priv controls: u32, priv ring: bool, }
+brt_asyncio.Queue.backend | pub fn Queue.backend(q: Queue) -> Backend
+brt_asyncio.Queue.blocking | pub fn Queue.blocking(depth: u32) -> Queue needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Queue.cancel | pub fn Queue.cancel(mut q: Queue, id: u64) -> bool needs { Linux, std.Unsafe }
+brt_asyncio.Queue.close | pub fn Queue.close(move q: Queue) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Queue.completion_fd | pub fn Queue.completion_fd(q: Queue) -> Option<i32>
+brt_asyncio.Queue.drain_until | pub fn Queue.drain_until(mut q: Queue, deadline: u64) -> Drain needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Queue.open | pub fn Queue.open(depth: u32, fallback: bool) -> Queue needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Queue.pending | pub fn Queue.pending(q: Queue) -> u32
+brt_asyncio.Queue.poll | pub fn Queue.poll(mut q: Queue, wait: bool) -> Option<Completion> needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Queue.read | pub fn Queue.read(mut q: Queue, fd: i32, offset: u64, size: u64) -> u64 needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Queue.recv | pub fn Queue.recv(mut q: Queue, fd: i32, size: u64) -> u64 needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Queue.send | pub fn Queue.send(mut q: Queue, fd: i32, data: [u8]) -> u64 needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Queue.write | pub fn Queue.write(mut q: Queue, fd: i32, offset: u64, data: [u8]) -> u64 needs { Linux, std.Unsafe } fails { Error }
+brt_atomic.Mailbox | pub struct Mailbox { priv offset: u64 }
+brt_atomic.Mailbox.at | pub fn Mailbox.at(pin: std.SharedRwPin, offset: u64) -> Option<Mailbox>
+brt_atomic.Mailbox.initialize | pub fn Mailbox.initialize(m: Mailbox, pin: std.SharedRwPin) -> bool
+brt_atomic.Mailbox.try_receive | pub fn Mailbox.try_receive(m: Mailbox, pin: std.SharedRwPin) -> Option<u64>
+brt_atomic.Mailbox.try_send | pub fn Mailbox.try_send(m: Mailbox, pin: std.SharedRwPin, value: u64) -> bool
+brt_atomic.MultiQueue | pub struct MultiQueue { priv inner: std.sync.Shared<MultiState> }
+brt_atomic.MultiQueue.new | pub fn MultiQueue.new(capacity: u64) -> Option<MultiQueue>
+brt_atomic.MultiQueue.release | pub fn MultiQueue.release(move q: MultiQueue)
+brt_atomic.MultiQueue.share | pub fn MultiQueue.share(q: MultiQueue) -> MultiQueue
+brt_atomic.MultiQueue.try_pop | pub fn MultiQueue.try_pop(q: MultiQueue) -> Option<u64>
+brt_atomic.MultiQueue.try_push | pub fn MultiQueue.try_push(q: MultiQueue, value: u64) -> bool
+brt_atomic.Queue | pub struct Queue { priv inner: std.sync.Shared<State> }
+brt_atomic.Queue.new | pub fn Queue.new(capacity: u64) -> Option<Queue>
+brt_atomic.Queue.release | pub fn Queue.release(move q: Queue)
+brt_atomic.Queue.share | pub fn Queue.share(q: Queue) -> Queue
+brt_atomic.Queue.try_pop | pub fn Queue.try_pop(q: Queue) -> Option<u64>
+brt_atomic.Queue.try_push | pub fn Queue.try_push(q: Queue, value: u64) -> bool
+brt_atomic.SharedQueue | pub struct SharedQueue { priv offset: u64, priv capacity: u64 }
+brt_atomic.SharedQueue.at | pub fn SharedQueue.at(pin: std.SharedRwPin, offset: u64, capacity: u64) -> Option<SharedQueue>
+brt_atomic.SharedQueue.initialize | pub fn SharedQueue.initialize(q: SharedQueue, pin: std.SharedRwPin) -> bool
+brt_atomic.SharedQueue.try_pop | pub fn SharedQueue.try_pop(q: SharedQueue, pin: std.SharedRwPin) -> Option<u64>
+brt_atomic.SharedQueue.try_push | pub fn SharedQueue.try_push(q: SharedQueue, pin: std.SharedRwPin, value: u64) -> bool
+brt_blocking.Client | pub struct Client { priv inner: std.sync.Shared<std.sync.Mutex<State>> }
+brt_blocking.Client.cancel | pub fn Client.cancel(c: Client, ticket: Ticket) -> bool
+brt_blocking.Client.drain_wake | pub fn Client.drain_wake(c: Client) -> u64 needs { Native, std.Unsafe } fails { Error }
+brt_blocking.Client.flush | pub fn Client.flush(c: Client, fd: i32, data_only: bool) -> Ticket needs { Native, std.Unsafe } fails { Error }
+brt_blocking.Client.read | pub fn Client.read(c: Client, fd: i32, offset: u64, size: u64) -> Ticket needs { Native, std.Unsafe } fails { Error }
+brt_blocking.Client.read_stream | pub fn Client.read_stream(c: Client, fd: i32, size: u64) -> Ticket needs { Native, std.Unsafe } fails { Error }
+brt_blocking.Client.release | pub fn Client.release(move c: Client)
+brt_blocking.Client.share | pub fn Client.share(c: Client) -> Client
+brt_blocking.Client.stats | pub fn Client.stats(c: Client) -> Stats
+brt_blocking.Client.take | pub fn Client.take(c: Client) -> Option<Completion> needs { Native, std.Unsafe }
+brt_blocking.Client.wake_fd | pub fn Client.wake_fd(c: Client) -> i32
+brt_blocking.Client.write | pub fn Client.write(c: Client, fd: i32, offset: u64, data: [u8]) -> Ticket needs { Native, std.Unsafe } fails { Error }
+brt_blocking.Completion | pub struct Completion { pub ticket: Ticket, pub result: i64, pub cancelled: bool, pub data: std.bytes.Bytes, }
+brt_blocking.Eq_for_Ticket | impl std.Eq for brt_blocking.Ticket
+brt_blocking.Error | pub enum Error { Invalid, Full, Closed, Os { code: i32 }, Thread }
+brt_blocking.Native | pub shareable extern service Native { fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall" fn alloc(n: u64, size: u64) -> u64 = "calloc" fn free(p: u64) = "free" fn errno() -> u64 = "__errno_location" }
+brt_blocking.Pool | pub linear struct Pool { priv client: Client, priv threads: Vec<std.sys.Thread<u64>> }
+brt_blocking.Pool.client | pub fn Pool.client(p: Pool) -> Client
+brt_blocking.Pool.close | pub fn Pool.close(move p: Pool) needs { Native, std.Unsafe }
+brt_blocking.Pool.open | pub fn Pool.open(workers: u32, capacity: u32) -> Pool needs { Native, std.Unsafe, std.sys.Threads } fails { Error }
+brt_blocking.Stats | pub struct Stats { pub submitted: u64, pub completed: u64, pub cancelled: u64 }
+brt_blocking.Ticket | @derive(Copy, std.Eq) pub struct Ticket { priv owner: u64, priv slot: u32, priv generation: u64 }
+brt_buffers.Block | struct Block { data: Vec<u8>, generation: u64, used: bool }
+brt_buffers.BufferPool | pub struct BufferPool { inner: std.sync.Shared<std.sync.Mutex<PoolState>> }
+brt_buffers.BufferPool.acquire | pub fn BufferPool.acquire(p: BufferPool) -> Option<Lease>
+brt_buffers.BufferPool.live | pub fn BufferPool.live(p: BufferPool) -> u64
+brt_buffers.BufferPool.new | pub fn BufferPool.new(slots: u64, size: u64, budget: u64) -> Option<BufferPool>
+brt_buffers.BufferPool.read_bytes | pub fn BufferPool.read_bytes(p: BufferPool, lease: Lease, offset: u64, count: u64) -> Option<Vec<u8>>
+brt_buffers.BufferPool.release | pub fn BufferPool.release(move p: BufferPool)
+brt_buffers.BufferPool.return_slot | pub fn BufferPool.return_slot(p: BufferPool, lease: Lease) -> bool
+brt_buffers.BufferPool.share | pub fn BufferPool.share(p: BufferPool) -> BufferPool
+brt_buffers.BufferPool.write | pub fn BufferPool.write(p: BufferPool, lease: Lease, offset: u64, data: [u8]) -> bool
+brt_buffers.Entry | @derive(Copy) pub struct Entry { pub value: u64, pub bytes: u64 }
+brt_buffers.FullPolicy | @derive(Copy) pub enum FullPolicy { Refuse, DropNewest, DropOldest }
+brt_buffers.Lease | @derive(Copy) pub struct Lease { priv pool: u64, priv slot: u64, priv generation: u64 }
+brt_buffers.PoolState | struct PoolState { id: u64, blocks: Vec<Block>, size: u64, live: u64 }
+brt_buffers.PushResult | @derive(Copy) pub enum PushResult { Accepted, Full, Closed, TooLarge, DroppedNewest, ReplacedOldest }
+brt_buffers.Queue | pub struct Queue { inner: std.sync.Shared<std.sync.Mutex<State>> }
+brt_buffers.Queue.close | pub fn Queue.close(q: Queue)
+brt_buffers.Queue.new | pub fn Queue.new(items: u64, bytes: u64) -> Option<Queue>
+brt_buffers.Queue.pop | pub fn Queue.pop(q: Queue) -> Option<Entry>
+brt_buffers.Queue.pop_until | pub fn Queue.pop_until(q: Queue, deadline: u64, token: std.tasks.CancelToken) -> WaitPop needs { std.sys.Clock, std.tasks.Tasks }
+brt_buffers.Queue.push_collect | pub fn Queue.push_collect(q: Queue, e: Entry, policy: FullPolicy) -> (PushResult, Vec<Entry>)
+brt_buffers.Queue.push_until | pub fn Queue.push_until(q: Queue, e: Entry, deadline: u64, token: std.tasks.CancelToken) -> WaitPush needs { std.sys.Clock, std.tasks.Tasks }
+brt_buffers.Queue.release | pub fn Queue.release(move q: Queue)
+brt_buffers.Queue.share | pub fn Queue.share(q: Queue) -> Queue
+brt_buffers.Queue.stats | pub fn Queue.stats(q: Queue) -> QueueStats
+brt_buffers.Queue.try_push | pub fn Queue.try_push(q: Queue, e: Entry) -> PushResult
+brt_buffers.QueueStats | @derive(Copy) pub struct QueueStats { pub items: u64, pub bytes: u64, pub accepted: u64, pub refused: u64, pub dropped: u64, pub closed: bool }
+brt_buffers.State | struct State { slots: Vec<Entry>, head: u64, count: u64, bytes: u64, limit: u64, accepted: u64, refused: u64, dropped: u64, closed: bool }
+brt_buffers.WaitPop | @derive(Copy) pub enum WaitPop { Item { entry: Entry }, Closed, Timeout, Cancelled }
+brt_buffers.WaitPush | @derive(Copy) pub enum WaitPush { Accepted, Closed, TooLarge, Timeout, Cancelled }
+brt_buffers.ring_bytes | pub fn ring_bytes(slots: u64, stride: u64, header: u64) -> Option<u64>
+brt_buffers.slot_offset | pub fn slot_offset(sequence: u64, slots: u64, stride: u64, header: u64) -> Option<u64>
+brt_events.EDGE | pub const EDGE: u32 = std.os.EPOLLET
+brt_events.ERROR | pub const ERROR: u32 = std.os.EPOLLERR
+brt_events.Eq_for_Registration | impl std.Eq for brt_events.Registration
+brt_events.Error | pub enum Error { Os { code: i32 }, Invalid, Full, Stale }
+brt_events.Event | @derive(Copy) pub struct Event { pub registration: Registration, pub flags: u32 }
+brt_events.HANGUP | pub const HANGUP: u32 = std.os.EPOLLHUP
+brt_events.INFINITE | pub const INFINITE: i32 = -1
+brt_events.Native | shareable extern service Native { fn epoll_create(flags: i32) -> i32 = "epoll_create1" fn ctl(ep: i32, op: i32, fd: i32, p: u64) -> i32 = "epoll_ctl" fn wait(ep: i32, p: u64, n: i32, ms: i32) -> i32 = "epoll_wait" fn eventfd(value: u32, flags: i32) -> i32 = "eventfd" fn timerfd(clock: i32, flags: i32) -> i32 = "timerfd_create" fn timer_set(fd: i32, flags: i32, p: u64, old: u64) -> i32 = "timerfd_settime" fn read(fd: i32, @ptr mut data: [u8], n: u64) -> i64 = "read" fn write(fd: i32, @ptr data: [u8], n: u64) -> i64 = "write" fn close(fd: i32) -> i32 = "close" fn alloc(n: u64, size: u64) -> u64 = "calloc" fn free(p: u64) = "free" fn errno() -> u64 = "__errno_location" }
+brt_events.ONESHOT | pub const ONESHOT: u32 = std.os.EPOLLONESHOT
+brt_events.Poller | pub linear struct Poller { priv id: u64, priv ep: i32, priv capacity: u64, priv slots: Vec<Slot>, priv free_slots: Vec<u64>, priv scratch: u64 }
+brt_events.Poller.add | pub fn Poller.add(mut p: Poller, fd: i32, flags: u32) -> Registration needs { Native, std.Unsafe } fails { Error }
+brt_events.Poller.close | pub fn Poller.close(move p: Poller) needs { Native }
+brt_events.Poller.current | pub fn Poller.current(p: Poller, r: Registration) -> bool
+brt_events.Poller.modify | pub fn Poller.modify(mut p: Poller, r: Registration, flags: u32) needs { Native, std.Unsafe } fails { Error }
+brt_events.Poller.new | pub fn Poller.new(capacity: u64) -> Poller needs { Native, std.Unsafe } fails { Error }
+brt_events.Poller.poll | pub fn Poller.poll(mut p: Poller, timeout_ms: i32, mut events: Vec<Event>) -> u64 needs { Native, std.Unsafe } fails { Error }
+brt_events.Poller.remove | pub fn Poller.remove(mut p: Poller, r: Registration) needs { Native, std.Unsafe } fails { Error }
+brt_events.READ | pub const READ: u32 = std.os.EPOLLIN
+brt_events.Registration | @derive(Copy, std.Eq) pub struct Registration { priv owner: u64, priv slot: u64, priv generation: u32 }
+brt_events.Registration.index | pub fn Registration.index(r: Registration) -> u64
+brt_events.Timer | pub linear struct Timer { priv fd: i32 }
+brt_events.Timer.arm | pub fn Timer.arm(t: Timer, delay_ns: u64, interval_ns: u64) needs { Native, std.Unsafe } fails { Error }
+brt_events.Timer.close | pub fn Timer.close(move t: Timer) needs { Native }
+brt_events.Timer.drain | pub fn Timer.drain(t: Timer) -> u64 needs { Native, std.Unsafe } fails { Error }
+brt_events.Timer.fd | pub fn Timer.fd(t: Timer) -> i32
+brt_events.Timer.new | pub fn Timer.new() -> Timer needs { Native, std.Unsafe } fails { Error }
+brt_events.WRITE | pub const WRITE: u32 = std.os.EPOLLOUT
+brt_events.Wake | pub linear struct Wake { priv fd: i32 }
+brt_events.Wake.close | pub fn Wake.close(move w: Wake) needs { Native }
+brt_events.Wake.drain | pub fn Wake.drain(w: Wake) -> u64 needs { Native, std.Unsafe } fails { Error }
+brt_events.Wake.fd | pub fn Wake.fd(w: Wake) -> i32
+brt_events.Wake.new | pub fn Wake.new() -> Wake needs { Native, std.Unsafe } fails { Error }
+brt_events.Wake.signal | pub fn Wake.signal(w: Wake) needs { Native, std.Unsafe } fails { Error }
+brt_events.signal_fd | pub fn signal_fd(fd: i32) needs { Native, std.Unsafe } fails { Error }
+brt_executor.Dispatch | @derive(Copy) pub struct Dispatch { pub task: Task, pub value: u64 }
+brt_executor.Eq_for_Outcome | impl std.Eq for brt_executor.Outcome
+brt_executor.Eq_for_Phase | impl std.Eq for brt_executor.Phase
+brt_executor.Eq_for_State | impl std.Eq for brt_executor.State
+brt_executor.Eq_for_Task | impl std.Eq for brt_executor.Task
+brt_executor.Eq_for_WakeReason | impl std.Eq for brt_executor.WakeReason
+brt_executor.Executor | pub struct Executor { priv id: u64, priv slots: Vec<Slot>, priv timers: std.sys.TimerHeap, priv serial: u64 = 0, priv order: u64 = 0, priv now: u64 = 0, priv closed: bool = false, priv stats: Stats = Stats {}, }
+brt_executor.Executor.advance | pub fn Executor.advance(mut e: Executor, now: u64) -> bool
+brt_executor.Executor.cancel | pub fn Executor.cancel(mut e: Executor, t: Task) -> bool
+brt_executor.Executor.dispatch | pub fn Executor.dispatch(mut e: Executor) -> Option<Dispatch>
+brt_executor.Executor.finish | pub fn Executor.finish(mut e: Executor, t: Task, outcome: Outcome) -> bool
+brt_executor.Executor.index | pub fn Executor.index(e: Executor, t: Task) -> Option<u64>
+brt_executor.Executor.inspect | pub fn Executor.inspect(e: Executor, t: Task) -> Option<TaskInfo>
+brt_executor.Executor.is_cancelled | pub fn Executor.is_cancelled(e: Executor, t: Task) -> bool
+brt_executor.Executor.join | pub fn Executor.join(mut e: Executor, t: Task) -> Option<Outcome>
+brt_executor.Executor.list | pub fn Executor.list(e: Executor, mut dest: Vec<TaskInfo>)
+brt_executor.Executor.new | pub fn Executor.new(capacity: u64) -> Option<Executor>
+brt_executor.Executor.next_deadline | pub fn Executor.next_deadline(e: Executor) -> Option<u64>
+brt_executor.Executor.notify_one | pub fn Executor.notify_one(mut e: Executor, key: u64) -> bool
+brt_executor.Executor.notify_task | pub fn Executor.notify_task(mut e: Executor, t: Task, key: u64) -> bool
+brt_executor.Executor.running | pub fn Executor.running(e: Executor, t: Task) -> bool
+brt_executor.Executor.shutdown | pub fn Executor.shutdown(mut e: Executor)
+brt_executor.Executor.sleep_until | pub fn Executor.sleep_until(mut e: Executor, t: Task, due: u64) -> bool
+brt_executor.Executor.snapshot | pub fn Executor.snapshot(e: Executor) -> Stats
+brt_executor.Executor.spawn | pub fn Executor.spawn(mut e: Executor, value: u64, parent: Option<Task>) -> Option<Task>
+brt_executor.Executor.take_wake | pub fn Executor.take_wake(mut e: Executor, t: Task) -> Option<WakeReason>
+brt_executor.Executor.wait | pub fn Executor.wait(mut e: Executor, t: Task, key: u64) -> bool
+brt_executor.Executor.wait_until | pub fn Executor.wait_until(mut e: Executor, t: Task, key: u64, due: u64) -> bool
+brt_executor.Executor.waiting | pub fn Executor.waiting(e: Executor, t: Task) -> bool
+brt_executor.Executor.yield_now | pub fn Executor.yield_now(mut e: Executor, t: Task) -> bool
+brt_executor.Json_for_Stats | impl std.Json for brt_executor.Stats
+brt_executor.Outcome | @derive(Copy, std.Eq) pub enum Outcome { Completed, Failed, Cancelled }
+brt_executor.Phase | @derive(Copy, std.Eq) pub enum Phase { Ready, Running, Sleeping, Waiting, Finished }
+brt_executor.Stats | @derive(Copy, std.Json) pub struct Stats { pub spawned: u64 = 0, pub completed: u64 = 0, pub failed: u64 = 0, pub cancelled: u64 = 0, pub dispatched: u64 = 0, pub timer_wakes: u64 = 0, pub notifications: u64 = 0, pub live: u64 = 0, }
+brt_executor.Task | @derive(Copy, std.Eq) pub struct Task { priv owner: u64, priv slot: u64, priv serial: u64 }
+brt_executor.TaskInfo | @derive(Copy) pub struct TaskInfo { pub task: Task, pub parent: Option<Task>, pub phase: Phase, pub value: u64, pub deadline: Option<u64>, pub key: Option<u64>, pub cancelled: bool, pub result: Option<Outcome>, }
+brt_executor.WakeReason | @derive(Copy, std.Eq) pub enum WakeReason { Notification, Timeout }
+brt_executor.after | pub fn after(now: u64, delay: u64) -> u64
+brt_filesystem.File | pub linear struct File { priv fd: std.os.Fd, priv direct: bool }
+brt_filesystem.File.close | pub fn File.close(move f: File) needs { std.os.Libc } fails { brt_asyncio.Error }
+brt_filesystem.File.memory | pub fn File.memory() -> File needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.File.open | pub fn File.open(path: std.ffi.CStr, direct: bool) -> File needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.File.temporary | pub fn File.temporary(directory: std.ffi.CStr, direct: bool) -> File needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem | pub linear struct Filesystem { priv queue: brt_asyncio.FileQueue }
+brt_filesystem.Filesystem.close | pub fn Filesystem.close(move fs: Filesystem) needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.drain_until | pub fn Filesystem.drain_until(mut fs: Filesystem, deadline: u64) -> bool needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.flush | pub fn Filesystem.flush(mut fs: Filesystem, f: File, data_only: bool) -> brt_asyncio.FileToken needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.open | pub fn Filesystem.open(depth: u32, max_bytes: u64) -> Filesystem needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.poll | pub fn Filesystem.poll(mut fs: Filesystem, wait: bool) -> Option<brt_asyncio.FileCompletion> needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.read | pub fn Filesystem.read(mut fs: Filesystem, f: File, offset: u64, size: u64) -> brt_asyncio.FileToken needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.write | pub fn Filesystem.write(mut fs: Filesystem, f: File, offset: u64, data: [u8]) -> brt_asyncio.FileToken needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_guard.Linux | pub extern service Linux { fn parent() -> i32 = "getppid"; fn control(option: i32, value: u64, c: u64, d: u64, e: u64) -> i32 fails { std.os.Errno } = "prctl"; fn session() -> i32 fails { std.os.Errno } = "setsid"; }
+brt_guard.arm_parent_death | pub fn arm_parent_death(expected: i32) -> bool needs { Linux } fails { std.os.Errno }
+brt_guard.new_session | pub fn new_session() -> i32 needs { Linux } fails { std.os.Errno }
+brt_guard.parent_pid | pub fn parent_pid() -> i32 needs { Linux }
+brt_io.Ancillary | pub struct Ancillary { pub gro_size: Option<u16>, pub timestamp_ns: Option<u64> }
+brt_io.Error | pub enum Error { Os { code: i32 }, Invalid, End, Timeout, Cancelled, Protocol, }
+brt_io.Handle | pub linear struct Handle { priv fd: std.os.Fd }
+brt_io.MSG_DONTWAIT | pub const MSG_DONTWAIT: i32 = 0x40
+brt_io.MSG_TRUNC | pub const MSG_TRUNC: i32 = 0x20
+brt_io.MSG_WAITFORONE | pub const MSG_WAITFORONE: i32 = 0x10000
+brt_io.MessageBatch | pub struct MessageBatch { priv slots: u64, priv stride: u64, priv arena: std.bytes.Bytes, priv entries: Vec<MessageInfo>, }
+brt_io.MessageBatch.capacity | pub fn MessageBatch.capacity(b: MessageBatch) -> u64
+brt_io.MessageBatch.clear | pub fn MessageBatch.clear(mut b: MessageBatch)
+brt_io.MessageBatch.info | pub fn MessageBatch.info(b: MessageBatch, index: u64) -> MessageInfo fails { Error }
+brt_io.MessageBatch.len | pub fn MessageBatch.len(b: MessageBatch) -> u64
+brt_io.MessageBatch.new | pub fn MessageBatch.new(slots: u64, max_bytes: u64) -> MessageBatch fails { Error }
+brt_io.MessageBatch.payload | pub fn MessageBatch.payload(b: MessageBatch, index: u64) -> [u8] from { b } fails { Error }
+brt_io.MessageBatch.push | pub fn MessageBatch.push(mut b: MessageBatch, data: [u8], peer: Option<std.sys.SocketAddr>) fails { Error }
+brt_io.MessageInfo | @derive(Copy) pub struct MessageInfo { pub len: u64, pub flags: i32, pub peer: Option<std.sys.SocketAddr>, }
+brt_io.Native | extern service Native { fn errno_ptr() -> u64 = "__errno_location" fn write(fd: i32, @ptr data: [u8], n: u64) -> i64 = "write" fn close(fd: i32) -> i32 = "close" fn poll(p: u64, count: u64, ms: i32) -> i32 = "poll" fn memfd(name: std.ffi.CStr, flags: u32) -> i32 = "memfd_create" fn pipe(p: u64, flags: i32) -> i32 = "pipe2" fn pair(family: i32, kind: i32, proto: i32, p: u64) -> i32 = "socketpair" fn sendmsg(fd: i32, p: u64, flags: i32) -> i64 = "sendmsg" fn recvmsg(fd: i32, p: u64, flags: i32) -> i64 = "recvmsg" fn sendmmsg(fd: i32, @ptr mut messages: [u8], count: u32, flags: i32) -> i32 = "sendmmsg" fn recvmmsg(fd: i32, @ptr mut messages: [u8], count: u32, flags: i32, timeout: u64) -> i32 = "recvmmsg" fn clear_headers(@ptr mut data: [u8], value: i32, size: u64) -> u64 = "memset" fn setsockopt(fd: i32, level: i32, name: i32, @ptr value: [u32], size: u32) -> i32 = "setsockopt" fn truncate(fd: i32, n: i64) -> i32 = "ftruncate" fn alloc(n: u64, size: u64) -> u64 = "calloc" fn free(p: u64) = "free" }
+brt_io.Segments | pub struct Segments { priv data: std.bytes.Bytes, priv lengths: Vec<u64>, priv width: u64, priv headers: std.bytes.Bytes, }
+brt_io.Segments.clear | pub fn Segments.clear(mut s: Segments)
+brt_io.Segments.len | pub fn Segments.len(s: Segments) -> u64
+brt_io.Segments.new | pub fn Segments.new(slots: u64, width: u64) -> Segments fails { Error }
+brt_io.Segments.part | pub fn Segments.part(s: Segments, index: u64) -> [u8] from { s } fails { Error }
+brt_io.Segments.push | pub fn Segments.push(mut s: Segments, data: [u8]) fails { Error }
+brt_io.Transfer | pub struct Transfer { pub bytes: u64, pub status: TransferStatus, }
+brt_io.TransferStatus | pub enum TransferStatus { Complete, End, Failed { error: Error }, }
+brt_io.adopt | pub fn adopt(fd: i32) -> Handle fails { Error }
+brt_io.close | pub fn close(move h: Handle) needs { std.os.Libc } fails { Error }
+brt_io.copy_at | pub fn copy_at(dst: Handle, dst_offset: u64, src: Handle, src_offset: u64, count: u64) -> u64 needs { Native, std.Unsafe, std.os.Libc } fails { Error }
+brt_io.datagram_pair | pub fn datagram_pair() -> (Handle, Handle) needs { Native, std.Unsafe } fails { Error }
+brt_io.fd | pub fn fd(h: Handle) -> view std.os.Fd from { h }
+brt_io.memory_file | pub fn memory_file() -> Handle needs { Native, std.Unsafe } fails { Error }
+brt_io.nonblocking_pipe | pub fn nonblocking_pipe() -> (Handle, Handle) needs { Native, std.Unsafe } fails { Error }
+brt_io.parse_ancillary | pub fn parse_ancillary(bytes: [u8], flags: i32) -> Ancillary fails { Error }
+brt_io.pipe | pub fn pipe() -> (Handle, Handle) needs { Native, std.Unsafe } fails { Error }
+brt_io.raw | pub fn raw(h: Handle) -> i32
+brt_io.read_at | pub fn read_at(h: Handle, offset: u64, mut data: [u8]) -> u64 needs { std.os.Libc } fails { Error }
+brt_io.read_exact | pub fn read_exact(h: Handle, mut data: [u8]) needs { Native, std.Unsafe, std.os.Libc } fails { Error }
+brt_io.read_exact_at | pub fn read_exact_at(h: Handle, offset: u64, mut data: [u8]) needs { Native, std.Unsafe, std.os.Libc } fails { Error }
+brt_io.read_exact_until | pub fn read_exact_until(h: Handle, mut data: [u8], deadline: u64, cancelled: std.sync.Atomic<bool>) -> Transfer needs { Native, std.Unsafe, std.os.Libc }
+brt_io.read_some | pub fn read_some(h: Handle, mut data: [u8]) -> u64 needs { std.os.Libc } fails { Error }
+brt_io.receive_handle | pub fn receive_handle(socket: Handle) -> Handle needs { Native, std.Unsafe } fails { Error }
+brt_io.receive_metadata | pub fn receive_metadata(socket: Handle, mut data: [u8]) -> (u64, i32, Ancillary) needs { Native, std.Unsafe } fails { Error }
+brt_io.receive_segments | pub fn receive_segments(socket: Handle, mut s: Segments) -> (u64, i32) needs { Native, std.Unsafe } fails { Error }
+brt_io.recvmmsg | pub fn recvmmsg(socket: Handle, mut b: MessageBatch, flags: i32) -> u64 needs { Native, std.Unsafe } fails { Error }
+brt_io.recvmmsg_until | pub fn recvmmsg_until(socket: Handle, mut b: MessageBatch, deadline: u64, cancelled: std.sync.Atomic<bool>) -> u64 needs { Native, std.Unsafe } fails { Error }
+brt_io.resize | pub fn resize(h: Handle, size: u64) needs { Native, std.Unsafe } fails { Error }
+brt_io.send_file_some | pub fn send_file_some(dst: Handle, src: Handle, offset: u64, count: u64) -> u64 needs { std.os.Libc } fails { Error }
+brt_io.send_handle | pub fn send_handle(socket: Handle, handle: Handle) needs { Native, std.Unsafe } fails { Error }
+brt_io.send_segments | pub fn send_segments(socket: Handle, mut s: Segments) -> u64 needs { Native, std.Unsafe } fails { Error }
+brt_io.sendmmsg | pub fn sendmmsg(socket: Handle, mut b: MessageBatch, first: u64, flags: i32) -> u64 needs { Native, std.Unsafe } fails { Error }
+brt_io.socket_pair | pub fn socket_pair() -> (Handle, Handle) needs { std.os.Libc } fails { Error }
+brt_io.timestamp_ns | pub fn timestamp_ns(socket: Handle, enabled: bool) needs { Native, std.Unsafe } fails { Error }
+brt_io.transfer_step | pub fn transfer_step(dst: Handle, src: Handle, offset: u64, count: u64) -> u64 needs { Native, std.Unsafe, std.os.Libc } fails { Error }
+brt_io.transfer_step_guarded | pub fn transfer_step_guarded(dst: Handle, src: Handle, offset: u64, count: u64) -> u64 needs { Native, std.Unsafe, std.sys.Process, std.os.Libc } fails { Error }
+brt_io.udp_gro | pub fn udp_gro(socket: Handle, enabled: bool) needs { Native, std.Unsafe } fails { Error }
+brt_io.udp_segment_size | pub fn udp_segment_size(socket: Handle, size: u16) needs { Native, std.Unsafe } fails { Error }
+brt_io.wait_ready | pub fn wait_ready(h: Handle, events: i32, deadline: u64, cancelled: std.sync.Atomic<bool>) -> i32 needs { Native, std.Unsafe } fails { Error }
+brt_io.write_all | pub fn write_all(h: Handle, data: [u8]) needs { Native, std.Unsafe } fails { Error }
+brt_io.write_all_at | pub fn write_all_at(h: Handle, offset: u64, data: [u8]) needs { Native, std.Unsafe, std.os.Libc } fails { Error }
+brt_io.write_all_guarded | pub fn write_all_guarded(h: Handle, data: [u8]) needs { Native, std.Unsafe, std.sys.Process } fails { Error }
+brt_io.write_all_until | pub fn write_all_until(h: Handle, data: [u8], deadline: u64, cancelled: std.sync.Atomic<bool>) -> Transfer needs { Native, std.Unsafe, std.sys.Process }
+brt_io.write_at | pub fn write_at(h: Handle, offset: u64, data: [u8]) -> u64 needs { std.os.Libc } fails { Error }
+brt_io.write_some | pub fn write_some(h: Handle, data: [u8]) -> u64 needs { Native, std.Unsafe } fails { Error }
+brt_loop.Driver | pub linear struct Driver { priv poller: brt_events.Poller, priv stop: brt_events.Wake, priv stop_reg: brt_events.Registration, priv tasks: brt_executor.Executor, priv watching: Vec<Option<Interest>>, priv ready: Vec<u32>, priv events: Vec<brt_events.Event>, priv active: u64, priv closed: bool, }
+brt_loop.Driver.cancel | pub fn Driver.cancel(mut d: Driver, t: brt_executor.Task) -> bool needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.close | pub fn Driver.close(move d: Driver) needs { brt_events.Native }
+brt_loop.Driver.finish | pub fn Driver.finish(mut d: Driver, t: brt_executor.Task, result: brt_executor.Outcome) -> bool needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.join | pub fn Driver.join(mut d: Driver, t: brt_executor.Task) -> Option<brt_executor.Outcome>
+brt_loop.Driver.list | pub fn Driver.list(d: Driver, mut dest: Vec<brt_executor.TaskInfo>)
+brt_loop.Driver.new | pub fn Driver.new(capacity: u64) -> Driver needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.next | pub fn Driver.next(mut d: Driver, until: u64) -> Option<Step> needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.registered | pub fn Driver.registered(d: Driver) -> u64
+brt_loop.Driver.shutdown | pub fn Driver.shutdown(mut d: Driver) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.sleep_until | pub fn Driver.sleep_until(mut d: Driver, t: brt_executor.Task, due: u64) -> bool
+brt_loop.Driver.snapshot | pub fn Driver.snapshot(d: Driver) -> brt_executor.Stats
+brt_loop.Driver.spawn | pub fn Driver.spawn(mut d: Driver, value: u64, parent: Option<brt_executor.Task>) -> Option<brt_executor.Task>
+brt_loop.Driver.stop_fd | pub fn Driver.stop_fd(d: Driver) -> i32
+brt_loop.Driver.stopped | pub fn Driver.stopped(d: Driver) -> bool
+brt_loop.Driver.watch | pub fn Driver.watch(mut d: Driver, t: brt_executor.Task, fd: i32, flags: u32, due: u64) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.watch_ring | pub fn Driver.watch_ring(mut d: Driver, t: brt_executor.Task, q: brt_asyncio.Queue, due: u64) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.yield_now | pub fn Driver.yield_now(mut d: Driver, t: brt_executor.Task) -> bool
+brt_loop.Step | @derive(Copy) pub struct Step { pub task: brt_executor.Task, pub value: u64, pub flags: u32, pub timed_out: bool, }
+brt_memory.BufferPool | pub struct BufferPool { priv inner: std.sync.Shared<std.sync.Mutex<PoolState>> }
+brt_memory.BufferPool.acquire | pub fn BufferPool.acquire(p: BufferPool) -> Option<PinnedBuffer>
+brt_memory.BufferPool.live | pub fn BufferPool.live(p: BufferPool) -> u64
+brt_memory.BufferPool.new | pub fn BufferPool.new(slots: u64, size: u64, budget: u64) -> Option<BufferPool>
+brt_memory.BufferPool.release | pub fn BufferPool.release(move p: BufferPool)
+brt_memory.BufferPool.share | pub fn BufferPool.share(p: BufferPool) -> BufferPool
+brt_memory.CompletionKey | pub linear struct CompletionKey { priv id: u64 }
+brt_memory.PendingRequest | pub linear struct PendingRequest<T> { priv id: u64, priv resource: T, priv cancelled: bool }
+brt_memory.PendingRequest.cancel_requested | pub fn PendingRequest.cancel_requested<T: ?Discard>(r: PendingRequest<T>) -> bool
+brt_memory.PendingRequest.finish | pub fn PendingRequest.finish<T: ?Discard>(move r: PendingRequest<T>, move key: CompletionKey) -> Result<T, (PendingRequest<T>, CompletionKey)>
+brt_memory.PendingRequest.finish_matched | pub fn PendingRequest.finish_matched<T: ?Discard>(move r: PendingRequest<T>, move key: CompletionKey) -> T
+brt_memory.PendingRequest.matches | pub fn PendingRequest.matches<T: ?Discard>(r: PendingRequest<T>, key: CompletionKey) -> bool
+brt_memory.PendingRequest.request_cancel | pub fn PendingRequest.request_cancel<T: ?Discard>(mut r: PendingRequest<T>)
+brt_memory.PendingRequest.start | pub fn PendingRequest.start<T: ?Discard>(move resource: T) -> (PendingRequest<T>, CompletionKey)
+brt_memory.PinnedBox | pub linear struct PinnedBox<T> { priv inner: std.Box<T> }
+brt_memory.PinnedBox.new | pub fn PinnedBox.new<T>(move value: T) -> PinnedBox<T>
+brt_memory.PinnedBox.release | pub fn PinnedBox.release<T>(move box: PinnedBox<T>)
+brt_memory.PinnedBox.view | pub fn PinnedBox.view<T>(box: PinnedBox<T>) -> view T from { box }
+brt_memory.PinnedBox.view_of | pub fn PinnedBox.view_of<T>(box: PinnedBox<T>) -> [T] from { box }
+brt_memory.PinnedBuffer | pub linear struct PinnedBuffer { priv data: std.bytes.Bytes, priv pool: Option<BufferPool> }
+brt_memory.PinnedBuffer.len | pub fn PinnedBuffer.len(b: PinnedBuffer) -> u64
+brt_memory.PinnedBuffer.new | pub fn PinnedBuffer.new(size: u64) -> Option<PinnedBuffer>
+brt_memory.PinnedBuffer.release | pub fn PinnedBuffer.release(move b: PinnedBuffer)
+brt_memory.PinnedBuffer.view_of | pub fn PinnedBuffer.view_of(b: PinnedBuffer) -> [u8] from { b }
+brt_memory.PinnedBuffer.with_mut | pub fn PinnedBuffer.with_mut<R>(mut b: PinnedBuffer, f: |mut [u8]| -> R fails E) -> R fails E
+brt_memory.PinnedBuffer.write | pub fn PinnedBuffer.write(mut b: PinnedBuffer, offset: u64, src: [u8]) -> bool
+brt_metrics.Histogram | pub struct Histogram { priv bins: [u64; 64], priv count: u64, priv total: u64, priv maximum: u64, }
+brt_metrics.Histogram.count | pub fn Histogram.count(h: Histogram) -> u64
+brt_metrics.Histogram.max | pub fn Histogram.max(h: Histogram) -> u64
+brt_metrics.Histogram.merge | pub fn Histogram.merge(mut h: Histogram, other: Histogram)
+brt_metrics.Histogram.new | pub fn Histogram.new() -> Histogram
+brt_metrics.Histogram.percentile | pub fn Histogram.percentile(h: Histogram, percent: u64) -> Option<u64>
+brt_metrics.Histogram.record | pub fn Histogram.record(mut h: Histogram, value: u64)
+brt_metrics.Histogram.total | pub fn Histogram.total(h: Histogram) -> u64
+brt_metrics.per_second | pub fn per_second(count: u64, elapsed_ns: u64) -> Option<f64>
+brt_net.Error | pub enum Error { Invalid, Protocol, Os { code: i32 } }
+brt_net.Family | @derive(Copy) pub enum Family { V4, V6 }
+brt_net.Linux | pub extern service Linux { fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall" fn alloc(n: u64, size: u64) -> u64 = "calloc" fn free(p: u64) = "free" fn errno() -> u64 = "__errno_location" fn recvfrom(fd: i32, @ptr mut data: [u8], n: u64, flags: i32, addr: u64, size: u64) -> i64 = "recvfrom" }
+brt_net.Shutdown | @derive(Copy) pub enum Shutdown { Read, Write, Both }
+brt_net.accept | pub fn accept(h: brt_io.Handle) -> (brt_io.Handle, std.sys.SocketAddr) needs { Linux, std.Unsafe } fails { Error }
+brt_net.bind | pub fn bind(h: brt_io.Handle, addr: std.sys.SocketAddr) needs { std.os.Libc } fails { Error }
+brt_net.connect | pub fn connect(h: brt_io.Handle, addr: std.sys.SocketAddr) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_net.finish_connect | pub fn finish_connect(h: brt_io.Handle) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_net.ipv6_only | pub fn ipv6_only(h: brt_io.Handle, enabled: bool) needs { std.os.Libc } fails { Error }
+brt_net.join_multicast | pub fn join_multicast(h: brt_io.Handle, group: std.sys.SocketAddr, interface: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_net.keepalive | pub fn keepalive(h: brt_io.Handle, enabled: bool) needs { std.os.Libc } fails { Error }
+brt_net.leave_multicast | pub fn leave_multicast(h: brt_io.Handle, group: std.sys.SocketAddr, interface: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_net.listen | pub fn listen(h: brt_io.Handle, backlog: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_net.local_addr | pub fn local_addr(h: brt_io.Handle) -> std.sys.SocketAddr needs { Linux, std.Unsafe } fails { Error }
+brt_net.multicast_hops | pub fn multicast_hops(h: brt_io.Handle, family: Family, hops: u8) needs { std.os.Libc } fails { Error }
+brt_net.multicast_interface | pub fn multicast_interface(h: brt_io.Handle, family: Family, interface: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_net.multicast_loop | pub fn multicast_loop(h: brt_io.Handle, family: Family, enabled: bool) needs { std.os.Libc } fails { Error }
+brt_net.no_delay | pub fn no_delay(h: brt_io.Handle, enabled: bool) needs { std.os.Libc } fails { Error }
+brt_net.peer_addr | pub fn peer_addr(h: brt_io.Handle) -> std.sys.SocketAddr needs { Linux, std.Unsafe } fails { Error }
+brt_net.recv | pub fn recv(h: brt_io.Handle, mut data: [u8]) -> u64 needs { Linux, std.Unsafe, std.os.Libc } fails { Error }
+brt_net.recv_buffer | pub fn recv_buffer(h: brt_io.Handle, bytes: u32) needs { std.os.Libc } fails { Error }
+brt_net.recv_from | pub fn recv_from(h: brt_io.Handle, mut data: [u8]) -> (u64, std.sys.SocketAddr) needs { Linux, std.Unsafe } fails { Error }
+brt_net.reuse_address | pub fn reuse_address(h: brt_io.Handle, enabled: bool) needs { std.os.Libc } fails { Error }
+brt_net.reuse_port | pub fn reuse_port(h: brt_io.Handle, enabled: bool) needs { std.os.Libc } fails { Error }
+brt_net.send | pub fn send(h: brt_io.Handle, data: [u8]) -> u64 needs { Linux, std.Unsafe, std.os.Libc } fails { Error }
+brt_net.send_buffer | pub fn send_buffer(h: brt_io.Handle, bytes: u32) needs { std.os.Libc } fails { Error }
+brt_net.send_to | pub fn send_to(h: brt_io.Handle, data: [u8], addr: std.sys.SocketAddr) -> u64 needs { std.os.Libc } fails { Error }
+brt_net.shutdown | pub fn shutdown(h: brt_io.Handle, how: Shutdown) needs { Linux, std.Unsafe } fails { Error }
+brt_net.tcp | pub fn tcp(family: Family) -> brt_io.Handle needs { Linux, std.Unsafe } fails { Error }
+brt_net.udp | pub fn udp(family: Family) -> brt_io.Handle needs { Linux, std.Unsafe } fails { Error }
+brt_numa.Eq_for_PageBacking | impl std.Eq for brt_numa.PageBacking
+brt_numa.Eq_for_PageRequest | impl std.Eq for brt_numa.PageRequest
+brt_numa.Eq_for_Policy | impl std.Eq for brt_numa.Policy
+brt_numa.Error | pub enum Error { Invalid, Bounds, Os { code: i32 } }
+brt_numa.Lease | pub struct Lease { priv owner: u64 priv owner_hi: u64 priv index: u32 priv generation: u64 }
+brt_numa.LeasePool | pub linear struct LeasePool { priv mapping: Mapping priv slots: u64 priv count: u32 priv bytes: u64 priv stride: u64 priv backing: PageBacking priv owner: u64 priv owner_hi: u64 priv next: u64 priv cursor: u32 priv active: u32 }
+brt_numa.LeasePool.acquire | pub fn LeasePool.acquire(mut p: LeasePool) -> Lease needs { std.Unsafe } fails { Error }
+brt_numa.LeasePool.close | pub fn LeasePool.close(move p: LeasePool) -> bool needs { Linux }
+brt_numa.LeasePool.in_use | pub fn LeasePool.in_use(p: LeasePool) -> u32
+brt_numa.LeasePool.open | pub fn LeasePool.open(count: u32, bytes: u64, node: Option<u64>, pages: PageRequest) -> LeasePool needs { Linux, std.Unsafe } fails { Error }
+brt_numa.LeasePool.page_backing | pub fn LeasePool.page_backing(p: LeasePool) -> PageBacking
+brt_numa.LeasePool.read | pub fn LeasePool.read(p: LeasePool, b: Lease, offset: u64, mut data: [u8]) -> bool needs { std.Unsafe }
+brt_numa.LeasePool.release | pub fn LeasePool.release(mut p: LeasePool, b: Lease) -> bool needs { std.Unsafe }
+brt_numa.LeasePool.write | pub fn LeasePool.write(mut p: LeasePool, b: Lease, offset: u64, data: [u8]) -> bool needs { std.Unsafe }
+brt_numa.Linux | pub extern service Linux { fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall" fn alloc(n: u64, size: u64) -> u64 = "calloc" fn free(p: u64) = "free" fn errno() -> u64 = "__errno_location" }
+brt_numa.Mapping | pub linear struct Mapping { priv address: u64, priv size: u64 }
+brt_numa.Mapping.anonymous | pub fn Mapping.anonymous(size: u64) -> Mapping needs { Linux, std.Unsafe } fails { Error }
+brt_numa.Mapping.close | pub fn Mapping.close(move m: Mapping) -> bool needs { Linux }
+brt_numa.Mapping.len | pub fn Mapping.len(m: Mapping) -> u64
+brt_numa.Mapping.new | pub fn Mapping.new(size: u64, policy: Policy) -> Mapping needs { Linux, std.Unsafe } fails { Error }
+brt_numa.Mapping.policy | pub fn Mapping.policy(m: Mapping) -> Policy needs { Linux, std.Unsafe } fails { Error }
+brt_numa.Mapping.read | pub fn Mapping.read(m: Mapping, offset: u64, mut data: [u8]) -> bool needs { std.Unsafe }
+brt_numa.Mapping.resident_node | pub fn Mapping.resident_node(m: Mapping, offset: u64) -> u64 needs { Linux, std.Unsafe } fails { Error }
+brt_numa.Mapping.scan_pages | pub fn Mapping.scan_pages(m: Mapping, rounds: u64) -> u64 needs { std.Unsafe }
+brt_numa.Mapping.write | pub fn Mapping.write(mut m: Mapping, offset: u64, data: [u8]) -> bool needs { std.Unsafe }
+brt_numa.PageBacking | @derive(std.Eq, Copy) pub enum PageBacking { Ordinary, TransparentHint, Huge }
+brt_numa.PageRequest | @derive(std.Eq, Copy) pub enum PageRequest { Ordinary, Transparent, HugePreferred, HugeRequired }
+brt_numa.Policy | @derive(std.Eq, Copy) pub enum Policy { Default, Bind { nodes: u64 }, Preferred { node: u64 }, Interleave { nodes: u64 }, }
+brt_observe.CAPACITY | pub const CAPACITY: u64 = 256
+brt_observe.Eq_for_Kind | impl std.Eq for brt_observe.Kind
+brt_observe.Event | @derive(Copy) pub struct Event { pub task: Option<brt_executor.Task>, pub kind: Kind, pub at: u64, pub amount: u64 }
+brt_observe.Kind | @derive(Copy, std.Eq) pub enum Kind { Dispatch, Wait, Contended, Reserve, Release, Complete, Cancel, Failure }
+brt_observe.Trace | pub struct Trace { priv ring: [Event; 256], priv next: u64, priv len: u64, priv totals: [u64; 8], priv live: u64, priv peak: u64, priv waits: brt_metrics.Histogram, priv latency: brt_metrics.Histogram }
+brt_observe.Trace.count | pub fn Trace.count(t: Trace, k: Kind) -> u64
+brt_observe.Trace.event | pub fn Trace.event(t: Trace, i: u64) -> Option<Event>
+brt_observe.Trace.latency_percentile | pub fn Trace.latency_percentile(t: Trace, p: u64) -> Option<u64>
+brt_observe.Trace.len | pub fn Trace.len(t: Trace) -> u64
+brt_observe.Trace.live_bytes | pub fn Trace.live_bytes(t: Trace) -> u64
+brt_observe.Trace.new | pub fn Trace.new() -> Trace
+brt_observe.Trace.peak_bytes | pub fn Trace.peak_bytes(t: Trace) -> u64
+brt_observe.Trace.record | pub fn Trace.record(mut t: Trace, e: Event) -> bool
+brt_observe.Trace.wait_percentile | pub fn Trace.wait_percentile(t: Trace, p: u64) -> Option<u64>
+brt_observe.Trace.wait_total_ns | pub fn Trace.wait_total_ns(t: Trace) -> u64
+brt_observe.regression | pub fn regression(baseline: u64, observed: u64, tolerance_bps: u64) -> bool
+brt_process.RetryPolicy | pub struct RetryPolicy { pub attempts: u64 = 1, pub initial_ns: u64 = 10000000, pub ceiling_ns: u64 = 1000000000, pub safe_to_repeat: bool = false, }
+brt_process.RunReport | pub struct RunReport { pub output: std.sys.Output, pub attempts: u64, }
+brt_process.StopReport | pub struct StopReport { pub status: std.sys.Exit, pub escalated: bool, }
+brt_process.next_delay | pub fn next_delay(current: u64, ceiling: u64) -> u64
+brt_process.run | pub fn run(cmd: std.sys.Command, policy: RetryPolicy) -> RunReport needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError }
+brt_process.stop | pub fn stop(move child: std.sys.IoChild, grace_ns: u64) -> StopReport needs { std.sys.Process } fails { std.sys.IoError, std.os.Errno }
+brt_process.success | pub fn success(status: std.sys.Exit) -> bool
+brt_reactor.Error | pub enum Error { Invalid, Os { code: i32, transferred: u64 }, Timeout { transferred: u64 }, Cancelled { transferred: u64 }, End { transferred: u64 }, Protocol { transferred: u64 }, }
+brt_reactor.Reactor | pub linear struct Reactor { priv poller: brt_events.Poller, priv wake: brt_events.Wake, priv poisoned: bool, }
+brt_reactor.Reactor.accept | pub fn Reactor.accept(mut r: Reactor, h: brt_io.Handle, deadline: u64) -> (brt_io.Handle,std.sys.SocketAddr) needs { brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.Reactor.cancel_fd | pub fn Reactor.cancel_fd(r: Reactor) -> i32
+brt_reactor.Reactor.close | pub fn Reactor.close(move r: Reactor) needs { brt_events.Native }
+brt_reactor.Reactor.connect | pub fn Reactor.connect(mut r: Reactor, h: brt_io.Handle, addr: std.sys.SocketAddr, deadline: u64) needs { brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.Reactor.new | pub fn Reactor.new() -> Reactor needs { brt_events.Native, std.Unsafe } fails { Error }
+brt_reactor.Reactor.read_exact | pub fn Reactor.read_exact(mut r: Reactor, h: brt_io.Handle, mut data: [u8], deadline: u64) needs { std.os.Libc, brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.Reactor.recv_from | pub fn Reactor.recv_from(mut r: Reactor, h: brt_io.Handle, mut data: [u8], deadline: u64) -> (u64,std.sys.SocketAddr) needs { brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.Reactor.send_to | pub fn Reactor.send_to(mut r: Reactor, h: brt_io.Handle, data: [u8], addr: std.sys.SocketAddr, deadline: u64) needs { std.os.Libc, brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.Reactor.wait | pub fn Reactor.wait(mut r: Reactor, h: brt_io.Handle, writable: bool, deadline: u64) needs { brt_events.Native, std.Unsafe } fails { Error }
+brt_reactor.Reactor.write_all | pub fn Reactor.write_all(mut r: Reactor, h: brt_io.Handle, data: [u8], deadline: u64) needs { std.os.Libc, brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.cancel | pub fn cancel(fd: i32) needs { brt_events.Native, std.Unsafe } fails { Error }
+brt_recovery.Attempt | @derive(Copy, std.Eq) pub struct Attempt { priv owner: u64, priv slot: u32, priv serial: u64 }
+brt_recovery.Circuit | @derive(Copy) pub enum Circuit { Closed, Open { until: u64 }, Probe }
+brt_recovery.Decision | @derive(Copy) pub enum Decision { Done, Retry { attempt: Attempt, at: u64 }, Open, Unknown, Stale }
+brt_recovery.Eq_for_Attempt | impl std.Eq for brt_recovery.Attempt
+brt_recovery.Error | pub enum Error { Invalid, Clock, Deadline, Open, ProbeBusy, TooEarly, Stale, Budget { reason: brt_resources.Denied } }
+brt_recovery.FaultPlan | pub struct FaultPlan { priv outcomes: Vec<Outcome>, priv cursor: u64 }
+brt_recovery.FaultPlan.new | pub fn FaultPlan.new(outcomes: [Outcome]) -> FaultPlan
+brt_recovery.FaultPlan.next | pub fn FaultPlan.next(mut p: FaultPlan) -> Option<Outcome>
+brt_recovery.Outcome | @derive(Copy) pub enum Outcome { Success, SafeFailure, Failure, Unknown }
+brt_recovery.Policy | @derive(Copy) pub struct Policy { pub failures: u32, pub cooldown: u64, pub grace: u64, pub backoff: u64, pub max_backoff: u64, pub attempts: u32, }
+brt_recovery.Supervisor | pub struct Supervisor { priv budget: brt_resources.Budget, priv groups: Vec<Group>, priv slots: Vec<Slot>, priv policy: Policy, priv owner: u64, priv next: u64, priv now: u64, }
+brt_recovery.Supervisor.advance | pub fn Supervisor.advance(mut s: Supervisor, now: u64) -> u64 fails { Error }
+brt_recovery.Supervisor.begin | pub fn Supervisor.begin(mut s: Supervisor, group: u64, cost: brt_resources.Cost, now: u64, deadline: u64) -> Attempt fails { Error }
+brt_recovery.Supervisor.circuit | pub fn Supervisor.circuit(s: Supervisor, group: u64) -> Option<Circuit>
+brt_recovery.Supervisor.discard | pub fn Supervisor.discard(mut s: Supervisor, a: Attempt) -> bool
+brt_recovery.Supervisor.finish | pub fn Supervisor.finish(mut s: Supervisor, a: Attempt, outcome: Outcome, now: u64) -> Decision fails { Error }
+brt_recovery.Supervisor.group_usage | pub fn Supervisor.group_usage(s: Supervisor, group: u64) -> Option<brt_resources.Usage>
+brt_recovery.Supervisor.new | pub fn Supervisor.new(total: brt_resources.Limits, limits: [brt_resources.Limits], policy: Policy) -> Supervisor fails { Error }
+brt_recovery.Supervisor.retry | pub fn Supervisor.retry(mut s: Supervisor, a: Attempt, now: u64) -> Attempt fails { Error }
+brt_recovery.Supervisor.usage | pub fn Supervisor.usage(s: Supervisor) -> brt_resources.Usage
+brt_resources.Budget | pub struct Budget { priv owner: u64, priv total: Limits, priv groups: Vec<Group>, priv slots: Vec<Slot>, priv usage: Usage, priv policy: Policy, priv pressure: Pressure, priv room: Option<brt_system.Headroom>, priv require_known: bool, priv room_base: Usage }
+brt_resources.Budget.configure | pub fn Budget.configure(mut b: Budget, p: Policy) -> bool
+brt_resources.Budget.group_usage | pub fn Budget.group_usage(b: Budget, group: u64) -> Option<Usage>
+brt_resources.Budget.new | pub fn Budget.new(total: Limits, groups: [Limits]) -> Option<Budget>
+brt_resources.Budget.pressure | pub fn Budget.pressure(b: Budget) -> Pressure
+brt_resources.Budget.release | pub fn Budget.release(mut b: Budget, l: Lease) -> bool
+brt_resources.Budget.reserve | pub fn Budget.reserve(mut b: Budget, group: u64, cost: Cost) -> Lease fails { Denied }
+brt_resources.Budget.set_headroom | pub fn Budget.set_headroom(mut b: Budget, room: Option<brt_system.Headroom>, require_known: bool)
+brt_resources.Budget.usage | pub fn Budget.usage(b: Budget) -> Usage
+brt_resources.Cost | @derive(Copy) pub struct Cost { pub bytes: u64, pub fds: u64 }
+brt_resources.Denied | pub enum Denied { Global, Group, InvalidGroup, Headroom, Pressure, Capacity }
+brt_resources.Lease | @derive(Copy) pub struct Lease { priv owner: u64, priv slot: u64, priv generation: u64 }
+brt_resources.Limits | @derive(Copy) pub struct Limits { pub jobs: u64, pub bytes: u64, pub fds: u64 }
+brt_resources.Policy | @derive(Copy) pub struct Policy { pub low: u64, pub high: u64, pub pause_at_high: bool }
+brt_resources.Pressure | @derive(Copy) pub enum Pressure { Normal, High }
+brt_resources.Usage | @derive(Copy) pub struct Usage { pub jobs: u64, pub bytes: u64, pub fds: u64, pub rejected: u64 }
+brt_scheduler.Placement | @derive(Copy) pub struct Placement { pub cpu: u64, pub node: Option<u64> }
+brt_scheduler.Plan | pub struct Plan { pub workers: u64, pub grain: u64, pub placement: Vec<Placement>, }
+brt_scheduler.Report | pub struct Report { pub values: Vec<u64>, pub submitted: u64, pub completed: u64, pub stolen: u64, pub workers: u64, pub peak: u64, }
+brt_scheduler.placed | pub fn placed(t: brt_topology.Topology, workers: u64, grain: u64) -> Option<Plan>
+brt_scheduler.plan | pub fn plan(workers: u64, grain: u64) -> Option<Plan>
+brt_scheduler.run | pub fn run(p: Plan, inputs: [u64], pin: bool, job: |u64| -> u64 from {}) -> Option<Report> needs { std.tasks.Tasks, brt_system.Affinity }
+brt_shared.Eq_for_FramePush | impl std.Eq for brt_shared.FramePush
+brt_shared.FrameLinux | shareable extern service FrameLinux { fn memfd(name: std.ffi.CStr, flags: u32) -> i32 = "memfd_create" fn truncate(fd: i32, size: i64) -> i32 = "ftruncate" fn close(fd: i32) -> i32 = "close" }
+brt_shared.FramePop | pub enum FramePop { Frame { bytes: Vec<u8> }, Empty, Corrupt, Invalid }
+brt_shared.FramePush | @derive(Copy, std.Eq) pub enum FramePush { Sent, Full, TooLarge, Corrupt, Invalid }
+brt_shared.FrameRing | @derive(Copy) pub struct FrameRing { priv offset: u64, priv capacity: u64, priv maximum: u64, priv stride: u64 }
+brt_shared.FrameRing.at | pub fn FrameRing.at(pin: std.SharedRwPin, offset: u64, capacity: u64, maximum: u64) -> Option<FrameRing>
+brt_shared.FrameRing.initialize | pub fn FrameRing.initialize(r: FrameRing, pin: std.SharedRwPin) -> bool
+brt_shared.FrameRing.try_pop | pub fn FrameRing.try_pop(r: FrameRing, pin: std.SharedRwPin) -> FramePop
+brt_shared.FrameRing.try_push | pub fn FrameRing.try_push(r: FrameRing, pin: std.SharedRwPin, bytes: [u8]) -> FramePush
+brt_shared.frame_bytes | pub fn frame_bytes(capacity: u64, maximum: u64) -> Option<u64>
+brt_shared.frame_memfd | pub fn frame_memfd(size: u64) -> std.os.Fd needs { FrameLinux, std.sys.Fs } fails { std.sys.IoError }
+brt_sync.Acquire | pub enum Acquire { Granted { lease: Lease }, Waiting { request: Request }, Rejected }
+brt_sync.ArrivalToken | @derive(Copy, std.Eq) pub struct ArrivalToken { priv owner: u64, priv id: u64 }
+brt_sync.Arrive | @derive(Copy, std.Eq) pub enum Arrive { Passed, Waiting { token: ArrivalToken }, Broken, Rejected }
+brt_sync.Barrier | pub struct Barrier { priv id: u64, priv parties: u64, priv arrived: u64 = 0, priv order: u64 = 0, priv slots: Vec<Arrival>, }
+brt_sync.Barrier.arrive | pub fn Barrier.arrive(mut b: Barrier, mut e: brt_executor.Executor, task: brt_executor.Task, deadline: Option<u64>) -> Arrive
+brt_sync.Barrier.claim | pub fn Barrier.claim(mut b: Barrier, mut e: brt_executor.Executor, task: brt_executor.Task, token: ArrivalToken) -> BarrierResult
+brt_sync.Barrier.new | pub fn Barrier.new(parties: u64, records: u64) -> Option<Barrier>
+brt_sync.Barrier.withdraw | pub fn Barrier.withdraw(mut b: Barrier, mut e: brt_executor.Executor, token: ArrivalToken) -> bool
+brt_sync.BarrierResult | @derive(Copy, std.Eq) pub enum BarrierResult { Passed, Broken, Timeout, Cancelled, Invalid }
+brt_sync.Channel | pub struct Channel { priv values: Vec<u64>, priv head: u64 = 0, priv count: u64 = 0, priv closed: bool = false, priv select: Select, }
+brt_sync.Channel.claim | pub fn Channel.claim(mut c: Channel, mut e: brt_executor.Executor, task: brt_executor.Task, token: SelectionToken) -> Selected
+brt_sync.Channel.close | pub fn Channel.close(mut c: Channel, mut e: brt_executor.Executor)
+brt_sync.Channel.new | pub fn Channel.new(capacity: u64, waiters: u64) -> Option<Channel>
+brt_sync.Channel.try_recv | pub fn Channel.try_recv(mut c: Channel, mut e: brt_executor.Executor) -> Receive
+brt_sync.Channel.try_send | pub fn Channel.try_send(mut c: Channel, mut e: brt_executor.Executor, value: u64) -> Send
+brt_sync.Channel.wait | pub fn Channel.wait(mut c: Channel, mut e: brt_executor.Executor, task: brt_executor.Task, interest: Interest, deadline: Option<u64>) -> Readiness
+brt_sync.Channel.withdraw | pub fn Channel.withdraw(mut c: Channel, mut e: brt_executor.Executor, token: SelectionToken) -> bool
+brt_sync.Claim | @derive(Copy, std.Eq) pub enum Claim { Granted { lease: Lease }, Timeout, Cancelled, Invalid }
+brt_sync.Eq_for_ArrivalState | impl std.Eq for brt_sync.ArrivalState
+brt_sync.Eq_for_ArrivalToken | impl std.Eq for brt_sync.ArrivalToken
+brt_sync.Eq_for_Arrive | impl std.Eq for brt_sync.Arrive
+brt_sync.Eq_for_BarrierResult | impl std.Eq for brt_sync.BarrierResult
+brt_sync.Eq_for_Claim | impl std.Eq for brt_sync.Claim
+brt_sync.Eq_for_Interest | impl std.Eq for brt_sync.Interest
+brt_sync.Eq_for_Kind | impl std.Eq for brt_sync.Kind
+brt_sync.Eq_for_Lease | impl std.Eq for brt_sync.Lease
+brt_sync.Eq_for_Mode | impl std.Eq for brt_sync.Mode
+brt_sync.Eq_for_Readiness | impl std.Eq for brt_sync.Readiness
+brt_sync.Eq_for_Receive | impl std.Eq for brt_sync.Receive
+brt_sync.Eq_for_Request | impl std.Eq for brt_sync.Request
+brt_sync.Eq_for_SelectState | impl std.Eq for brt_sync.SelectState
+brt_sync.Eq_for_Selected | impl std.Eq for brt_sync.Selected
+brt_sync.Eq_for_SelectionToken | impl std.Eq for brt_sync.SelectionToken
+brt_sync.Eq_for_Send | impl std.Eq for brt_sync.Send
+brt_sync.Eq_for_Status | impl std.Eq for brt_sync.Status
+brt_sync.Gate | pub struct Gate { priv id: u64, priv kind: Kind, priv limit: u64, priv order: u64 = 0, priv slots: Vec<Slot>, }
+brt_sync.Gate.acquire | pub fn Gate.acquire(mut g: Gate, mut e: brt_executor.Executor, task: brt_executor.Task, mode: Mode, deadline: Option<u64>) -> Acquire
+brt_sync.Gate.claim | pub fn Gate.claim(mut g: Gate, mut e: brt_executor.Executor, task: brt_executor.Task, req: Request) -> Claim
+brt_sync.Gate.release | pub fn Gate.release(mut g: Gate, mut e: brt_executor.Executor, lease: Lease) -> bool
+brt_sync.Gate.withdraw | pub fn Gate.withdraw(mut g: Gate, mut e: brt_executor.Executor, req: Request) -> bool
+brt_sync.Interest | @derive(Copy, std.Eq) pub enum Interest { Readable, Writable }
+brt_sync.Lease | @derive(Copy, std.Eq) pub struct Lease { priv owner: u64, priv id: u64 }
+brt_sync.Mode | @derive(Copy, std.Eq) pub enum Mode { Permit, Read, Write }
+brt_sync.Readiness | @derive(Copy, std.Eq) pub enum Readiness { Ready, Closed, Waiting { token: SelectionToken }, Rejected }
+brt_sync.Receive | @derive(Copy, std.Eq) pub enum Receive { Item { value: u64 }, Empty, Closed }
+brt_sync.Request | @derive(Copy, std.Eq) pub struct Request { priv owner: u64, priv id: u64 }
+brt_sync.Select | pub struct Select { priv id: u64, priv order: u64 = 0, priv slots: Vec<Selection>, }
+brt_sync.Select.claim | pub fn Select.claim(mut s: Select, mut e: brt_executor.Executor, task: brt_executor.Task, token: SelectionToken) -> Selected
+brt_sync.Select.new | pub fn Select.new(capacity: u64) -> Option<Select>
+brt_sync.Select.signal | pub fn Select.signal(mut s: Select, mut e: brt_executor.Executor, source: u64, all: bool) -> u64
+brt_sync.Select.wait | pub fn Select.wait(mut s: Select, mut e: brt_executor.Executor, task: brt_executor.Task, sources: [u64], deadline: Option<u64>) -> Option<SelectionToken>
+brt_sync.Select.withdraw | pub fn Select.withdraw(mut s: Select, mut e: brt_executor.Executor, token: SelectionToken) -> bool
+brt_sync.Selected | @derive(Copy, std.Eq) pub enum Selected { Source { index: u64 }, Timeout, Cancelled, Invalid }
+brt_sync.SelectionToken | @derive(Copy, std.Eq) pub struct SelectionToken { priv owner: u64, priv id: u64 }
+brt_sync.Send | @derive(Copy, std.Eq) pub enum Send { Sent, Full, Closed }
+brt_sync.mutex | pub fn mutex(waiters: u64) -> Option<Gate>
+brt_sync.rwlock | pub fn rwlock(readers: u64, waiters: u64) -> Option<Gate>
+brt_sync.semaphore | pub fn semaphore(permits: u64, waiters: u64) -> Option<Gate>
+brt_system.Affinity | shareable extern service Affinity { fn get(pid: i32, size: u64, mut mask: std.os.SockValue) -> i32 fails { std.os.Errno } = "sched_getaffinity"; fn set(pid: i32, size: u64, mask: std.os.SockValue) -> i32 fails { std.os.Errno } = "sched_setaffinity"; }
+brt_system.Availability | @derive(Copy, std.Eq) pub enum Availability { Available, Unavailable, Denied, Unknown }
+brt_system.Availability.label | pub fn Availability.label(s: Availability) -> str
+brt_system.CpuMask | @derive(Copy) pub struct CpuMask { pub bytes: [u8; 128] }
+brt_system.CpuMask.contains | pub fn CpuMask.contains(m: CpuMask, cpu: u64) -> bool
+brt_system.CpuMask.count | pub fn CpuMask.count(m: CpuMask) -> u64
+brt_system.Eq_for_Availability | impl std.Eq for brt_system.Availability
+brt_system.Eq_for_Fit | impl std.Eq for brt_system.Fit
+brt_system.Fit | @derive(Copy, std.Eq) pub enum Fit { WithinEstimate, Insufficient, Unknown }
+brt_system.Headroom | @derive(Copy) pub struct Headroom { pub descriptors: Option<u64>, pub bytes: Option<u64>, }
+brt_system.Headroom.check | pub fn Headroom.check(room: Headroom, fds: u64, bytes: u64) -> Fit
+brt_system.ResourceLimits | @derive(Copy) pub struct ResourceLimits { pub open_fds: Option<u64>, pub fd_soft: Option<u64>, pub fd_hard: Option<u64>, pub physical_bytes: Option<u64>, pub available_bytes: Option<u64>, pub cgroup_current: Option<u64>, pub cgroup_max: Option<u64>, pub cgroup_remaining: Option<u64> = .None, }
+brt_system.ResourceSummary | @derive(Copy) pub struct ResourceSummary { pub runnable_cpus: u32, pub process_count: u64, pub process_limit: u64, pub throttled_us: u64, pub memory_pressure: bool, }
+brt_system.allowed | pub fn allowed() -> CpuMask needs { Affinity } fails { std.sys.IoError }
+brt_system.availability | pub fn availability(snapshot: Option<std.sys.CapSnapshot>, feature: std.sys.Cap) -> Availability
+brt_system.headroom | pub fn headroom(s: ResourceLimits, reserve_fds: u64, reserve_bytes: u64) -> Headroom
+brt_system.pin | pub fn pin(cpu: u64) -> CpuMask needs { Affinity } fails { std.sys.IoError }
+brt_system.pin_shared | pub fn pin_shared(handle: std.SharedRwHandle) -> std.SharedRwPin fails { std.sys.IoError }
+brt_system.resource_limits | pub fn resource_limits() -> ResourceLimits needs { std.sys.Fs }
+brt_system.restore | pub fn restore(old: CpuMask) needs { Affinity } fails { std.sys.IoError }
+brt_system.sequence_load | pub fn sequence_load(pin: std.SharedRwPin, offset: u64) -> Option<u64>
+brt_system.sequence_load16 | pub fn sequence_load16(pin: std.SharedRwPin, offset: u64) -> Option<u16>
+brt_system.sequence_load32 | pub fn sequence_load32(pin: std.SharedRwPin, offset: u64) -> Option<u32>
+brt_system.summarize | pub fn summarize(s: std.sys.TelemetrySnapshot) -> ResourceSummary
+brt_system.with_pin | pub fn with_pin<T>(cpu: u64, body: || -> T from {}) -> T needs { Affinity } fails { std.sys.IoError }
+brt_threads.GroupResult | pub struct GroupResult<T: std.Portable> { pub values: Vec<T>, pub error: Option<std.sys.IoError>, pub rejected: u64, }
+brt_threads.MAX_THREADS | pub const MAX_THREADS: u64 = 256
+brt_threads.run | pub fn run<A: Copy + std.Portable, T: std.Portable>( args: [A], prefix: str, stack_bytes: Option<u64>, entry: (move A) -> T ) -> GroupResult<T> needs { std.sys.Threads }
+brt_topology.Cpu | @derive(Copy) pub struct Cpu { pub id: u64, pub node: Option<u64>, pub package_id: Option<u64>, pub core: Option<u64>, }
+brt_topology.Plan | pub struct Plan { pub cpus: Vec<u64>, pub limited: bool }
+brt_topology.Policy | pub enum Policy { Compact, Spread, PhysicalFirst }
+brt_topology.Topology | pub struct Topology { pub cpus: Vec<Cpu> }
+brt_topology.current | pub fn current() -> Topology needs { brt_system.Affinity, std.sys.Fs } fails { std.sys.IoError }
+brt_topology.discover | pub fn discover(mask: brt_system.CpuMask) -> Topology needs { std.sys.Fs }
+brt_topology.plan | pub fn plan(t: Topology, requested: u64, policy: Policy) -> Plan
+brt_transport.BufferLease | @derive(Copy) pub struct BufferLease { priv owner: u64, priv slot: u32, priv generation: u64 }
+brt_transport.BufferPool | pub linear struct BufferPool { priv owner: u64, priv data: u64, priv tags: u64, priv used: u64, priv count: u32, priv size: u32 }
+brt_transport.BufferPool.acquire | pub fn BufferPool.acquire(mut p: BufferPool) -> BufferLease needs { std.Unsafe } fails { Error }
+brt_transport.BufferPool.close | pub fn BufferPool.close(move p: BufferPool) needs { Linux, std.Unsafe } fails { Error }
+brt_transport.BufferPool.open | pub fn BufferPool.open(count: u32, size: u32) -> BufferPool needs { Linux } fails { Error }
+brt_transport.BufferPool.release | pub fn BufferPool.release(mut p: BufferPool, l: BufferLease) needs { std.Unsafe } fails { Error }
+brt_transport.BufferPool.store | pub fn BufferPool.store(p: BufferPool, l: BufferLease, bytes: [u8]) needs { std.Unsafe } fails { Error }
+brt_transport.BufferPool.to_copy | pub fn BufferPool.to_copy(p: BufferPool, l: BufferLease, len: u32) -> std.bytes.Bytes needs { std.Unsafe } fails { Error }
+brt_transport.Error | pub enum Error { Invalid, Busy, Stale, Os { code: i32 } }
+brt_transport.Linux | pub extern service Linux { fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall" fn alloc(n: u64, size: u64) -> u64 = "calloc" fn free(p: u64) = "free" fn errno() -> u64 = "__errno_location" }
+brt_transport.Pacer | pub struct Pacer { priv limiter: ratelimit.Limiter, priv last: u64, }
+brt_transport.Pacer.new | pub fn Pacer.new(rate: u64, burst: u64, now: u64) -> Pacer fails { Error }
+brt_transport.Pacer.take | pub fn Pacer.take(mut p: Pacer, requested: u64, now: u64) -> u64
+brt_transport.Pool | pub linear struct Pool { priv owner: u64, priv fds: u64, priv generations: u64, priv busy: u64, priv capacity: u32 }
+brt_transport.Pool.checkout | pub fn Pool.checkout(mut p: Pool) -> Ticket needs { std.Unsafe } fails { Error }
+brt_transport.Pool.close | pub fn Pool.close(move p: Pool) needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Pool.fd | pub fn Pool.fd(p: Pool, t: Ticket) -> i32 needs { std.Unsafe } fails { Error }
+brt_transport.Pool.insert | pub fn Pool.insert(mut p: Pool, fd: i32) -> u32 needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Pool.open | pub fn Pool.open(capacity: u32) -> Pool needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Pool.release | pub fn Pool.release(mut p: Pool, t: Ticket) needs { std.Unsafe } fails { Error }
+brt_transport.Pool.remove | pub fn Pool.remove(mut p: Pool, i: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Progress | pub struct Progress { pub received: u64, pub sent: u64, pub pending: u64, pub finished: bool }
+brt_transport.Relay | pub linear struct Relay { priv read_pipe: i32, priv write_pipe: i32, priv source: i32, priv destination: i32, priv queued: u64, priv eof: bool, priv limit: u64 }
+brt_transport.Relay.close | pub fn Relay.close(move r: Relay) needs { Linux }
+brt_transport.Relay.open | pub fn Relay.open(source: i32, destination: i32, limit: u64) -> Relay needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Relay.step | pub fn Relay.step(mut r: Relay, budget: u64) -> Progress needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Ticket | @derive(Copy) pub struct Ticket { priv owner: u64, priv index: u32, priv generation: u64 }
+brt_transport.busy_poll | pub fn busy_poll(fd: i32, us: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_transport.notsent_lowat | pub fn notsent_lowat(fd: i32, bytes: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_transport.user_timeout | pub fn user_timeout(fd: i32, ms: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_workers.Capacity | @derive(Copy) pub struct Capacity { pub runnable: u64, pub carriers: u64, pub allowed_cpus: Option<u64>, }
+brt_workers.Counts | pub struct Counts { pub completed: u64, pub failed: u64 }
+brt_workers.Finished | @derive(Copy) pub struct Finished { pub index: u64, pub sequence: u64, pub value: u64, }
+brt_workers.Group | @derive(Copy) pub struct Group { pub first: u64, pub stride: u64, pub end: u64 }
+brt_workers.Plan | @derive(Copy) pub struct Plan { pub workers: u64, pub reason: Reason, }
+brt_workers.Reason | @derive(Copy) pub enum Reason { Ready, Empty, Limited, Insufficient, Invalid }
+brt_workers.advance | pub fn advance(g: Group, current: u64) -> Option<u64>
+brt_workers.capacity | pub fn capacity() -> Capacity needs { std.tasks.Tasks }
+brt_workers.checked_run | pub fn checked_run(items: u64, workers: u64, job: |u64| -> bool from {}) -> Option<Counts> needs { std.tasks.Tasks }
+brt_workers.collect | pub fn collect<T: std.Portable>(channel: std.sync.Channel<T>, count: u64) -> Vec<T>
+brt_workers.group | pub fn group(items: u64, workers: u64, slot: u64) -> Option<Group>
+brt_workers.plan | pub fn plan(c: Capacity, requested: u64, reserve: u64, endpoints: u64, fixed: bool) -> Plan
+host.__atomic_load_1 | (p: u64, order: u64) -> u64
+host.__atomic_load_2 | (p: u64, order: u64) -> u64
+host.__atomic_load_4 | (p: u64, order: u64) -> u64
+host.__atomic_load_8 | (p: u64, order: u64) -> u64
+host.__atomic_store_1 | (p: u64, value: u64, order: u64) -> u64
+host.__atomic_store_2 | (p: u64, value: u64, order: u64) -> u64
+host.__atomic_store_4 | (p: u64, value: u64, order: u64) -> u64
+host.__atomic_store_8 | (p: u64, value: u64, order: u64) -> u64
+host.__cxa_atexit | (f: u64, arg: u64, dso: u64) -> u64
+host.__cxa_finalize | (dso: u64) -> u64
+host.__errno_location | () -> u64
+host.__register_atfork | (pre: u64, par: u64, chi: u64, dso: u64) -> u64
+host._exit | (status: u64) -> u64
+host.accept | (a0: u64,a1: u64,a2: u64) -> u64
+host.access | (a0: u64,a1: u64) -> u64
+host.atexit | (f: u64) -> u64
+host.bcmp | (a: u64, b: u64, n: u64) -> u64
+host.bf_entry | (stack: u64) -> u64
+host.bf_worker | () -> u64
+host.bind | (a0: u64,a1: u64,a2: u64) -> u64
+host.calloc | (count: u64, size: u64) -> u64
+host.ceil | (x: f64) -> f64
+host.cfgetispeed | (p: u64) -> u64
+host.cfgetospeed | (p: u64) -> u64
+host.chdir | (a0: u64) -> u64
+host.clock_gettime | (c: u64, p: u64) -> u64
+host.close | (a0: u64) -> u64
+host.connect | (a0: u64,a1: u64,a2: u64) -> u64
+host.dlclose | (handle: u64) -> u64
+host.dlerror | () -> u64
+host.dlopen | (path: u64, flags: u64) -> u64
+host.dlsym | (handle: u64, symbol: u64) -> u64
+host.dprintf | (fd: u64, fmt: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> u64
+host.dup2 | (a0: u64,a1: u64) -> u64
+host.epoll_create1 | (a0: u64) -> u64
+host.epoll_ctl | (a0: u64,a1: u64,a2: u64,a3: u64) -> u64
+host.epoll_wait | (a0: u64,a1: u64,a2: u64,a3: u64) -> u64
+host.eventfd | (a0: u64,a1: u64) -> u64
+host.execv | (path: u64, argv: u64) -> u64
+host.execve | (path: u64, argv: u64, env: u64) -> u64
+host.fchmod | (a0: u64,a1: u64) -> u64
+host.fcntl | (a0: u64,a1: u64,a2: u64) -> u64
+host.fdatasync | (a0: u64) -> u64
+host.fflush | (stream: u64) -> u64
+host.flock | (a0: u64,a1: u64) -> u64
+host.floor | (x: f64) -> f64
+host.fmod | (x: f64, y: f64) -> f64
+host.fork | () -> u64
+host.free | (p: u64) -> u64
+host.freeaddrinfo | (head: u64) -> u64
+host.fstat | (a0: u64,a1: u64) -> u64
+host.fstatat | (a0: u64,a1: u64,a2: u64,a3: u64) -> u64
+host.fsync | (a0: u64) -> u64
+host.ftruncate | (a0: u64,a1: u64) -> u64
+host.getaddrinfo | (node: u64, service: u64, hints: u64, result: u64) -> u64
+host.getauxval | (key: u64) -> u64
+host.getentropy | (p: u64, n: u64) -> u64
+host.getenv | (key: u64) -> u64
+host.getpagesize | () -> u64
+host.getpeername | (fd: u64, addr: u64, size: u64) -> u64
+host.getpid | () -> u64
+host.getppid | () -> u64
+host.getrlimit | (r: u64, p: u64) -> u64
+host.getrusage | (who: u64, usage: u64) -> u64
+host.getsockname | (a0: u64,a1: u64,a2: u64) -> u64
+host.getsockopt | (a0: u64,a1: u64,a2: u64,a3: u64,a4: u64) -> u64
+host.getuid | () -> u64
+host.inet_ntop | (family: u64, src: u64, dst: u64, size: u64) -> u64
+host.ioctl | (a0: u64,a1: u64,a2: u64) -> u64
+host.isatty | (fd: u64) -> u64
+host.kill | (pid: u64, sig: u64) -> u64
+host.link | (a0: u64,a1: u64) -> u64
+host.linkat | (a0: u64,a1: u64,a2: u64,a3: u64,a4: u64) -> u64
+host.listen | (a0: u64,a1: u64) -> u64
+host.lseek | (a0: u64,a1: u64,a2: u64) -> u64
+host.lstat | (a0: u64,a1: u64) -> u64
+host.madvise | (a0: u64,a1: u64,a2: u64) -> u64
+host.malloc | (n: u64) -> u64
+host.memchr | (p: u64, v: u64, n: u64) -> u64
+host.memcmp | (a: u64, b: u64, n: u64) -> u64
+host.memcpy | (dst: u64, src: u64, n: u64) -> u64
+host.memfd_create | (name: u64, flags: u64) -> u64
+host.memmove | (dst: u64, src: u64, n: u64) -> u64
+host.memset | (dst: u64, v: u64, n: u64) -> u64
+host.mkdir | (a0: u64,a1: u64) -> u64
+host.mkdirat | (a0: u64,a1: u64,a2: u64) -> u64
+host.mmap | (a0: u64,a1: u64,a2: u64,a3: u64,a4: u64,a5: u64) -> u64
+host.mprotect | (a0: u64,a1: u64,a2: u64) -> u64
+host.munmap | (a0: u64,a1: u64) -> u64
+host.nanosleep | (p: u64, q: u64) -> u64
+host.open | (a0: u64,a1: u64,a2: u64) -> u64
+host.openat | (a0: u64,a1: u64,a2: u64,a3: u64) -> u64
+host.pipe | (a0: u64) -> u64
+host.pipe2 | (a0: u64,a1: u64) -> u64
+host.poll | (a0: u64,a1: u64,a2: u64) -> u64
+host.posix_memalign | (out: u64, alignment: u64, n: u64) -> u64
+host.posix_spawn_file_actions_adddup2 | (p: u64, a: u64, b: u64) -> u64
+host.posix_spawn_file_actions_addopen | (p: u64, fd: u64, path: u64, flags: u64, mode: u64) -> u64
+host.posix_spawn_file_actions_destroy | (p: u64) -> u64
+host.posix_spawn_file_actions_init | (p: u64) -> u64
+host.posix_spawnattr_destroy | (p: u64) -> u64
+host.posix_spawnattr_init | (p: u64) -> u64
+host.posix_spawnattr_setflags | (p: u64, flags: u64) -> u64
+host.posix_spawnattr_setpgroup | (p: u64, group: u64) -> u64
+host.posix_spawnattr_setsigdefault | (p: u64, mask: u64) -> u64
+host.posix_spawnattr_setsigmask | (p: u64, mask: u64) -> u64
+host.posix_spawnp | (pid: u64, file: u64, actions: u64, attr: u64, argv: u64, env: u64) -> u64
+host.prctl | (op: u64, a: u64, b: u64, c: u64, d: u64) -> u64
+host.pread | (a0: u64,a1: u64,a2: u64,a3: u64) -> u64
+host.pthread_atfork | (pre: u64, par: u64, chi: u64) -> u64
+host.pthread_attr_destroy | (p: u64) -> u64
+host.pthread_attr_init | (p: u64) -> u64
+host.pthread_attr_setguardsize | (p: u64, n: u64) -> u64
+host.pthread_attr_setstacksize | (p: u64, n: u64) -> u64
+host.pthread_create | (out: u64, attr: u64, worker: u64, arg: u64) -> u64
+host.pthread_detach | (t: u64) -> u64
+host.pthread_getcpuclockid | (t: u64, out: u64) -> u64
+host.pthread_getspecific | (key: u64) -> u64
+host.pthread_join | (t: u64, ret: u64) -> u64
+host.pthread_key_create | (out: u64, destructor: u64) -> u64
+host.pthread_self | () -> u64
+host.pthread_setname_np | (thread: u64, name: u64) -> u64
+host.pthread_setspecific | (key: u64, value: u64) -> u64
+host.pthread_sigmask | (h: u64, p: u64, old: u64) -> u64
+host.pwrite | (a0: u64,a1: u64,a2: u64,a3: u64) -> u64
+host.raise | (sig: u64) -> u64
+host.read | (a0: u64,a1: u64,a2: u64) -> u64
+host.readlink | (a0: u64,a1: u64,a2: u64) -> u64
+host.readv | (a0: u64,a1: u64,a2: u64) -> u64
+host.realloc | (p: u64, n: u64) -> u64
+host.recv | (a0: u64,a1: u64,a2: u64,a3: u64) -> u64
+host.recvfrom | (fd: u64, buf: u64, len: u64, flags: u64, addr: u64, size: u64) -> u64
+host.recvmmsg | (fd: u64, messages: u64, count: u64, flags: u64, timeout: u64) -> u64
+host.recvmsg | (fd: u64, msg: u64, flags: u64) -> u64
+host.rename | (old: u64, new: u64) -> u64
+host.renameat | (a0: u64,a1: u64,a2: u64,a3: u64) -> u64
+host.rmdir | (a0: u64) -> u64
+host.sched_getaffinity | (pid: u64, n: u64, p: u64) -> u64
+host.sched_setaffinity | (pid: u64, size: u64, mask: u64) -> u64
+host.sched_yield | () -> u64
+host.select | (a0: u64,a1: u64,a2: u64,a3: u64,a4: u64) -> u64
+host.send | (a0: u64,a1: u64,a2: u64,a3: u64) -> u64
+host.sendfile | (out_fd: u64, in_fd: u64, offset: u64, count: u64) -> u64
+host.sendmmsg | (fd: u64, messages: u64, count: u64, flags: u64) -> u64
+host.sendmsg | (fd: u64, msg: u64, flags: u64) -> u64
+host.sendto | (a0: u64,a1: u64,a2: u64,a3: u64,a4: u64,a5: u64) -> u64
+host.setpgid | (pid: u64, pg: u64) -> u64
+host.setsid | () -> u64
+host.setsockopt | (a0: u64,a1: u64,a2: u64,a3: u64,a4: u64) -> u64
+host.shutdown | (a0: u64,a1: u64) -> u64
+host.sigaction | (sig: u64, p: u64, old: u64) -> u64
+host.sigaddset | (p: u64, s: u64) -> u64
+host.sigaltstack | (p: u64, old: u64) -> u64
+host.sigdelset | (p: u64, s: u64) -> u64
+host.sigemptyset | (p: u64) -> u64
+host.sigfillset | (p: u64) -> u64
+host.sigismember | (p: u64, s: u64) -> u64
+host.signal | (sig: u64, handler: u64) -> u64
+host.signalfd | (fd: u64, p: u64, flags: u64) -> u64
+host.sigpending | (p: u64) -> u64
+host.sigprocmask | (h: u64, p: u64, old: u64) -> u64
+host.sigtimedwait | (p: u64, info: u64, timeout: u64) -> u64
+host.sigwait | (p: u64, out: u64) -> u64
+host.socket | (a0: u64,a1: u64,a2: u64) -> u64
+host.socketpair | (domain: u64, kind: u64, protocol: u64, pair: u64) -> u64
+host.stat | (a0: u64,a1: u64) -> u64
+host.strcmp | (a: u64, b: u64) -> u64
+host.strlen | (p: u64) -> u64
+host.strncmp | (a: u64, b: u64, n: u64) -> u64
+host.strnlen | (p: u64, n: u64) -> u64
+host.syscall | (n: u64,a: u64,b: u64,c: u64,d: u64,e: u64,f: u64) -> u64
+host.sysconf | (key: u64) -> u64
+host.tcflush | (fd: u64, selector: u64) -> u64
+host.tcgetattr | (fd: u64, p: u64) -> u64
+host.tcsetattr | (fd: u64, action: u64, p: u64) -> u64
+host.timerfd_create | (clock: u64, flags: u64) -> u64
+host.timerfd_gettime | (fd: u64, value: u64) -> u64
+host.timerfd_settime | (fd: u64, flags: u64, value: u64, old: u64) -> u64
+host.trunc | (x: f64) -> f64
+host.umask | (mask: u64) -> u64
+host.uname | (p: u64) -> u64
+host.unlink | (a0: u64) -> u64
+host.unlinkat | (a0: u64,a1: u64,a2: u64) -> u64
+host.usleep | (us: u64) -> u64
+host.waitpid | (pid: u64, status: u64, flags: u64) -> u64
+host.write | (a0: u64,a1: u64,a2: u64) -> u64
+host.writev | (a0: u64,a1: u64,a2: u64) -> u64

@@ -55,9 +55,7 @@ priv fn file_submit(mut f: FileQueue, fd: i32, offset: u64, data: [u8], size: u6
  }
  let id = f.next
  f.next += 1
- let index = tail & word(f.queue.sqmask)
- let sqe = f.queue.sqes + index.to_u64()*64
- for j in 0u64..8u64 { wide(sqe+j*8,0) }
+ let (index, sqe) = sqe_prepare(f.queue,tail)
  // IORING_OP_READ, WRITE and FSYNC. DATASYNC uses fsync_flags bit 0.
  put(sqe,if kind == 0 { 22 } else if kind == 1 { 23 } else { 3 })
  put(sqe+4,owned.to_u32())
@@ -67,8 +65,7 @@ priv fn file_submit(mut f: FileQueue, fd: i32, offset: u64, data: [u8], size: u6
   put(sqe+24,size.to_u32())
  } else if kind == 3 { put(sqe+28,1) }
  wide(sqe+32,id)
- put(f.queue.array+index.to_u64()*4,index)
- release(f.queue.sqtail,tail.wrapping_add(1))
+ sqe_publish(f.queue,tail,index)
  match try submit_one(f.queue,tail) {
   .Err(e) => { closefd(owned.to_u64()); fail e },
   .Ok(_) => (),
@@ -161,7 +158,7 @@ pub fn FileQueue.drain_until(mut f: FileQueue, deadline: u64) -> bool
   if !pending { return true }
   let now = std.perf.now_ns()
   if now >= deadline { return false }
-  if Linux.call(7,pollfd,1,std.num.min(10,(deadline-now-1)/1000000+1),0,0,0) < 0 {
+  if Linux.call(7,pollfd,1,std.num.min(10, std.sys.poll_timeout_ms(.Some(deadline - now)).to_u64()),0,0,0) < 0 {
    let e = err()
    if !(e is .Os { code: 4 }) { fail e }
   }
@@ -198,23 +195,4 @@ pub fn FileQueue.close(move f: FileQueue) needs { Linux, std.Unsafe } fails { Er
  Linux.free(slots)
  if failure is .Some(e) { fail e }
  closed?
-}
-
-test "failed file drain releases pending descriptors but preserves reused numbers" {
- provide { Linux, std.Unsafe } {
-  let p = Linux.alloc(2,40)
-  assert p != 0
-  defer Linux.free(p)
-  let submitted = Linux.call(290,0,0x80800,0,0,0,0)
-  let reused = Linux.call(290,0,0x80800,0,0,0,0)
-  assert submitted >= 0 && reused >= 0
-  defer closefd(reused.to_u64())
-  put(p+8,1)
-  wide(p+16,submitted.to_u64())
-  put(p+48,2)
-  wide(p+56,reused.to_u64())
-  close_submitted_files(p,2)
-  assert Linux.call(72,submitted.to_u64(),1,0,0,0,0) < 0
-  assert Linux.call(72,reused.to_u64(),1,0,0,0,0) >= 0
- }
 }

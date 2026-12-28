@@ -1,0 +1,148 @@
+namespace brt_asyncio
+
+priv fn fixed_complete(mut f: FixedQueue) -> Option<FixedCompletion> needs { std.Unsafe } fails { Error } {
+    loop {
+        let head = acquire(f.queue.cqhead)
+        if head == acquire(f.queue.cqtail) { return .None }
+        let c = f.queue.cqes + (head & word(f.queue.cqmask)).to_u64()*16
+        let id = get64(c)
+        let result = std.ffi.Ptr.from_raw<i32>(c+8).read().to_i64()
+        if id == 0 {
+            if f.controls == 0 { fail Error.Protocol }
+            f.controls -= 1
+            release(f.queue.cqhead,head.wrapping_add(1))
+            continue
+        }
+        for i in 0u32..f.count {
+            let s = fixed_slot(f,i)
+            if word(s+8) == 2 && get64(s+40) == id {
+                if (word(s+12) & 1) != 0 {
+                    let n = if result > 0 { std.num.min(result.to_u64(),get64(s+32)) } else { 0u64 }
+                    wide(s+24,n)
+                }
+                wide(s+16,result.to_u64())
+                put(s+8,3)
+                release(f.queue.cqhead,head.wrapping_add(1))
+                return .Some(FixedCompletion { buffer: FixedBuffer { owner: f.owner, owner_hi: f.owner_hi, index: i, generation: get64(s) }, result })
+            }
+        }
+        fail Error.Protocol
+    }
+    .None
+}
+
+/// Poll one completion. Waiting may block indefinitely. Results remain
+/// reserved until recycle, including failed and short operations.
+pub fn FixedQueue.poll(mut f: FixedQueue, wait: bool) -> Option<FixedCompletion>
+    needs { Linux, std.Unsafe } fails { Error } {
+    for i in 0u32..f.count {
+        let s = fixed_slot(f,i)
+        if word(s+8) == 3 {
+            put(s+8,4)
+            return .Some(FixedCompletion { buffer: FixedBuffer { owner: f.owner, owner_hi: f.owner_hi, index: i, generation: get64(s) }, result: get64(s+16).to_i64() })
+        }
+    }
+    loop {
+        let c = fixed_complete(mut f)?
+        if c is .Some(done) {
+            put(fixed_slot(f,done.buffer.index)+8,4)
+            return .Some(done)
+        }
+        let pending = f.controls != 0
+        for i in 0u32..f.count { if word(fixed_slot(f,i)+8) == 2 { pending = true } }
+        if !pending { return .None }
+        let r = Linux.call(426,f.queue.fd,0,if wait { 1u64 } else { 0u64 },if wait { 1u64 } else { 0u64 },0,0)
+        if r < 0 {
+            let e = err()
+            if !(e is .Os { code: 4 }) { fail e }
+        }
+        if !wait {
+            let c = fixed_complete(mut f)?
+            if c is .Some(done) { put(fixed_slot(f,done.buffer.index)+8,4) }
+            return c
+        }
+    }
+    .None
+}
+
+/// Return a reserved or completed buffer to the pool. Submitted buffers cannot
+/// be recycled until their original completion is observed.
+pub fn FixedQueue.recycle(mut f: FixedQueue, b: FixedBuffer) needs { std.Unsafe } fails { Error } {
+    if !valid_buffer(f,b) { fail Error.Invalid }
+    let s = fixed_slot(f,b.index)
+    if word(s+8) == 2 { fail Error.Busy }
+    put(s+8,0)
+}
+
+/// Wait until the deadline in monotonic nanoseconds. True means no kernel
+/// operations remain; completions are retained for poll. False leaves all
+/// ownership with the caller, who can retry.
+pub fn FixedQueue.drain_until(mut f: FixedQueue, deadline: u64) -> bool
+    needs { Linux, std.Unsafe } fails { Error } {
+    let pollfd = 0u64
+    defer { if pollfd != 0 { Linux.free(pollfd) } }
+    loop {
+        let r = Linux.call(426,f.queue.fd,0,0,1,0,0)
+        if r < 0 {
+            let e = err()
+            if !(e is .Os { code: 4 }) { fail e }
+        }
+        while (fixed_complete(mut f)?).is_some() { }
+        let pending = f.controls != 0
+        for i in 0u32..f.count { if word(fixed_slot(f,i)+8) == 2 { pending = true } }
+        if !pending { return true }
+        let now = std.perf.now_ns()
+        if now >= deadline { return false }
+        if pollfd == 0 {
+            pollfd = Linux.alloc(1,8)
+            if pollfd == 0 { fail err() }
+            put(pollfd,f.queue.fd.to_u32())
+            put(pollfd+4,1)
+        }
+        let ms = std.num.min(10, std.sys.poll_timeout_ms(.Some(deadline - now)).to_u64())
+        let result = Linux.call(7,pollfd,1,ms,0,0,0)
+        if result < 0 {
+            let e = err()
+            if !(e is .Os { code: 4 }) { fail e }
+        }
+    }
+    false
+}
+
+/// Blocking close drains submitted operations. On an unrecoverable ring
+/// failure, retain the buffer allocation because the kernel may still own it.
+pub fn FixedQueue.close(move f: FixedQueue) needs { Linux, std.Unsafe } fails { Error } {
+    let failure: Option<Error> = .None
+    loop {
+        let pending = f.controls != 0
+        for i in 0u32..f.count { if word(fixed_slot(f,i)+8) == 2 { pending = true } }
+        if !pending { break }
+        match try f.poll(true) {
+            .Ok(_) => (),
+            .Err(e) => {
+                failure = .Some(e)
+                break
+            },
+        }
+    }
+    if failure is .None {
+        if f.files != 0 {
+            match try register_op(f.queue,3,0,0) {
+                .Ok(_) => (),
+                .Err(e) => { failure = .Some(e) },
+            }
+        }
+        match try register_op(f.queue,1,0,0) {
+            .Ok(_) => (),
+            .Err(e) => { if failure is .None { failure = .Some(e) } },
+        }
+    }
+    let FixedQueue { queue, memory, slots, .. } = move f
+    match try queue.close() {
+        .Ok(_) => (),
+        .Err(e) => { if failure is .None { failure = .Some(e) } },
+    }
+    Linux.free(slots)
+    if failure is .None { Linux.free(memory) }
+    if failure is .Some(e) { fail e }
+}

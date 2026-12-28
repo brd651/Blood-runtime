@@ -1,8 +1,8 @@
-# blood-runtime 1.15 compatibility
+# Blood-runtime-ext 2.0 compatibility
 
 The 28 library manifests share the runtime version. The source contract covers the documented Blood APIs on Linux x86-64 with 4 KiB pages and the latest stable Blood release pinned in [workspace.blood](../workspace.blood). Build every application and its dependencies with the same Blood compiler and standard library. Rebuild from source when changing the compiler or host. Keep the supplied host object with the build identified in the Linux kit's `prebuilt/build.json`.
 
-Version 1.1 retains the 1.0 declarations, service bindings and package requirements. Rebuild to pick up the new queue storage. Callers that used failure of `Queue.new(16)` or `MultiQueue.new(16)` as a size guard should enforce their own limit. The maximum is now 1,048,576. The new `brt_numa` package is independent of the CPU planner.
+This major release changes the coordinator namespace and replaces several wrappers with public Blood APIs. See [migration](migration.md) for the 1.15 to 2.0 changes. Earlier snapshots remain historical records. Version 2 has an independent baseline.
 
 ## Compiler policy
 
@@ -29,7 +29,9 @@ Use one compiler for development, tests and release qualification. Before starti
 
 ## Release checks
 
-Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). Each minor records its own additions. See the [1.15 API additions](api-1.15.txt) and [manifest additions](manifests-1.15.txt). An empty file means that contract is unchanged. Even when recording additions, the checker rejects changes to any previous contract. The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. The [manifest snapshot](manifests-1.0.txt) also records runtime capabilities, FFI symbol requirements, local dependencies and their capability and FFI grants. Library versions must match VERSION, allowing lockstep patch releases. Test-only capabilities and formatting or list ordering are excluded. Run `python3 tests/test_api.py` for parser and negative regression checks. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on the pinned compiler.
+Run `make api` to compare declarations, effects, host exports and [package permissions](manifests-2.0.txt) against the [2.0 API snapshot](api-2.0.txt). The compiler supplies the declarations. The manifest check distinguishes path dependencies from official Blood packages. It records runtime capabilities, explicit FFI grants and symbol lists. The release inventory includes the official dependency lock. Each later minor release records its additions while preserving earlier 2.x entries.
+
+Use `python3 tests/api.py --write` only after reviewing intentional API changes. Check the diff and run `make api` again with the pinned compiler.
 
 `make verify` checks the API, both scheduler widths, ordinary programs, the native host and the static ELF files. The link audit checks that the generated x86-64 ring code still has 32-bit index transfers and ordering fences. This check is specific to the pinned compiler. It cannot establish correctness on other processors or compilers.
 

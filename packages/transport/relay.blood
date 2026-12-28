@@ -1,0 +1,49 @@
+namespace brt_transport
+
+/// A bounded, caller-driven socket-to-socket splice relay. Both sockets must
+/// be nonblocking and remain open until close. No payload enters user memory.
+pub linear struct Relay {
+ priv read_pipe: i32, priv write_pipe: i32, priv source: i32, priv destination: i32,
+ priv queued: u64, priv eof: bool, priv limit: u64
+}
+pub fn Relay.open(source: i32, destination: i32, limit: u64) -> Relay
+ needs { Linux, std.Unsafe } fails { Error } {
+ if source < 0 || destination < 0 || limit == 0 || limit > 1048576 { fail Error.Invalid }
+ let p = Linux.alloc(1,8)
+ if p == 0 { fail os_error() }
+ defer Linux.free(p)
+ if Linux.call(293,p,0x80800,0,0,0,0) < 0 { fail os_error() }
+ Relay { read_pipe: std.ffi.Ptr.from_raw<i32>(p).read(),
+  write_pipe: std.ffi.Ptr.from_raw<i32>(p+4).read(), source, destination, queued: 0, eof: false, limit }
+}
+pub struct Progress { pub received: u64, pub sent: u64, pub pending: u64, pub finished: bool }
+/// Arrange SIGPIPE handling before splicing to a socket with a closed peer.
+pub fn Relay.step(mut r: Relay, budget: u64) -> Progress needs { Linux, std.Unsafe } fails { Error } {
+ let received = 0u64
+ let sent = 0u64
+ let flags = 3u64 // SPLICE_F_MOVE | SPLICE_F_NONBLOCK
+ if !r.eof && r.queued < r.limit && budget > 0 {
+  let n = Linux.call(275,r.source.to_u64(),0,r.write_pipe.to_u64(),0,
+    std.num.min(budget,r.limit-r.queued),flags)
+  if n < 0 {
+   // errno is inspected by caller-independent helper below
+   let e = errno_code()
+   if e != 11 && e != 4 { fail Error.Os { code: e } }
+  } else if n == 0 { r.eof = true }
+  else { received = n.to_u64(); r.queued += received }
+ }
+ if r.queued > 0 {
+  let n = Linux.call(275,r.read_pipe.to_u64(),0,r.destination.to_u64(),0,
+    std.num.min(budget,r.queued),flags)
+  if n < 0 {
+   let e = errno_code()
+   if e != 11 && e != 4 { fail Error.Os { code: e } }
+  } else { sent = n.to_u64(); r.queued -= sent }
+ }
+ Progress { received, sent, pending: r.queued, finished: r.eof && r.queued == 0 }
+}
+priv fn errno_code() -> i32 needs { Linux, std.Unsafe } { std.ffi.Ptr.from_raw<i32>(Linux.errno()).read() }
+pub fn Relay.close(move r: Relay) needs { Linux } {
+ let Relay { read_pipe, write_pipe, .. } = move r
+ close_fd(read_pipe); close_fd(write_pipe)
+}

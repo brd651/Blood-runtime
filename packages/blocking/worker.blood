@@ -1,0 +1,85 @@
+namespace brt_blocking
+
+priv fn empty() -> Slot {
+ Slot { state: 0, generation: 0, fd: -1, buffer: 0, size: 0, offset: 0, kind: 0, cancelled: false, result: 0 }
+}
+priv fn os_error() -> Error needs { Native, std.Unsafe } {
+ Error.Os { code: std.ffi.Ptr.from_raw<i32>(Native.errno()).read() }
+}
+priv fn closefd(fd: i32) needs { Native } {
+ if fd >= 0 { let _ = Native.call(3,fd.to_u64(),0,0,0,0,0) }
+}
+// A single immutable u64 containing 1 is shared by all signal writers.
+priv fn signal(fd: i32, value: u64) -> bool needs { Native, std.Unsafe } {
+ loop {
+  let rc = Native.call(1,fd.to_u64(),value,8,0,0,0)
+  if rc == 8 { return true }
+  let e = os_error()
+  if e is .Os { code: 4 } { continue }
+  if e is .Os { code: 11 } { return true }
+  return false
+ }
+ false
+}
+priv fn run_job(s: Slot) -> i64 needs { Native } {
+ let rc = if s.kind == 0 {
+  Native.call(17,s.fd.to_u64(),s.buffer,s.size,s.offset,0,0)
+ } else if s.kind == 1 {
+  Native.call(18,s.fd.to_u64(),s.buffer,s.size,s.offset,0,0)
+ } else if s.kind == 4 {
+  Native.call(0,s.fd.to_u64(),s.buffer,s.size,0,0,0)
+ } else {
+  Native.call(if s.kind == 2 { 74 } else { 75 },s.fd.to_u64(),0,0,0,0,0)
+ }
+ // A failed libc syscall returns -1. The worker does not share errno
+ // across threads; callers receive -1 for a failed operation.
+ rc
+}
+priv fn worker_signal(fd: i32, value: u64) needs { Native } {
+ for _ in 0u64..8u64 {
+  if Native.call(1,fd.to_u64(),value,8,0,0,0) == 8 { return }
+ }
+}
+priv fn worker(move w: Worker) -> u64 needs { Native } {
+ let Worker { inner, work, scratch } = move w
+ let count = 0u64
+ loop {
+  let rc = Native.call(0,work.to_u64(),scratch,8,0,0,0)
+  if rc < 0 { continue }
+  if rc == 0 { break }
+  let picked: (bool,u32,Option<Slot>) = std.sync.Shared.with_mutex(inner) { mut s =>
+   let index = 0u32
+   let generation = 0xffffffffffffffffu64
+   let found = false
+   for i in 0u64..s.slots.len() {
+    if s.slots[i].state == 1 && s.slots[i].generation < generation {
+     index = i.to_u32()
+     generation = s.slots[i].generation
+     found = true
+    }
+   }
+   if !found { return (s.closing, 0u32, .None) }
+   let job = s.slots[index.to_u64()]
+   s.slots[index.to_u64()].state = 2
+   (false,index,.Some(job))
+  }
+  let (stop,index,job) = picked
+  if stop { break }
+  if job is .Some(s) {
+   let result = if s.cancelled { -125i64 } else { run_job(s) }
+   closefd(s.fd)
+   std.sync.Shared.with_mutex(inner) { mut state =>
+    state.slots[index.to_u64()].result = result
+    state.slots[index.to_u64()].fd = -1
+    state.slots[index.to_u64()].state = 3
+    state.completed += 1
+    if state.slots[index.to_u64()].cancelled { state.cancelled += 1 }
+    worker_signal(state.done,state.signal)
+   }
+   count += 1
+  }
+ }
+ Native.free(scratch)
+ std.sync.Shared.release_mutex(move inner)
+ count
+}

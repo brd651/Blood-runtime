@@ -4,11 +4,11 @@ namespace brt_io
 /// errno so callers can fall back to ordinary datagrams on unsupported hosts.
 pub fn udp_segment_size(socket: Handle, size: u16) needs { Native, std.Unsafe } fails { Error } {
     let option = [size.to_u32()]
-    if Native.setsockopt(socket.fd, 17, 103, option, 4) < 0 { fail error() }
+    if Native.setsockopt(raw(socket), std.os.IPPROTO_UDP, std.os.UDP_SEGMENT, option, 4) < 0 { fail error() }
 }
 pub fn udp_gro(socket: Handle, enabled: bool) needs { Native, std.Unsafe } fails { Error } {
     let option = [if enabled { 1u32 } else { 0u32 }]
-    if Native.setsockopt(socket.fd, 17, 104, option, 4) < 0 { fail error() }
+    if Native.setsockopt(raw(socket), std.os.IPPROTO_UDP, std.os.UDP_GRO, option, 4) < 0 { fail error() }
 }
 
 /// Linux x86-64 cmsghdrs use 8-byte alignment. Reject malformed lengths.
@@ -49,7 +49,7 @@ pub fn parse_ancillary(bytes: [u8], flags: i32) -> Ancillary fails { Error } {
 /// Enable Linux nanosecond receive timestamps (CLOCK_REALTIME).
 pub fn timestamp_ns(socket: Handle, enabled: bool) needs { Native, std.Unsafe } fails { Error } {
     let option = [if enabled { 1u32 } else { 0u32 }]
-    if Native.setsockopt(socket.fd, 1, 35, option, 4) < 0 { fail error() }
+    if Native.setsockopt(raw(socket), 1, 35, option, 4) < 0 { fail error() }
 }
 
 // recvmsg installs SCM_RIGHTS descriptors even when ancillary parsing fails.
@@ -93,7 +93,7 @@ pub fn receive_metadata(socket: Handle, mut data: [u8]) -> (u64, i32, Ancillary)
     std.bytes.store_u64_le_slice(mut header, 64, data.len())
     loop {
         std.bytes.store_u64_le_slice(mut header, 40, 128)
-        let n = Native.recvmsg(socket.fd,p,0x40000040) // MSG_CMSG_CLOEXEC | MSG_DONTWAIT
+        let n = Native.recvmsg(raw(socket),p,0x40000040) // MSG_CMSG_CLOEXEC | MSG_DONTWAIT
         if n >= 0 {
             // Hide the internal close-on-exec request from public message flags.
             let flags = (std.bytes.load_u32_le(header,48) & 0xbfffffffu32).to_i32()

@@ -5,7 +5,7 @@ priv fn fd_count() -> u64 needs { std.sys.Fs } {
     entries.len()
 }
 
-priv fn cycle() -> bool needs { brt_events.Native, brt_io.Native, std.Unsafe } {
+priv fn cycle() -> bool needs { std.os.Libc, brt_events.Native, brt_io.Native, std.Unsafe } {
     let poller = brt_events.Poller.new(4) catch { _ => return false }
     defer brt_events.Poller.close(move poller)
     let wake = brt_events.Wake.new() catch { _ => return false }
@@ -90,7 +90,7 @@ priv fn failed_poll() -> bool needs { brt_events.Native, std.Unsafe } {
     false
 }
 
-priv fn failed_pair() -> bool needs { brt_io.Native, std.Unsafe } {
+priv fn failed_pair() -> bool needs { std.os.Libc, brt_io.Native, std.Unsafe } {
     let (a,b) = brt_io.datagram_pair() catch { e => {
         return e is .Os { code: 24 }
     } }
@@ -106,7 +106,7 @@ priv fn recovered_wake() -> bool needs { brt_events.Native, std.Unsafe } {
     (w.drain() catch { _ => return false }) == 1
 }
 
-priv fn check_exhausted() -> bool needs { brt_events.Native, brt_io.Native, std.Unsafe } {
+priv fn check_exhausted() -> bool needs { std.os.Libc, brt_events.Native, brt_io.Native, std.Unsafe } {
     let w = failed_wake()
     let t = failed_timer()
     let p = failed_poll()
@@ -114,7 +114,7 @@ priv fn check_exhausted() -> bool needs { brt_events.Native, brt_io.Native, std.
     w && t && p && s
 }
 
-priv fn exhaust() -> (bool, bool) needs { FaultFd, brt_events.Native, brt_io.Native, std.Unsafe } {
+priv fn exhaust() -> (bool, bool) needs { std.os.Libc, FaultFd, brt_events.Native, brt_io.Native, std.Unsafe } {
     let handles: Vec<i32> = []
     let exhausted = false
     for _ in 0..4096 {

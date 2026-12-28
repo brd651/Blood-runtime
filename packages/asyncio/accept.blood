@@ -24,16 +24,13 @@ pub fn Acceptor.open(listener: i32, depth: u32) -> Acceptor needs { Linux, std.U
 priv fn accept_submit(q: Queue, fd: i32) needs { Linux, std.Unsafe } fails { Error } {
     let tail = acquire(q.sqtail)
     if tail.wrapping_sub(acquire(q.sqhead)) >= q.entries { fail Error.Busy }
-    let index = tail & word(q.sqmask)
-    let sqe = q.sqes + index.to_u64()*64
-    for j in 0u64..8u64 { wide(sqe+j*8,0) }
+    let (index, sqe) = sqe_prepare(q,tail)
     byte_put(sqe,13) // IORING_OP_ACCEPT
     half_put(sqe+2,1) // IORING_ACCEPT_MULTISHOT
     put(sqe+4,fd.to_u32())
     put(sqe+28,0x80800) // SOCK_NONBLOCK | SOCK_CLOEXEC
     wide(sqe+32,1)
-    put(q.array+index.to_u64()*4,index)
-    release(q.sqtail,tail.wrapping_add(1))
+    sqe_publish(q,tail,index)
     submit_one(q,tail)?
 }
 pub fn Acceptor.start(mut a: Acceptor) needs { Linux, std.Unsafe } fails { Error } {
@@ -131,38 +128,4 @@ pub fn Acceptor.close(move a: Acceptor) needs { Linux, std.Unsafe } fails { Erro
     let Acceptor { ring, .. } = move a
     match try ring.close() { .Err(e) => { if failure is .None { failure = .Some(e) } }, .Ok(_) => () }
     if failure is .Some(e) { fail e }
-}
-
-test "accept multishot flag and cancellation decoding" {
-    assert has_more(2) && !has_more(0)
-}
-
-test "accept cleanup closes queued sockets and ignores cancellation results" {
-    provide { Linux, std.Unsafe } {
-        let p = Linux.alloc(1,48)
-        assert p != 0
-        defer Linux.free(p)
-        let metadata = Linux.alloc(1,40)
-        assert metadata != 0
-        let q = empty_queue(metadata,1)
-        defer { let _ = try q.close() }
-        let client = Linux.call(290,0,0x80800,0,0,0,0)
-        let unrelated = Linux.call(290,0,0x80800,0,0,0,0)
-        assert client >= 0 && unrelated >= 0
-        defer closefd(unrelated.to_u64())
-        q.cqhead = p
-        q.cqtail = p+4
-        q.cqmask = p+8
-        q.cqes = p+16
-        put(p+4,2)
-        put(p+8,1)
-        wide(p+16,1)
-        put(p+24,client.to_u32())
-        wide(p+32,2)
-        put(p+40,unrelated.to_u32())
-        close_visible_accepts(q)
-        assert acquire(q.cqhead) == 2
-        assert Linux.call(72,client.to_u64(),1,0,0,0,0) < 0
-        assert Linux.call(72,unrelated.to_u64(),1,0,0,0,0) >= 0
-    }
 }

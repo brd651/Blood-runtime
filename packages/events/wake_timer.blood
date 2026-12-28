@@ -1,0 +1,63 @@
+namespace brt_events
+
+// Counter descriptors are nonblocking and close-on-exec. Wake handles may
+// be shared by borrowing the owner while it remains open.
+pub linear struct Wake { priv fd: i32 }
+pub linear struct Timer { priv fd: i32 }
+pub fn Wake.new() -> Wake needs { Native, std.Unsafe } fails { Error } {
+ let fd = Native.eventfd(0,0x80800)
+ if fd < 0 { fail error() }
+ Wake { fd }
+}
+pub fn Wake.fd(w: Wake) -> i32 { w.fd }
+pub fn Wake.signal(w: Wake) needs { Native, std.Unsafe } fails { Error } {
+ signal_fd(w.fd)?
+}
+// Borrowed descriptor must refer to a live Wake until this call returns.
+pub fn signal_fd(fd: i32) needs { Native, std.Unsafe } fails { Error } {
+ if fd < 0 { fail Error.Invalid }
+ let bytes = [1u8,0,0,0,0,0,0,0]
+ loop {
+  let n = Native.write(fd,bytes,8)
+  if n == 8 { return }
+  let e = error()
+  if e is .Os { code: 4 } { continue }
+  if e is .Os { code: 11 } { return }
+  fail e
+ }
+}
+priv fn drain(fd: i32) -> u64 needs { Native, std.Unsafe } fails { Error } {
+ let bytes = [0u8; 8]
+ loop {
+  let n = Native.read(fd,mut bytes,8)
+  if n == 8 { return std.bytes.load_u64_le(bytes,0) }
+  let e = error()
+  if e is .Os { code: 4 } { continue }
+  if e is .Os { code: 11 } { return 0 }
+  fail e
+ }
+ 0
+}
+pub fn Wake.drain(w: Wake) -> u64 needs { Native, std.Unsafe } fails { Error } { drain(w.fd)? }
+pub fn Wake.close(move w: Wake) needs { Native } { let Wake { fd } = move w; let _ = Native.close(fd) }
+pub fn Timer.new() -> Timer needs { Native, std.Unsafe } fails { Error } {
+ let fd = Native.timerfd(1,0x80800)
+ if fd < 0 { fail error() }
+ Timer { fd }
+}
+pub fn Timer.fd(t: Timer) -> i32 { t.fd }
+// Relative durations in nanoseconds. Zero disarms; interval zero is one-shot.
+pub fn Timer.arm(t: Timer, delay_ns: u64, interval_ns: u64)
+ needs { Native, std.Unsafe } fails { Error } {
+ let p = Native.alloc(1,32)
+ if p == 0 { fail Error.Os { code: 12 } }
+ defer Native.free(p)
+ let words = std.ffi.MutPtr.from_raw<u64>(p)
+ words.write_at(0,interval_ns / 1000000000)
+ words.write_at(1,interval_ns % 1000000000)
+ words.write_at(2,delay_ns / 1000000000)
+ words.write_at(3,delay_ns % 1000000000)
+ if Native.timer_set(t.fd,0,p,0) < 0 { fail error() }
+}
+pub fn Timer.drain(t: Timer) -> u64 needs { Native, std.Unsafe } fails { Error } { drain(t.fd)? }
+pub fn Timer.close(move t: Timer) needs { Native } { let Timer { fd } = move t; let _ = Native.close(fd) }

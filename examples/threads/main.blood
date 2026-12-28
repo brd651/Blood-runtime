@@ -1,9 +1,7 @@
 namespace threads_demo
 
 priv fn work(move id: u64) -> u64 {
-    let count = brt_workers.counter()
-    brt_workers.publish(count, id * 2)
-    brt_workers.read(count)
+    id * 2
 }
 
 pub fn main() -> u8 {

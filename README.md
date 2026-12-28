@@ -1,14 +1,27 @@
-# blood-runtime 1.15.0
+# Blood-runtime-ext
 
-A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
+**Linux x86-64 extensions for Blood 0.0.25** · version 2.0.0
 
-This release includes 28 Blood packages, 37 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+Use the Blood standard library for tasks, threads, files, socket addresses, ordinary networking and synchronization. This workspace adds bounded admission, explicit cancellation and completion ownership, Linux batch I/O, cooperative scheduling, CPU and NUMA placement, and an optional static host.
 
-## What changed in 1.15.0
+Start with the [service example](examples/service/main.blood), the [package index](#use-the-libraries), or the [migration guide](docs/migration.md). The main package is `blood_runtime_ext`. The 27 focused `brt_*` packages can be selected individually.
 
-Keep independent work moving during failures, restrict retries and measure recovery with deterministic failures.
+## Build the workspace
 
-## Milestones
+On Linux x86-64 with 4 KiB pages, install the pinned Blood release and Clang 21. Set `BLOOD` and `BLOOD_CC` to the executable paths. Fetch the locked official `ratelimit` dependency once, then run the checks offline.
+
+~~~sh
+make fetch
+make verify
+~~~
+
+See [build details](#build-from-source), [compatibility](docs/compatibility.md) and [validation](docs/validation.md). Strict kernel qualification is separate from the standard checks.
+
+## What changed in 2.0
+
+The extension now uses standard descriptor owners, socket addresses, the timer heap, rate limiting, byte operations and task workers. Thin forwarding APIs were removed. [Migration](docs/migration.md) covers the breaking changes. The Linux static host remains an optional build target.
+
+## Earlier milestones
 
 | Version | Guide | Example |
 | --- | --- | --- |
@@ -16,7 +29,7 @@ Keep independent work moving during failures, restrict retries and measure recov
 | 0.4.0 | [epoll registrations, eventfd wakeups and monotonic timers](docs/events.md) | [events_demo](examples/events/) |
 | 0.5.0 | [Scatter/gather datagrams, UDP segmentation, receive coalescing and packet timestamps](docs/io.md) | [offload_demo](examples/offload/) |
 | 0.6.0 | [Asynchronous file operations with io_uring and an explicit blocking fallback](docs/asyncio.md) | [asyncio_demo](examples/asyncio/) |
-| 0.7.0 | [Concurrent queues, atomic operations and shared memory mailboxes](docs/atomic.md) | [atomic_demo](examples/atomic/) |
+| 0.7.0 | [Concurrent queues and shared memory mailboxes](docs/atomic.md) | [atomic_demo](examples/atomic/) |
 | 0.8.0 | [CPU placement across permitted CPUs, physical cores and NUMA nodes](docs/topology.md) | [topology_demo](examples/topology/) |
 | 0.9.0 | [Throughput, latency histograms, stress checks and benchmarks](docs/metrics.md) | [profile_demo](examples/profile/) |
 | 1.0.0 | [API compatibility and Linux qualification](docs/compatibility.md) | [release checks](tests/qualify.py) |
@@ -48,7 +61,7 @@ The [relay](docs/relay.md) combines event-driven backpressure with batched datag
 
 ## Run the Linux kit
 
-The Linux archive includes source, the host object and the static examples. From the extracted directory, run these commands.
+A qualified Linux archive includes source, the host object and the static examples. From the extracted directory, run these commands.
 
 ~~~sh
 sha256sum -c SHA256SUMS
@@ -101,6 +114,7 @@ Use the [latest stable Blood release](https://github.com/anomalyco/blood/release
 ~~~sh
 export BLOOD=/absolute/path/to/blood
 export BLOOD_CC=/absolute/path/to/clang-21
+make fetch
 make verify
 ~~~
 
@@ -108,7 +122,7 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 
 | Command | What it does |
 | --- | --- |
-| `make api` | Compare declarations, capabilities, dependency grants, FFI symbols and host signatures with the 1.0 baselines and all reviewed minor releases. |
+| `make api` | Compare declarations, capabilities, dependency grants, FFI symbols and host signatures with the 2.0 baselines and reviewed additions. |
 | `make check` | Type-check the workspace. |
 | `make test` | Check the workspace and run the native tests at scheduler widths one and four. Check interrupted waits in two isolated programs. |
 | `make memory` | Exercise the memory package and demo, verify rejected programs and run the native checks in development and release modes. Blood workers exercise cooperative cancellation and writes to an anonymous memory file. |
@@ -122,6 +136,8 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 | `make package` | Run strict qualification and package the source, memory-only workspace and Linux kit with SHA-256 checksums in `.work/dist/`. |
 | `make smoke` | Match the Linux kit to its qualification record, then check and run the static executables. |
 
+Run `make lint` separately for compiler diagnostics on libraries, tests and demos. It returns a nonzero status on warnings, including catch-all error handling in the demo programs.
+
 Build results go in `.work/<blood-version>/` under `ordinary/` and `static/`, with `bfhost.o`, `links.json` and `linkmaps/` alongside them. Set `BRT_WORK` to override the build directory or `BRT_DIST` for archives. Use separate build directories per compiler.
 
 ## Use the libraries
@@ -129,27 +145,27 @@ Build results go in `.work/<blood-version>/` under `ordinary/` and `static/`, wi
 Copy the selected package directories into a reviewed local workspace. Include them and the application in `workspace.blood`. Add a local path dependency using the package name. Paths are relative to the consumer manifest. The [service manifest](examples/service/package.blood) shows the complete setup. A consumer in `examples/service` can import the coordinator with this entry.
 
 ~~~blood
-Dep { name: "blood_runtime", source: .Path { path: "../../packages/runtime" }, caps: [] }
+Dep { name: "blood_runtime_ext", source: .Path { path: "../../packages/runtime" }, caps: [] }
 ~~~
 
 Select packages individually. Include `brt_system` alongside `brt_topology`. The application provides the clock, scheduler, filesystem or OS services it grants. Native adapters require explicit FFI permission. Review the [IPC manifest](examples/ipc/package.blood) and [providers](examples/ipc/main.blood) before enabling native access. Keep low-level code that uses `std.Unsafe` local.
 
 | Import | Source and guide | Use |
 | --- | --- | --- |
-| `blood_runtime` | [runtime](packages/runtime/) · [guide](docs/runtime.md) | Admission, deadlines, bounded batches, retry policy, shutdown and JSON reports |
-| `brt_workers` | [workers](packages/workers/) · [guide](docs/workers.md) | Capacity plans, partitions, ordered and completion-order collection, padded counters |
+| `blood_runtime_ext` | [runtime](packages/runtime/) · [guide](docs/runtime.md) | Admission, deadlines, bounded batches, retry policy, shutdown and JSON reports |
+| `brt_workers` | [workers](packages/workers/) · [guide](docs/workers.md) | Capacity plans, strided partitions, checked batches and publication-order collection |
 | `brt_buffers` | [buffers](packages/buffers/) · [guide](docs/buffers.md) | Bounded FIFO queues, wait and loss policies, reusable leases and ring layout |
 | `brt_memory` | [memory](packages/memory/) · [guide](docs/memory.md) | Owned records, fixed-length bytes, reusable storage and request completion keys |
 | `brt_threads` | [threads](packages/threads/) · [guide](docs/threads.md) | Named OS threads, ordered joins and cleanup on partial startup |
-| `brt_system` | [system](packages/system/) · [guide](docs/system.md) | CPU masks, resource estimates, capability probes and shared mappings |
-| `brt_net` | [net](packages/net/) · [guide](docs/net.md) | Nonblocking TCP and UDP, address conversion, socket options and multicast |
+| `brt_system` | [system](packages/system/) · [guide](docs/system.md) | CPU masks, resource estimates, capability policy and checked shared reads |
+| `brt_net` | [net](packages/net/) · [guide](docs/net.md) | Nonblocking TCP and UDP with standard addresses, socket options and multicast |
 | `brt_reactor` | [reactor](packages/reactor/) · [guide](docs/reactor.md) | Epoll, deadlines, cancellation and partial transfers |
 | `brt_executor` | [executor](packages/executor/) · [guide](docs/executor.md) | Cooperative dispatch, timers, notifications, cancellation and joining |
 | `brt_io` | [io](packages/io/) · [guide](docs/io.md) | Owned descriptors, memory files, batch datagrams, deadlines, transfers and descriptor passing |
 | `brt_process` | [process](packages/process/) · [guide](docs/process.md) | Child pipes, exit status, bounded retries, signals and escalation |
 | `brt_events` | [events](packages/events/) · [guide](docs/events.md) | epoll registrations, eventfd wakeups and monotonic timers |
 | `brt_asyncio` | [asyncio](packages/asyncio/) · [guide](docs/asyncio.md) | Positioned file I/O, [registered buffers](docs/fixed.md), [socket I/O](docs/ringnet.md) |
-| `brt_atomic` | [atomic](packages/atomic/) · [guide](docs/atomic.md) | Concurrent queues, atomic operations and shared memory mailboxes |
+| `brt_atomic` | [atomic](packages/atomic/) · [guide](docs/atomic.md) | Concurrent queues and shared memory mailboxes |
 | `brt_topology` | [topology](packages/topology/) · [guide](docs/topology.md) | CPU placement across permitted CPUs, physical cores and NUMA nodes |
 | `brt_numa` | [numa](packages/numa/) · [guide](docs/numa.md) | Anonymous mappings, [NUMA buffer pools](docs/placement.md) and page queries |
 | `brt_metrics` | [metrics](packages/metrics/) · [guide](docs/metrics.md) | Throughput, latency histograms, stress checks and benchmarks |

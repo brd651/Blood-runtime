@@ -1,0 +1,29 @@
+namespace blood_runtime_ext
+
+@derive(Copy)
+pub struct Tick {
+    pub due_ns: u64,
+    pub skipped: u64,
+}
+
+pub struct Interval {
+    priv period: u64,
+    priv due: Option<Deadline>,
+}
+
+// Coalesce missed ticks, preserving the phase of the original start.
+pub fn interval(start_ns: u64, period_ns: u64) -> Option<Interval> {
+    if period_ns == 0 || period_ns > std.u64.MAX - start_ns { return .None }
+    .Some(Interval { period: period_ns, due: .Some(after(start_ns, period_ns)) })
+}
+
+pub fn Interval.next(i: Interval) -> Option<Deadline> { i.due }
+
+pub fn Interval.poll(mut i: Interval, now_ns: u64) -> Option<Tick> {
+    let d = i.due ?? return .None
+    if now_ns < d.at_ns { return .None }
+    let missed = (now_ns - d.at_ns) / i.period
+    let last = d.at_ns + missed * i.period
+    i.due = if i.period > std.u64.MAX - last { .None } else { .Some(after(last, i.period)) }
+    .Some(Tick { due_ns: last, skipped: missed })
+}

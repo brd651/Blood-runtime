@@ -1,0 +1,65 @@
+namespace brt_numa
+
+/// Apply a range policy before any access to the mapped pages.
+/// Failure unmaps the allocation and returns the original errno.
+pub fn Mapping.new(size: u64, policy: Policy) -> Mapping needs { Linux, std.Unsafe } fails { Error } {
+    let mode = 0u64
+    let mask = 0u64
+    match policy {
+        .Default => (),
+        .Bind { nodes } => { if nodes == 0 { fail Error.Invalid }; mode = 2; mask = nodes },
+        .Preferred { node } => { if node >= 64 { fail Error.Invalid }; mode = 1; mask = 1u64 << node },
+        .Interleave { nodes } => { if nodes == 0 { fail Error.Invalid }; mode = 3; mask = nodes },
+    }
+    let m = Mapping.anonymous(size)?
+    apply_policy(move m, mode, mask)?
+}
+
+priv fn apply_policy(move m: Mapping, mode: u64, mask: u64) -> Mapping
+    needs { Linux, std.Unsafe } fails { Error } {
+    if mode == 0 {
+        let rc = Linux.call(237,m.address,m.size,0,0,0,0)
+        if rc < 0 {
+            let e = error()
+            let _ = Mapping.close(move m)
+            fail e
+        }
+    } else {
+        let p = Linux.alloc(1,24)
+        if p == 0 {
+            let _ = Mapping.close(move m)
+            fail Error.Os { code: 12 }
+        }
+        std.ffi.MutPtr.from_raw<u64>(p).write(mask)
+        let rc = Linux.call(237,m.address,m.size,mode,p,65,0)
+        let e = if rc < 0 { error() } else { Error.Invalid }
+        Linux.free(p)
+        if rc < 0 {
+            let _ = Mapping.close(move m)
+            fail e
+        }
+    }
+    move m
+}
+
+/// Read the range's policy. This queries policy, not physical page placement.
+pub fn Mapping.policy(m: Mapping) -> Policy needs { Linux, std.Unsafe } fails { Error } {
+    let p = Linux.alloc(1,24)
+    if p == 0 { fail Error.Os { code: 12 } }
+    defer Linux.free(p)
+    let rc = Linux.call(239,p,p+8,65,m.address,2,0)
+    if rc < 0 { fail error() }
+    let mode = std.ffi.Ptr.from_raw<u32>(p).read()
+    let mask = std.ffi.Ptr.from_raw<u64>(p+8).read()
+    match mode {
+        0 => .Default,
+        1 => {
+            if mask == 0 { fail Error.Invalid }
+            let node = mask.trailing_zeros()
+            .Preferred { node }
+        },
+        2 => .Bind { nodes: mask },
+        3 => .Interleave { nodes: mask },
+        _ => fail Error.Invalid,
+    }
+}

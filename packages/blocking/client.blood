@@ -1,0 +1,139 @@
+namespace brt_blocking
+
+pub fn Pool.client(p: Pool) -> Client { Client { inner: std.sync.Shared.share(p.client.inner) } }
+pub fn Client.share(c: Client) -> Client { Client { inner: std.sync.Shared.share(c.inner) } }
+pub fn Client.release(move c: Client) { std.sync.Shared.release_mutex(move c.inner) }
+
+priv enum Submitted { Accepted { ticket: Ticket }, Full, Closed, Failed }
+
+priv fn submit(c: Client, fd: i32, offset: u64, data: [u8], size: u64, kind: u32) -> Ticket
+ needs { Native, std.Unsafe } fails { Error } {
+ if fd < 0 || size > 1048576 || offset > 0x7fffffffffffffff ||
+    size > 0x7fffffffffffffff-offset || (kind == 1 && data.len() != size) { fail Error.Invalid }
+ let owned = Native.call(72,fd.to_u64(),1030,0,0,0,0)
+ if owned < 0 { fail os_error() }
+ let buffer = Native.alloc(1,std.num.max(1,size))
+ if buffer == 0 {
+  let e = os_error()
+  closefd(owned.to_i32())
+  fail e
+ }
+ if kind == 1 {
+  for i in 0..size { std.ffi.MutPtr.from_raw<u8>(buffer+i).write(data[i]) }
+ }
+ let outcome = std.sync.Shared.with_mutex(c.inner) { mut s =>
+  if s.closing || s.next >= 0x7fffffffffffffff { Submitted.Closed }
+  else {
+   let index = 0u64
+   while index < s.slots.len() && s.slots[index].state != 0 { index += 1 }
+   if index == s.slots.len() { Submitted.Full }
+   else {
+    let generation = s.next
+    s.next += 1
+    s.slots[index] = Slot { state: 1, generation, fd: owned.to_i32(), buffer, size, offset,
+                           kind, cancelled: false, result: 0 }
+    if signal(s.work,s.signal) {
+     s.submitted += 1
+     Submitted.Accepted { ticket: Ticket { owner: s.owner, slot: index.to_u32(), generation } }
+    } else {
+     s.slots[index] = empty()
+     Submitted.Failed
+    }
+   }
+  }
+ }
+ match outcome {
+  .Accepted { ticket } => ticket,
+  .Full => { closefd(owned.to_i32()); Native.free(buffer); fail Error.Full },
+  .Closed => { closefd(owned.to_i32()); Native.free(buffer); fail Error.Closed },
+  .Failed => { closefd(owned.to_i32()); Native.free(buffer); fail Error.Thread },
+ }
+}
+pub fn Client.read(c: Client, fd: i32, offset: u64, size: u64) -> Ticket
+ needs { Native, std.Unsafe } fails { Error } { submit(c,fd,offset,[],size,0)? }
+pub fn Client.write(c: Client, fd: i32, offset: u64, data: [u8]) -> Ticket
+ needs { Native, std.Unsafe } fails { Error } { submit(c,fd,offset,data,data.len(),1)? }
+pub fn Client.flush(c: Client, fd: i32, data_only: bool) -> Ticket
+ needs { Native, std.Unsafe } fails { Error } { submit(c,fd,0,[],0,if data_only { 3 } else { 2 })? }
+/// Blocking stream read. A running read must finish before shutdown can join.
+pub fn Client.read_stream(c: Client, fd: i32, size: u64) -> Ticket
+ needs { Native, std.Unsafe } fails { Error } { submit(c,fd,0,[],size,4)? }
+
+/// Cancellation skips queued work. A running syscall cannot be interrupted
+/// safely; its actual result is retained and marked cancelled on completion.
+pub fn Client.cancel(c: Client, ticket: Ticket) -> bool {
+ std.sync.Shared.with_mutex(c.inner) { mut s =>
+  if ticket.owner != s.owner || ticket.slot.to_u64() >= s.slots.len() { false }
+  else {
+   let slot = s.slots[ticket.slot.to_u64()]
+   if slot.generation != ticket.generation || (slot.state != 1 && slot.state != 2) || slot.cancelled { false }
+   else { s.slots[ticket.slot.to_u64()].cancelled = true; true }
+  }
+ }
+}
+/// Borrowed eventfd, valid until Pool.close. Drain the wake counter, then
+/// call take until it returns None. A wake may cover multiple completions.
+pub fn Client.wake_fd(c: Client) -> i32 {
+ std.sync.Shared.with_mutex(c.inner) { s => if s.closing { -1 } else { s.done } }
+}
+pub fn Client.drain_wake(c: Client) -> u64 needs { Native, std.Unsafe } fails { Error } {
+ let (status,value,code) = std.sync.Shared.with_mutex(c.inner) { s =>
+  if s.closing { return (1u32,0u64,0i32) }
+  let p = Native.alloc(1,8)
+  if p == 0 { return (2u32,0u64,12i32) }
+  let rc = Native.call(0,s.done.to_u64(),p,8,0,0,0)
+  let value = if rc == 8 { std.ffi.Ptr.from_raw<u64>(p).read() } else { 0u64 }
+  let code = if rc < 0 { std.ffi.Ptr.from_raw<i32>(Native.errno()).read() } else { 0i32 }
+  Native.free(p)
+  if rc == 8 || code == 11 { (0u32,value,0i32) } else { (2u32,0u64,code) }
+ }
+ if status == 1 { fail Error.Closed }
+ if status == 2 { fail Error.Os { code } }
+ value
+}
+pub fn Client.take(c: Client) -> Option<Completion> needs { Native, std.Unsafe } {
+ std.sync.Shared.with_mutex(c.inner) { mut s =>
+  for i in 0u64..s.slots.len() {
+   let slot = s.slots[i]
+   if slot.state == 3 {
+    let len = if (slot.kind == 0 || slot.kind == 4) && slot.result > 0 { std.num.min(slot.result.to_u64(),slot.size) } else { 0u64 }
+    let data = std.bytes.Bytes.zeroed(len)
+    for j in 0..len { data.set(j,std.ffi.Ptr.from_raw<u8>(slot.buffer+j).read()) }
+    Native.free(slot.buffer)
+    s.slots[i] = empty()
+    return .Some(Completion { ticket: Ticket { owner: s.owner, slot: i.to_u32(), generation: slot.generation },
+                              result: slot.result, cancelled: slot.cancelled, data })
+   }
+  }
+  .None
+ }
+}
+pub fn Client.stats(c: Client) -> Stats {
+ std.sync.Shared.with_mutex(c.inner) { s => Stats { submitted: s.submitted, completed: s.completed, cancelled: s.cancelled } }
+}
+/// Stops accepting work, cancels queued jobs, joins running workers and
+/// releases retained results. A running blocking syscall can delay shutdown.
+pub fn Pool.close(move p: Pool) needs { Native, std.Unsafe } {
+ let Pool { client, threads } = move p
+ std.sync.Shared.with_mutex(client.inner) { mut s =>
+  s.closing = true
+  for i in 0u64..s.slots.len() {
+   if s.slots[i].state == 1 { s.slots[i].cancelled = true }
+  }
+  for _ in 0u64..threads.len() { let _ = signal(s.work,s.signal) }
+ }
+ for t in move threads { let _ = std.sys.Thread.join(move t) }
+ std.sync.Shared.with_mutex(client.inner) { mut s =>
+  for i in 0u64..s.slots.len() {
+   if s.slots[i].buffer != 0 { Native.free(s.slots[i].buffer) }
+   s.slots[i] = empty()
+  }
+  closefd(s.work)
+  closefd(s.done)
+  Native.free(s.signal)
+  s.work = -1
+  s.done = -1
+  s.signal = 0
+ }
+ Client.release(move client)
+}

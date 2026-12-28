@@ -69,3 +69,7 @@ delivered before the deadline wins and removes the task from timer waiting.
 After advancing to the deadline, expiration wins. The scheduler cannot infer
 wall-clock progress between calls to `advance`. Include `next_deadline` in
 the host event loop's timer calculation.
+
+The executor indexes deadlines with Blood's timer heap. Due slots are
+sorted before dispatch to preserve slot-order wakeups. Notification,
+cancellation and termination disarm the corresponding timer.

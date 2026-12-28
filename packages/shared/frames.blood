@@ -55,10 +55,13 @@ pub fn FrameRing.try_push(r: FrameRing, pin: std.SharedRwPin, bytes: [u8]) -> Fr
     let slot = r.offset + FRAME_HEADER + (tail & (r.capacity - 1)) * r.stride
     let i = 0u64
     while i < bytes.len() {
-        let word = 0u64
-        for j in 0u64..8u64 {
-            if i + j >= bytes.len() { break }
-            word |= bytes[i + j].to_u64() << (j * 8).to_u8()
+        // Partial words have zero padding. The shared store remains atomic.
+        let word = if bytes.len() - i >= 8 {
+            std.bytes.load_u64_le(bytes, i)
+        } else {
+            let tail_bytes = [0u8; 8]
+            for j in 0..(bytes.len() - i) { tail_bytes[j] = bytes[i + j] }
+            std.bytes.load_u64_le(tail_bytes, 0)
         }
         if !pin.store_u64_le(slot + 8 + i,word) { return .Invalid }
         i += 8
@@ -78,31 +81,9 @@ pub fn FrameRing.try_pop(r: FrameRing, pin: std.SharedRwPin) -> FramePop {
     let slot = r.offset + FRAME_HEADER + (head & (r.capacity - 1)) * r.stride
     let length = pin.load_u64_le(slot)
     if length > r.maximum { return .Corrupt }
-    let bytes: Vec<u8> = []
-    let i = 0u64
-    while i < length {
-        let word = pin.load_u64_le(slot + 8 + i)
-        for j in 0u64..8u64 {
-            if i + j >= length { break }
-            bytes.push(((word >> (j * 8).to_u8()) & 255).to_u8())
-        }
-        i += 8
-    }
+    // Keep the slot owned until the acquire-ordered copy is complete.
+    let bytes = Vec.zeroed_u8(length)
+    if pin.copy_out(slot + 8, mut bytes.view_of_mut()) != length { return .Invalid }
     if !pin.store_u64_le(r.offset,head.wrapping_add(1)) { return .Invalid }
     .Frame { bytes }
-}
-
-// Linux test and application helper. The returned descriptor owns the memfd.
-shareable extern service FrameLinux {
-    fn memfd(name: std.ffi.CStr, flags: u32) -> i32 = "memfd_create"
-    fn truncate(fd: i32, size: i64) -> i32 = "ftruncate"
-    fn close(fd: i32) -> i32 = "close"
-}
-pub fn frame_memfd(size: u64) -> std.os.Fd needs { FrameLinux, std.sys.Fs } fails { std.sys.IoError } {
-    if size == 0 || size > 67108864 { fail std.sys.io(.Invalid, "frame size") }
-    let fd = FrameLinux.memfd(c"brt-frames",1)
-    if fd < 0 { fail std.sys.io(.Invalid, "memfd_create") }
-    defer { let _ = FrameLinux.close(fd) }
-    if FrameLinux.truncate(fd,size.to_i64()) < 0 { fail std.sys.io(.Invalid, "ftruncate") }
-    std.sys.Fs.open("/proc/self/fd/${fd}",std.sys.OpenHow.ReadWriteCreate)?
 }

@@ -106,7 +106,7 @@ pub fn sendmmsg(socket: Handle, mut b: MessageBatch, first: u64, flags: i32) -> 
     let arena = b.arena.slice_mut(0, b.arena.len())
     prepare(mut arena, b.slots, b.stride, first, count, b.entries.view_of(), false)?
     loop {
-        let n = Native.sendmmsg(socket.fd, mut arena, count.to_u32(), flags | 0x4000) // MSG_NOSIGNAL
+        let n = Native.sendmmsg(raw(socket), mut arena, count.to_u32(), flags | 0x4000) // MSG_NOSIGNAL
         if n >= 0 {
             let sent = n.to_u64()
             if sent > count { fail Error.Protocol }
@@ -132,7 +132,7 @@ pub fn recvmmsg(socket: Handle, mut b: MessageBatch, flags: i32) -> u64
     let arena = b.arena.slice_mut(0, b.arena.len())
     prepare(mut arena, b.slots, b.stride, 0, b.slots, b.entries.view_of(), true)?
     loop {
-        let n = Native.recvmmsg(socket.fd, mut arena, b.slots.to_u32(), flags, 0)
+        let n = Native.recvmmsg(raw(socket), mut arena, b.slots.to_u32(), flags, 0)
         if n >= 0 {
             let received = n.to_u64()
             if received > b.slots { fail Error.Protocol }

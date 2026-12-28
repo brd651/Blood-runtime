@@ -15,10 +15,10 @@ priv fn round_trip(mut fs: Filesystem, f: File) -> bool needs { brt_asyncio.Linu
 }
 
 test "buffered asynchronous write flush and read" {
- provide { brt_asyncio.Linux, std.Unsafe } {
+ provide { brt_asyncio.Linux, std.Unsafe, std.os.Libc } {
   let fd = brt_asyncio.Linux.call(319,c"brt-fs-test".as_ptr(),1,0,0,0,0)
   assert fd >= 0
-  let f = File { fd: fd.to_i32(), direct: false }
+  let f = File { fd: std.os.from_raw(fd.to_i32()), direct: false }
   match try Filesystem.open(4,4096) {
    .Err(.Os { code }) => {
     let _ = try File.close(move f)
@@ -36,10 +36,10 @@ test "buffered asynchronous write flush and read" {
 }
 
 test "direct requests reject unaligned offsets and lengths before submission" {
- provide { brt_asyncio.Linux, std.Unsafe } {
+ provide { brt_asyncio.Linux, std.Unsafe, std.os.Libc } {
   let fd = brt_asyncio.Linux.call(319,c"brt-fs-align".as_ptr(),1,0,0,0,0)
   assert fd >= 0
-  let f = File { fd: fd.to_i32(), direct: true }
+  let f = File { fd: std.os.from_raw(fd.to_i32()), direct: true }
   match try Filesystem.open(2,4096) {
    .Err(.Os { code }) => {
     let _ = try File.close(move f)

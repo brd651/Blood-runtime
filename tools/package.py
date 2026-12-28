@@ -45,7 +45,7 @@ def write_kit(target, prefix, files):
 def main():
     _, work, compiler = environment()
     version = (ROOT / "VERSION").read_text().strip()
-    prefix = "blood-runtime-" + version
+    prefix = "blood-runtime-ext-" + version
     dist = Path(os.environ.get("BRT_DIST", ROOT / ".work" / "dist")).resolve()
     directory = work / "static"
     link_info = audit(work, [directory / "flowcount"], [directory / name for name in DEMOS])

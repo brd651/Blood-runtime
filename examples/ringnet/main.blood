@@ -73,7 +73,7 @@ priv fn exercise(mut net: brt_asyncio.Net, peer: brt_io.Handle, socket: brt_io.H
 }
 
 priv fn roundtrip(mut q: brt_asyncio.Queue, peer: brt_io.Handle, socket: brt_io.Handle, deadline: u64) -> bool
-    needs { brt_asyncio.Linux, brt_io.Native, std.Unsafe } {
+    needs { std.os.Libc, brt_asyncio.Linux, brt_io.Native, std.Unsafe } {
     // The queue owns copies of submitted buffers.
     let id = q.send(brt_io.raw(socket),b"send") catch { _ => return false }
     let sent = false
@@ -103,7 +103,7 @@ priv fn roundtrip(mut q: brt_asyncio.Queue, peer: brt_io.Handle, socket: brt_io.
     false
 }
 
-priv fn portable() -> u8 needs { brt_io.Native, std.Unsafe } {
+priv fn portable() -> u8 needs { std.os.Libc, brt_io.Native, std.Unsafe } {
     let (a,b) = brt_io.datagram_pair() catch { _ => return 1 }
     defer { let _ = try brt_io.close(move a) }
     defer { let _ = try brt_io.close(move b) }

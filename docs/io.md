@@ -1,12 +1,12 @@
-# brt_io 1.15.0
+# brt_io 2.0.0
 
-Linux x86-64 descriptor and IPC helpers. The package uses native calls through a local FFI boundary. Use a local path dependency with native access and provide the Native and std.Unsafe services in the application. Review the package before granting native access.
+Linux x86-64 descriptor and IPC helpers. The package uses native calls through a local FFI boundary. Use a local path dependency with native access. Provide Native and std.Unsafe for native operations. Provide std.os.Libc for standard descriptor operations and close. Review the package before granting native access.
 
 ## Operations
 
-- adopt takes ownership of an existing descriptor. raw borrows its number. close consumes the handle even when close reports an error. Never close the borrowed number separately.
+- Handle owns a std.os.Fd. adopt takes ownership of an existing unowned descriptor. raw borrows its number and fd borrows the standard owner. Keep that owner alive while using the view. close consumes the handle even when close reports an error. Never close the borrowed number separately.
 - memory_file creates a close-on-exec anonymous file. resize sets its length. pipe and socket_pair create close-on-exec descriptors. Close both handles on every exit path.
-- read_some and write_some report actual progress. read_exact and write_all loop until complete or failure. Positioned read_at, write_at, read_exact_at and write_all_at leave the file cursor unchanged. End indicates premature EOF or zero write progress.
+- read_some and write_some report actual progress. read_exact and write_all loop until complete or failure. Positioned read_at, write_at, read_exact_at and write_all_at leave the file cursor unchanged. End indicates premature EOF or zero write progress. Positioned writes use std.os.Fd.pwrite, which rejects O_APPEND descriptors with EINVAL. Standard descriptor calls retry interrupted operations and expose errno through Error.Os.
 - send_file_some performs one positioned sendfile operation. transfer_step falls back to a positioned read and write for unsupported operations. Advance the source offset by the returned count. copy_at copies between positioned file ranges and returns the count copied, including on EOF.
 - send_handle sends a one-byte marker and one descriptor over a Unix stream. The sender retains ownership. receive_handle returns a new close-on-exec descriptor. Both peers must agree on framing and avoid other reads competing for the marker. Truncated and multiple-descriptor messages are rejected and delivered extras closed.
 - wait_ready accepts Linux poll event bits and an absolute std.perf.now_ns deadline. Zero means unlimited. A true atomic cancellation flag stops the wait. Returned bits include error and hangup events, which callers must inspect.
@@ -31,9 +31,9 @@ Here `sender` and `receiver` are connected handles, such as the two returned by 
 - **Receiving.** `recvmmsg(socket, mut batch, flags)` replaces the readable entries. On blocking sockets, flags 0 can wait for all slots. `MSG_WAITFORONE` waits for the first datagram and collects any others already available. `MSG_DONTWAIT` tries immediately. When no messages are available, the latter returns `Error.Os { code: 11 }` (EAGAIN) and the batch is empty.
 - **Results.** Use `info(i)?` and `payload(i)?` only in `0..batch.len()`. The peer is optional. The payload borrows the slot and cannot extend beyond its capacity. With `MSG_TRUNC` requested, `info(i)?.len` can report the original datagram length even if the payload was truncated. Check `info(i)?.flags & brt_io.MSG_TRUNC` before processing. The wrapper rejects resending a truncated datagram.
 - **Deadlines.** `recvmmsg_until(socket, mut batch, deadline, cancelled)` uses `wait_ready` and a nonblocking drain with `MSG_TRUNC`. The deadline is absolute `std.perf.now_ns()` time, or zero for no deadline. A competing reader can consume readiness, so the helper repeats the wait after EAGAIN. It returns `Error.Timeout` or `Error.Cancelled` with an empty batch.
-- **Scope.** The typed API covers synchronous datagrams. Use the [raw host exports](host.md#linux-batch-socket-calls) for multiple I/O vectors per message, ancillary data or other kernel flags. The ordinary build resolves the Linux ABI through its normal system provider. The static build uses the native Blood host. Neither path emulates batching with a loop of single-message calls.
+- **Scope.** The typed API covers synchronous datagrams. Use Segments for scatter/gather on connected datagrams and receive_metadata for supported ancillary metadata. Raw host exports can support other kernel flags. The ordinary build resolves the Linux ABI through its normal system provider. The static build uses the native Blood host. Neither path emulates batching with a loop of single-message calls.
 
-Run `make mmsg` for offline checks. From the extracted Linux kit run these optional checks on local ephemeral UDP ports. A successful run exits with status zero.
+Run the mmsg example for offline checks. Optional UDP checks use local ephemeral ports.
 
 ~~~sh
 ./prebuilt/bin/mmsg_demo --udp4
@@ -42,15 +42,15 @@ Run `make mmsg` for offline checks. From the extracted Linux kit run these optio
 
 ## Operating limits
 
-Basic transfers block on blocking descriptors. Poll readiness can change before the next transfer. Use the deadline-aware helpers on nonblocking descriptors to retain partial progress and respond to cancellation. The polling cancellation interval is at most 50 ms, subject to scheduling. Callers must arrange SIGPIPE handling before writes or sendfile on a closed pipe or socket. The basic read_exact and write_all helpers discard partial counts on error. Use the single-step functions when progress must survive errors. Raw descriptor operations require the caller to keep handles live throughout the call.
+Basic transfers block on blocking descriptors. Poll readiness can change before the next transfer. Use the deadline-aware helpers on nonblocking descriptors to retain partial progress and respond to cancellation. The polling cancellation interval is at most 50 ms, subject to scheduling. Callers must arrange SIGPIPE handling before native writes on a closed pipe or socket. Standard Linux sendfile blocks SIGPIPE on the calling thread and drains any signal it generated before restoring the mask. The basic read_exact and write_all helpers discard partial counts on error. Use the single-step functions when progress must survive errors. Raw descriptor operations require the caller to keep handles live throughout the call.
 
 IPC is a Linux x86-64 ABI implementation with 64-bit msghdr and cmsghdr fields. It supports one descriptor and one marker per message. Higher-level message framing belongs to the application. The allocation used to construct syscall records is released on each path.
 
 ## Verification
 
-Run `blood test brt_io --engine native` from the workspace root. The six batch tests include a 1,024-slot ordered drain, partial sends, empty datagrams, truncation, reuse, error paths, cancellation and deadlines. The other eleven tests cover anonymous files, positioned transfers, EOF, pipes, Unix descriptor passing, rejection and cleanup of duplicate descriptors, cancellation, deadlines, readiness, partial progress and guarded broken-pipe handling. The [IPC example](../examples/ipc/) runs in both ordinary and static builds.
+Run `blood test brt_io --engine native` from the workspace root. Batch tests include a 1,024-slot ordered drain, partial sends, empty datagrams, truncation, reuse, error paths, cancellation and deadlines. Other tests cover anonymous files, positioned transfers, EOF, pipes, Unix descriptor passing, rejection and cleanup of duplicate descriptors, cancellation, deadlines, readiness, partial progress and guarded broken-pipe handling. The [IPC example](../examples/ipc/) runs in both ordinary and static builds.
 
-For a workspace dependency, include both packages as workspace members and grant allow_ffi on the dependency. The application declares ffi: Ffi {} and provides brt_io.Native and std.Unsafe at its entry point. See examples/ipc for the complete example.
+For a workspace dependency, include both packages as workspace members and grant allow_ffi on the dependency. The application declares ffi: Ffi {} and provides brt_io.Native and std.Unsafe for native operations. See examples/ipc for the complete example.
 
 For writes to pipes and sockets, write_all_guarded and transfer_step_guarded acquire Blood's scoped SIGPIPE guard and restore it on exit. They require std.sys.Process. For a hot loop, acquire one guard around multiple unguarded operations and restore it after the loop. The guard changes process-wide SIGPIPE behavior while held. Test live device behavior and workload performance separately.
 

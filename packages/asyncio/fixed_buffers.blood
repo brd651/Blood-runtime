@@ -1,0 +1,39 @@
+namespace brt_asyncio
+
+/// Reserve a free buffer until it is recycled or the queue closes.
+pub fn FixedQueue.reserve(mut f: FixedQueue) -> FixedBuffer needs { std.Unsafe } fails { Error } {
+    if f.generation >= 0x7fffffffffffffff { fail Error.Busy }
+    for i in 0u32..f.count {
+        let s = fixed_slot(f,i)
+        if word(s+8) == 0 {
+            let g = f.generation
+            f.generation += 1
+            wide(s,g)
+            put(s+8,1)
+            wide(s+24,0)
+            return FixedBuffer { owner: f.owner, owner_hi: f.owner_hi, index: i, generation: g }
+        }
+    }
+    fail Error.Busy
+}
+
+/// Copy input into a reserved buffer. Submission never copies the payload.
+pub fn FixedQueue.fill(mut f: FixedQueue, b: FixedBuffer, data: [u8])
+    needs { std.Unsafe } fails { Error } {
+    if !valid_buffer(f,b) || word(fixed_slot(f,b.index)+8) != 1 || data.len() > f.size { fail Error.Invalid }
+    let p = fixed_ptr(f,b)
+    for i in 0..data.len() { std.ffi.MutPtr.from_raw<u8>(p+i).write(data[i]) }
+    wide(fixed_slot(f,b.index)+24,data.len())
+}
+
+/// Copy completed bytes into caller storage. No borrowed pointer escapes.
+pub fn FixedQueue.copy_result(f: FixedQueue, b: FixedBuffer, mut dest: [u8]) -> u64
+    needs { std.Unsafe } fails { Error } {
+    if !valid_buffer(f,b) { fail Error.Invalid }
+    let s = fixed_slot(f,b.index)
+    if word(s+8) != 3 && word(s+8) != 4 { fail Error.Busy }
+    let result = get64(s+16).to_i64()
+    let n = if result > 0 { std.num.min(std.num.min(result.to_u64(),dest.len()),get64(s+24)) } else { 0u64 }
+    for i in 0..n { dest[i] = std.ffi.Ptr.from_raw<u8>(fixed_ptr(f,b)+i).read() }
+    n
+}

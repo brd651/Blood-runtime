@@ -1,4 +1,4 @@
-# brt_memory 1.15.0
+# brt_memory 2.0.0
 
 Keep a record and its bytes at stable addresses while an operation owns them. Move the handles between queues, hold them through cancellation, and recover them when the operation finishes. The [library](../packages/memory/) uses Blood's standard library only. The [example](../examples/memory/main.blood) pairs a boxed record with a pooled buffer.
 
@@ -17,7 +17,7 @@ blood build memory_native.main --release -o memory_native_check
 ./memory_native_check
 ~~~
 
-The demo reports five payload bytes, one live buffer after asking to cancel, and zero after release. The native check exits silently on success. In the full blood-runtime tree, `make memory` runs these checks with one and four scheduler threads and builds the native check in both development and release modes.
+The demo reports five payload bytes, one live buffer after asking to cancel, and zero after release. The native check exits silently on success. In the full blood-runtime-ext tree, `make memory` runs these checks with one and four scheduler threads and builds the native check in both development and release modes.
 
 ## Add it to a project
 

@@ -1,4 +1,4 @@
-namespace blood_runtime
+namespace blood_runtime_ext
 
 // One coordinator owns this ledger. Workers receive a Ticket with their
 // input and return it with the disposition of the operation.
@@ -36,27 +36,6 @@ priv struct Job {
     retries_left: u64,
 }
 
-@derive(Copy, std.Json)
-pub struct Stats {
-    pub accepted: u64 = 0,
-    pub rejected: u64 = 0,
-    pub dropped: u64 = 0,
-    pub retries: u64 = 0,
-    pub completed: u64 = 0,
-    pub failed: u64 = 0,
-    pub cancelled: u64 = 0,
-    pub unknown: u64 = 0,
-    pub active: u64 = 0,
-    pub active_bytes: u64 = 0,
-    pub peak_jobs: u64 = 0,
-    pub peak_bytes: u64 = 0,
-    pub queued: u64 = 0,
-    pub queued_bytes: u64 = 0,
-    pub peak_queued: u64 = 0,
-    pub peak_queued_bytes: u64 = 0,
-    pub timed_out: bool = false,
-}
-
 pub struct Service {
     priv config: Config,
     priv reason: str,
@@ -87,7 +66,7 @@ pub fn Service.admit(mut s: Service, bytes: u64, safe_to_repeat: bool) -> Ticket
         else if s.serial == std.u64.MAX { .Some(.Exhausted) }
         else { .None }
     if refused is .Some(why) {
-        s.stats.rejected = saturating_sum(s.stats.rejected, 1)
+        s.stats.rejected = std.u64.saturating_add(s.stats.rejected, 1)
         fail why
     }
     s.serial += 1
@@ -152,49 +131,4 @@ pub fn Service.observe_queue(mut s: Service, count: u64, bytes: u64, drops_total
     s.stats.peak_queued_bytes = std.num.max(s.stats.peak_queued_bytes, bytes)
     s.stats.dropped = drops_total
     true
-}
-
-// The coordinator closes producers, then polls and forwards a cancellation
-// request. No timeout frees live resources or pretends an operation ended.
-pub fn Service.tick(mut s: Service, now_ns: u64) -> Phase {
-    if s.state is .Draining && s.stop_at.remaining(now_ns) == 0 {
-        s.state = .Cancelling
-        s.stats.timed_out = true
-    }
-    s.state
-}
-
-pub fn Service.stop(mut s: Service, now_ns: u64) -> Phase {
-    if s.state is .Running {
-        s.stop_at = after(now_ns, s.config.grace_ns)
-        s.state = if s.stats.active == 0 { .Stopped } else { .Draining }
-    }
-    s.tick(now_ns)
-}
-
-@derive(std.Json)
-pub struct Report {
-    pub run_id: u64,
-    pub requested_workers: u64,
-    pub workers: u64,
-    pub reason: str,
-    pub phase: str,
-    pub stats: Stats,
-}
-
-pub fn Service.report(s: Service) -> Report {
-    let phase = match s.state {
-        .Running => "running", .Draining => "draining",
-        .Cancelling => "cancelling", .Stopped => "stopped",
-    }
-    Report { run_id: s.config.run_id, requested_workers: s.config.requested,
-        workers: s.config.workers, reason: s.reason.clone(), phase, stats: s.stats }
-}
-
-// Use this instead of tick when the coordinator owns a shared cancellation
-// source. The phase remains Cancelling until all outcomes are accounted for.
-pub fn Service.poll_shutdown(mut s: Service, now_ns: u64, source: std.tasks.CancelSource) -> Phase {
-    let state = s.tick(now_ns)
-    if state is .Cancelling { source.cancel() }
-    state
 }

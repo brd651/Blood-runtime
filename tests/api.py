@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def baselines(kind, minor):
-    return [ROOT / f"docs/{kind}-1.{i}.txt" for i in range(minor + 1)]
+    return [ROOT / f"docs/{kind}-2.{i}.txt" for i in range(minor + 1)]
 
 
 class ManifestParser:
@@ -120,8 +120,13 @@ def manifest_line(source, version):
         if set(d) - {"name", "source", "allow_ffi", "caps"}:
             raise ValueError("Unsupported dependency fields")
         source = d.get("source")
+        if source == {"variant": "Blood", "fields": {}}:
+            if not isinstance(d.get("name"), str) or "allow_ffi" in d:
+                raise ValueError("Expected a named official package without FFI grants")
+            deps.append({"name": d["name"], "source": "Blood", "caps": caps(d.get("caps", []))})
+            continue
         if not isinstance(source, dict) or source.get("variant") != "Path" or set(source["fields"]) != {"path"}:
-            raise ValueError("Only local path dependencies are supported")
+            raise ValueError("Expected a local path or official Blood dependency")
         if (not isinstance(d.get("name"), str) or not isinstance(source["fields"]["path"], str)
                 or not isinstance(d.get("allow_ffi", False), bool)):
             raise ValueError("Invalid dependency requirements")
@@ -204,8 +209,8 @@ def main():
     args = parser.parse_args()
     select_compiler()
     version = (ROOT / "VERSION").read_text().strip()
-    if not re.fullmatch(r"1\.[0-9]+\.[0-9]+", version):
-        sys.exit("Expected a 1.x.y runtime version")
+    if not re.fullmatch(r"2\.[0-9]+\.[0-9]+", version):
+        sys.exit("Expected a 2.x.y runtime extension version")
     minor = int(version.split(".")[1])
     manifests = manifest_snapshot()
     lines, packages, host = snapshot()
@@ -225,7 +230,7 @@ def main():
                                                  tofile="workspace additions", lineterm="")))
             sys.exit("Review these additions before changing their baseline.")
     print(f"PASS {packages} Blood API declarations, {host} Linux host exports and package requirements")
-    print(f"PASS retained previous contracts and checked {len(manifests)} library manifests")
+    print(f"PASS checked version 2 contracts and {len(manifests)} library manifests")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,62 @@
+namespace brt_asyncio
+
+test "queue bounds and fallback file completion" {
+    provide { Linux, std.Unsafe } {
+        match try Queue.blocking(0) { .Err(_) => (), .Ok(q) => { q.close() catch { _ => () }; assert false } }
+        match try Queue.open(257,true) { .Err(_) => (), .Ok(q) => { q.close() catch { _ => () }; assert false } }
+        let fd = Linux.call(319,c"brt-async-test".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        let q = Queue.blocking(2)?
+        assert q.backend() is .Blocking
+        let a = q.write(fd.to_i32(),0,b"abc") catch { _ => { assert false; 0u64 } }
+        let b = q.write(fd.to_i32(),3,b"def") catch { _ => { assert false; 0u64 } }
+        assert a != b && q.pending() == 2
+        assert (try q.write(fd.to_i32(),6,b"x")).is_err()
+        assert !q.cancel(a)
+        let .Some(first) = q.poll(false) catch { _ => { assert false; .None } } else { assert false; return }
+        assert first.id == a && first.result == 3
+        let .Some(second) = q.poll(true) catch { _ => { assert false; .None } } else { assert false; return }
+        assert second.id == b && second.result == 3 && q.pending() == 0
+        assert (q.poll(false) catch { _ => { assert false; .None } }).is_none()
+        let read_id = q.read(fd.to_i32(),2,8) catch { _ => { assert false; 0u64 } }
+        let read_result = q.poll(true) catch { _ => { assert false; .None } }
+        if read_result is .Some(c) {
+            assert c.id == read_id && c.result == 4
+            assert std.bytes.eq(c.data.view_of(),b"cdef")
+        } else { assert false }
+        let p = Linux.alloc(1,6)
+        assert p != 0
+        assert Linux.call(17,fd.to_u64(),p,6,0,0,0) == 6
+        assert get64_byte(p) == 97 && get64_byte(p+5) == 102
+        Linux.free(p)
+        q.close() catch { _ => assert false }
+        closefd(fd.to_u64())
+    }
+}
+
+priv fn get64_byte(p: u64) -> u8 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u8>(p).read() }
+
+test "ring or fallback drains writes and closes safely" {
+    provide { Linux, std.Unsafe } {
+        let fd = Linux.call(319,c"brt-ring-test".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        let q = Queue.open(4,true)?
+        let a = q.write(fd.to_i32(),0,b"hello") catch { _ => { assert false; 0u64 } }
+        let b = q.write(fd.to_i32(),5,b"world") catch { _ => { assert false; 0u64 } }
+        let submitted = q.cancel(a)
+        if q.backend() is .Ring { assert submitted }
+        else { assert !submitted }
+        assert !q.cancel(a) && !q.cancel(0) && !q.cancel(std.u64.MAX)
+        let seen_a = false
+        let seen_b = false
+        while q.pending() > 0 {
+            let .Some(c) = q.poll(true) catch { _ => { assert false; .None } } else { assert false; return }
+            if c.id == a { assert !seen_a && (c.result == 5 || c.result == -125); seen_a = true }
+            else { assert c.id == b && !seen_b && c.result == 5; seen_b = true }
+        }
+        assert seen_a && seen_b
+        assert !q.cancel(a) && !q.cancel(b)
+        q.close() catch { _ => assert false }
+        closefd(fd.to_u64())
+    }
+}

@@ -1,0 +1,86 @@
+namespace brt_executor
+
+// Consume the reason for the most recent notification or timeout after dispatch.
+pub fn Executor.take_wake(mut e: Executor, t: Task) -> Option<WakeReason> {
+    if !live(e,t) || !(e.slots[t.slot].state is .Running) { return .None }
+    let reason = e.slots[t.slot].wake
+    e.slots[t.slot].wake = .None
+    reason
+}
+
+// Wake the oldest waiter for this key. A notification is not retained when
+// there is no waiter, so external producers must coordinate their state.
+pub fn Executor.notify_one(mut e: Executor, key: u64) -> bool {
+    let best: Option<u64> = .None
+    for i in 0..e.slots.len() {
+        if (e.slots[i].state is .Waiting || e.slots[i].state is .TimedWaiting) &&
+           e.slots[i].key == key {
+            if best is .Some(j) {
+                if e.slots[i].order < e.slots[j].order { best = .Some(i) }
+            } else { best = .Some(i) }
+        }
+    }
+    let i = best ?? return false
+    if !enqueue(mut e,i) { terminal(mut e,i,.Failed); return false }
+    e.slots[i].wake = .Some(.Notification)
+    e.stats.notifications += 1
+    true
+}
+
+priv fn descendant(e: Executor, candidate: Task, root: Task) -> bool {
+    let t = candidate
+    for _ in 0..e.slots.len() {
+        if t == root { return true }
+        if !live(e,t) { return false }
+        t = e.slots[t.slot].parent ?? return false
+    }
+    false
+}
+// Running tasks remain live until the owner acknowledges cancellation.
+pub fn Executor.cancel(mut e: Executor, t: Task) -> bool {
+    if !live(e,t) || e.slots[t.slot].state is .Terminal { return false }
+    for i in 0..e.slots.len() {
+        if !(e.slots[i].state is .Free) && !(e.slots[i].state is .Terminal) &&
+           descendant(e,token(e,i),t) {
+            e.slots[i].cancelled = true
+            if !(e.slots[i].state is .Running) { terminal(mut e,i,.Cancelled) }
+        }
+    }
+    true
+}
+pub fn Executor.finish(mut e: Executor, t: Task, outcome: Outcome) -> bool {
+    if !live(e,t) || !(e.slots[t.slot].state is .Running) { return false }
+    // A parent leaving its step cancels its still-live descendants.
+    let actual = if e.slots[t.slot].cancelled { Outcome.Cancelled } else { outcome }
+    for i in 0..e.slots.len() {
+        if i != t.slot && !(e.slots[i].state is .Free) && !(e.slots[i].state is .Terminal) &&
+           descendant(e,token(e,i),t) {
+            e.slots[i].cancelled = true
+            if !(e.slots[i].state is .Running) { terminal(mut e,i,.Cancelled) }
+        }
+    }
+    terminal(mut e,t.slot,actual)
+    true
+}
+
+// Join consumes the terminal record and permits slot reuse. Stale handles
+// cannot affect a later task in that slot.
+pub fn Executor.join(mut e: Executor, t: Task) -> Option<Outcome> {
+    if !live(e,t) || !(e.slots[t.slot].state is .Terminal) { return .None }
+    let result = e.slots[t.slot].outcome
+    e.slots[t.slot] = Slot {}
+    .Some(result)
+}
+pub fn Executor.next_deadline(e: Executor) -> Option<u64> {
+    e.timers.next()
+}
+pub fn Executor.snapshot(e: Executor) -> Stats { e.stats }
+pub fn Executor.shutdown(mut e: Executor) {
+    e.closed = true
+    for i in 0..e.slots.len() {
+        if !(e.slots[i].state is .Free) && !(e.slots[i].state is .Terminal) {
+            e.slots[i].cancelled = true
+            if !(e.slots[i].state is .Running) { terminal(mut e,i,.Cancelled) }
+        }
+    }
+}

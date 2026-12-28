@@ -1,62 +1,256 @@
 namespace brt_asyncio
 
-test "queue bounds and fallback file completion" {
+test "setup metadata allocation failures preserve errno" {
     provide { Linux, std.Unsafe } {
-        match try Queue.blocking(0) { .Err(_) => (), .Ok(q) => { q.close() catch { _ => () }; assert false } }
-        match try Queue.open(257,true) { .Err(_) => (), .Ok(q) => { q.close() catch { _ => () }; assert false } }
-        let fd = Linux.call(319,c"brt-async-test".as_ptr(),1,0,0,0,0)
+        // Fail the second allocation after the slot table succeeds.
+        match try setup_alloc(2,0xffffffffffffffff) {
+            .Err(.Os { code: 12 }) => (),
+            .Err(_) => assert false,
+            .Ok((slots,params)) => { Linux.free(slots); Linux.free(params); assert false },
+        }
+        let (slots,params) = setup_alloc(2,120)?
+        assert slots != 0 && params != 0
+        Linux.free(params)
+        Linux.free(slots)
+    }
+}
+
+test "mapping failures preserve errno and reclaim every acquired mapping" {
+    provide { Linux, std.Unsafe, std.sys.SystemFs } {
+        let fd = Linux.call(319,c"brt-mapping-test".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        defer closefd(fd.to_u64())
+        assert Linux.call(77,fd.to_u64(),4096,0,0,0,0) == 0
+        match try map_rings(0xffffffffffffffff,4096,4096,4096,false,0,0) {
+            .Err(.Os { code: 9 }) => (),
+            .Err(_) => assert false,
+            .Ok(m) => { unmap_all(m); assert false },
+        }
+        match try map_rings(fd.to_u64(),4096,4096,4096,false,1,0) {
+            .Err(.Os { code: 22 }) => (),
+            .Err(_) => assert false,
+            .Ok(m) => { unmap_all(m); assert false },
+        }
+        match try map_rings(fd.to_u64(),4096,4096,4096,false,0,1) {
+            .Err(.Os { code: 22 }) => (),
+            .Err(_) => assert false,
+            .Ok(m) => { unmap_all(m); assert false },
+        }
+        match try map_rings(fd.to_u64(),4096,4096,4096,true,0,1) {
+            .Err(.Os { code: 22 }) => (),
+            .Err(_) => assert false,
+            .Ok(m) => { unmap_all(m); assert false },
+        }
+        // A stale mapping from any failed stage still names the test memfd.
+        let after_failure = std.sys.Fs.read_text("/proc/self/maps")?
+        assert !after_failure.contains("memfd:brt-mapping-test")
+        let m = map_rings(fd.to_u64(),4096,4096,4096,true,0,0)?
+        let live = std.sys.Fs.read_text("/proc/self/maps")?
+        assert live.contains("memfd:brt-mapping-test")
+        assert m.sq == m.cq && m.cqsize == 0
+        unmap_all(m)
+        let separate = map_rings(fd.to_u64(),4096,4096,4096,false,0,0)?
+        assert separate.sq != separate.cq && separate.cq != separate.sqes
+        unmap_all(separate)
+        let after_close = std.sys.Fs.read_text("/proc/self/maps")?
+        assert !after_close.contains("memfd:brt-mapping-test")
+    }
+}
+
+test "submission rollback never frees a consumed request" {
+    assert submission_state(42,43,-1,5) is .Accepted
+    assert submission_state(0xffffffff,0,1,0) is .Accepted
+    assert submission_state(42,42,-1,4) is .Retry
+    assert submission_state(42,42,-1,5) is .Withdraw
+    assert submission_state(42,42,0,0) is .Withdraw
+}
+
+test "failed ring submission rolls back owned slot and tail" {
+    provide { Linux, std.Unsafe } {
+        let slots = Linux.alloc(1,40)
+        let scratch = Linux.alloc(1,128)
+        assert slots != 0 && scratch != 0
+        let q = empty_queue(slots,1)
+        q.ring = true
+        q.fd = 0xffffffffffffffff
+        q.entries = 1
+        q.sqhead = scratch
+        q.sqtail = scratch+4
+        q.sqmask = scratch+8
+        q.array = scratch+16
+        q.sqes = scratch+32
+        match try q.write(0,0,b"x") {
+            // A denied or unavailable io_uring can reject enter before
+            // checking the descriptor. The rollback must still run.
+            .Err(.Os { code }) => assert code == 9 || code == 1 || code == 13 || code == 38 || code == 95,
+            _ => assert false,
+        }
+        assert q.pending() == 0 && word(q.sqtail) == 0 && word(slots+24) == 0
+        // Simulate an outstanding original with no payload. A failed cancel
+        // must withdraw only its own SQE and leave that request cancellable.
+        wide(slots,7)
+        wide(slots+8,0)
+        put(slots+24,1)
+        q.active = 1
+        assert !q.cancel(7)
+        assert word(q.sqes) == 14 && get64(q.sqes+16) == 7
+        assert q.active == 1 && q.controls == 0 && word(q.sqtail) == 0
+        assert word(slots+24) == 1 && get64(slots+16) == 0
+        // This synthetic queue owns no mappings or ring descriptor.
+        q.active = 0
+        put(slots+24,0)
+        q.ring = false
+        q.close()?
+        Linux.free(scratch)
+    }
+}
+
+test "failed completion drain reports the error and releases mappings" {
+    provide { Linux, std.Unsafe, std.sys.SystemFs } {
+        let fd = Linux.call(319,c"brt-drain-test".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        assert Linux.call(77,fd.to_u64(),4096,0,0,0,0) == 0
+        let m = map_rings(fd.to_u64(),4096,4096,4096,true,0,0)?
+        let slots = Linux.alloc(1,40)
+        let payload = Linux.alloc(1,8)
+        assert slots != 0 && payload != 0
+        let q = empty_queue(slots,1)
+        q.fd = fd.to_u64()
+        q.ring = true
+        q.sq = m.sq
+        q.sqsize = m.sqsize
+        q.cq = m.cq
+        q.sqes = m.sqes
+        q.esize = m.esize
+        q.cqhead = m.cq
+        q.cqtail = m.cq+4
+        q.cqmask = m.cq+8
+        q.cqes = m.cq+16
+        // One completed payload and an unexpected request completion
+        // force an error after the ready slot is collected.
+        wide(slots+8,payload)
+        put(slots+24,2)
+        q.active = 1
+        q.controls = 1
+        wide(q.cqes,123)
+        put(q.cqtail,1)
+        match try q.close() {
+            .Err(.Protocol) => (),
+            _ => assert false,
+        }
+        let after_close = std.sys.Fs.read_text("/proc/self/maps")?
+        assert !after_close.contains("memfd:brt-drain-test")
+    }
+}
+
+test "deadline drain retains completed fallback results" {
+    provide { Linux, std.Unsafe } {
+        let fd = Linux.call(319,c"brt-drain-test".as_ptr(),1,0,0,0,0)
         assert fd >= 0
         let q = Queue.blocking(2)?
-        assert q.backend() is .Blocking
-        let a = q.write(fd.to_i32(),0,b"abc") catch { _ => { assert false; 0u64 } }
-        let b = q.write(fd.to_i32(),3,b"def") catch { _ => { assert false; 0u64 } }
-        assert a != b && q.pending() == 2
-        assert (try q.write(fd.to_i32(),6,b"x")).is_err()
-        assert !q.cancel(a)
-        let .Some(first) = q.poll(false) catch { _ => { assert false; .None } } else { assert false; return }
-        assert first.id == a && first.result == 3
-        let .Some(second) = q.poll(true) catch { _ => { assert false; .None } } else { assert false; return }
-        assert second.id == b && second.result == 3 && q.pending() == 0
-        assert (q.poll(false) catch { _ => { assert false; .None } }).is_none()
-        let read_id = q.read(fd.to_i32(),2,8) catch { _ => { assert false; 0u64 } }
-        let read_result = q.poll(true) catch { _ => { assert false; .None } }
-        if read_result is .Some(c) {
-            assert c.id == read_id && c.result == 4
-            assert std.bytes.eq(c.data.view_of(),b"cdef")
+        let id = q.write(fd.to_i32(),0,b"abc") catch { _ => { assert false; 0u64 } }
+        let status = q.drain_until(0) catch { _ => { assert false; Drain.Pending { remaining: 0 } } }
+        assert status is .Ready && q.pending() == 1
+        let c = q.poll(false) catch { _ => { assert false; .None } }
+        if c is .Some(done) {
+            assert done.id == id && done.result == 3 && std.bytes.eq(done.data.view_of(),b"abc")
         } else { assert false }
-        let p = Linux.alloc(1,6)
-        assert p != 0
-        assert Linux.call(17,fd.to_u64(),p,6,0,0,0) == 6
-        assert get64_byte(p) == 97 && get64_byte(p+5) == 102
-        Linux.free(p)
+        let empty = q.drain_until(0) catch { _ => { assert false; Drain.Pending { remaining: 0 } } }
+        assert empty is .Ready && q.pending() == 0
         q.close() catch { _ => assert false }
         closefd(fd.to_u64())
     }
 }
 
-priv fn get64_byte(p: u64) -> u8 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u8>(p).read() }
-
-test "ring or fallback drains writes and closes safely" {
+test "expired drain preserves a pending slot for resumption" {
     provide { Linux, std.Unsafe } {
-        let fd = Linux.call(319,c"brt-ring-test".as_ptr(),1,0,0,0,0)
-        assert fd >= 0
-        let q = Queue.open(4,true)?
-        let a = q.write(fd.to_i32(),0,b"hello") catch { _ => { assert false; 0u64 } }
-        let b = q.write(fd.to_i32(),5,b"world") catch { _ => { assert false; 0u64 } }
-        let submitted = q.cancel(a)
-        if q.backend() is .Ring { assert submitted }
-        else { assert !submitted }
-        assert !q.cancel(a) && !q.cancel(0) && !q.cancel(std.u64.MAX)
-        let seen_a = false
-        let seen_b = false
-        while q.pending() > 0 {
-            let .Some(c) = q.poll(true) catch { _ => { assert false; .None } } else { assert false; return }
-            if c.id == a { assert !seen_a && (c.result == 5 || c.result == -125); seen_a = true }
-            else { assert c.id == b && !seen_b && c.result == 5; seen_b = true }
-        }
-        assert seen_a && seen_b
-        assert !q.cancel(a) && !q.cancel(b)
+        let q = Queue.blocking(1)?
+        let buf = Linux.alloc(1,1)
+        assert buf != 0
+        std.ffi.MutPtr.from_raw<u8>(buf).write(42)
+        let s = slot(q,0)
+        wide(s,123)
+        wide(s+8,buf)
+        wide(s+32,1)
+        put(s+24,1)
+        q.active = 1
+        let first = q.drain_until(0) catch { _ => { assert false; Drain.Ready } }
+        assert first is .Pending { remaining: 1 } && q.pending() == 1
+        // Simulate the backend publishing the original completion.
+        wide(s+16,1)
+        put(s+24,2)
+        let second = q.drain_until(0) catch { _ => { assert false; Drain.Pending { remaining: 0 } } }
+        assert second is .Ready
+        let c = q.poll(false) catch { _ => { assert false; .None } }
+        if c is .Some(done) {
+            assert done.id == 123 && done.result == 1 && done.data.view_of()[0] == 42
+        } else { assert false }
         q.close() catch { _ => assert false }
-        closefd(fd.to_u64())
+    }
+}
+
+test "drain error keeps queue and buffers owned by caller" {
+    provide { Linux, std.Unsafe } {
+        let q = Queue.blocking(1)?
+        q.ring = true
+        q.fd = 0xffffffffffffffff
+        let status = try q.drain_until(std.perf.now_ns())
+        assert status.is_err()
+        q.ring = false
+        q.close() catch { _ => assert false }
+    }
+}
+
+test "mixed CQEs preserve pending and cancelled originals" {
+    provide { Linux, std.Unsafe } {
+        let q = Queue.blocking(2)?
+        let mem = Linux.alloc(1,96)
+        let a = Linux.alloc(1,1)
+        let b = Linux.alloc(1,1)
+        assert mem != 0 && a != 0 && b != 0
+        let first = slot(q,0)
+        let second = slot(q,1)
+        wide(first,11)
+        wide(first+8,a)
+        wide(first+32,1)
+        put(first+24,1)
+        wide(second,12)
+        wide(second+8,b)
+        wide(second+32,1)
+        put(second+24,1)
+        q.active = 2
+        q.controls = 1
+        q.cqhead = mem
+        q.cqtail = mem+4
+        q.cqmask = mem+8
+        q.cqes = mem+16
+        put(q.cqmask,3)
+        // Control, successful original, cancelled original, invalid ID.
+        wide(q.cqes,0)
+        wide(q.cqes+16,11)
+        put(q.cqes+24,1)
+        wide(q.cqes+32,12)
+        put(q.cqes+40,(-125i32).to_u32())
+        wide(q.cqes+48,999)
+        put(q.cqtail,2)
+        assert (process_cqe(mut q) catch { _ => false })
+        assert (process_cqe(mut q) catch { _ => false })
+        let partial = q.drain_until(0) catch { _ => { assert false; Drain.Ready } }
+        assert partial is .Pending { remaining: 1 } && q.pending() == 2
+        let one = q.poll(false) catch { _ => { assert false; .None } }
+        if one is .Some(c) { assert c.id == 11 && c.result == 1 } else { assert false }
+        assert q.pending() == 1
+        put(q.cqtail,4)
+        assert (process_cqe(mut q) catch { _ => false })
+        match try process_cqe(mut q) {
+            .Err(.Protocol) => (),
+            _ => assert false,
+        }
+        assert word(q.cqhead) == 3
+        let cancelled = q.poll(false) catch { _ => { assert false; .None } }
+        if cancelled is .Some(c) { assert c.id == 12 && c.result == -125 } else { assert false }
+        assert q.pending() == 0
+        q.close() catch { _ => assert false }
+        Linux.free(mem)
     }
 }

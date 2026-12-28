@@ -1,0 +1,62 @@
+namespace brt_transport
+
+/// Fixed receive scratch slots. A lease must be returned before reuse.
+/// Copies are explicit and no pointer into the pool escapes.
+@derive(Copy)
+pub struct BufferLease { priv owner: u64, priv slot: u32, priv generation: u64 }
+pub linear struct BufferPool { priv owner: u64, priv data: u64, priv tags: u64, priv used: u64, priv count: u32, priv size: u32 }
+pub fn BufferPool.open(count: u32, size: u32) -> BufferPool needs { Linux } fails { Error } {
+ if count == 0 || count > 65536 || size == 0 || size > 1048576 || count.to_u64()*size.to_u64() > 268435456 { fail Error.Invalid }
+ let data = Linux.alloc(count.to_u64(),size.to_u64())
+ let tags = Linux.alloc(count.to_u64(),8)
+ let used = Linux.alloc(count.to_u64(),1)
+ if data == 0 || tags == 0 || used == 0 {
+  Linux.free(data); Linux.free(tags); Linux.free(used)
+  fail Error.Os { code: 12 }
+ }
+ BufferPool { owner: std.sync.next_unique_id(), data, tags, used, count, size }
+}
+pub fn BufferPool.acquire(mut p: BufferPool) -> BufferLease needs { std.Unsafe } fails { Error } {
+ for i in 0u32..p.count {
+  let u = std.ffi.MutPtr.from_raw<u8>(p.used+i.to_u64())
+  let t = std.ffi.MutPtr.from_raw<u64>(p.tags+i.to_u64()*8)
+  let gen = std.ffi.Ptr.from_raw<u64>(p.tags+i.to_u64()*8).read()
+  if std.ffi.Ptr.from_raw<u8>(p.used+i.to_u64()).read() == 0 && gen != 0xffffffffffffffff {
+   t.write(gen+1)
+   u.write(1)
+   return BufferLease { owner: p.owner, slot: i, generation: gen+1 }
+  }
+ }
+ fail Error.Busy
+}
+priv fn buffer_address(p: BufferPool, l: BufferLease) -> u64 needs { std.Unsafe } fails { Error } {
+ if l.owner != p.owner || l.slot >= p.count { fail Error.Stale }
+ if std.ffi.Ptr.from_raw<u8>(p.used+l.slot.to_u64()).read() == 0 ||
+  std.ffi.Ptr.from_raw<u64>(p.tags+l.slot.to_u64()*8).read() != l.generation { fail Error.Stale }
+ p.data+l.slot.to_u64()*p.size.to_u64()
+}
+pub fn BufferPool.store(p: BufferPool, l: BufferLease, bytes: [u8]) needs { std.Unsafe } fails { Error } {
+ let addr = buffer_address(p,l)?
+ if bytes.len() > p.size.to_u64() { fail Error.Invalid }
+ for i in 0..bytes.len() { std.ffi.MutPtr.from_raw<u8>(addr+i).write(bytes[i]) }
+}
+pub fn BufferPool.to_copy(p: BufferPool, l: BufferLease, len: u32) -> std.bytes.Bytes needs { std.Unsafe } fails { Error } {
+ let addr = buffer_address(p,l)?
+ if len > p.size { fail Error.Invalid }
+ let bytes = std.bytes.Bytes.zeroed(len.to_u64())
+ for i in 0u64..len.to_u64() { bytes.set(i,std.ffi.Ptr.from_raw<u8>(addr+i).read()) }
+ bytes
+}
+pub fn BufferPool.release(mut p: BufferPool, l: BufferLease) needs { std.Unsafe } fails { Error } {
+ let _ = buffer_address(p,l)?
+ std.ffi.MutPtr.from_raw<u8>(p.used+l.slot.to_u64()).write(0)
+}
+pub fn BufferPool.close(move p: BufferPool) needs { Linux, std.Unsafe } fails { Error } {
+ let busy = false
+ for i in 0u64..p.count.to_u64() {
+  if std.ffi.Ptr.from_raw<u8>(p.used+i).read() != 0 { busy = true }
+ }
+ let BufferPool { data, tags, used, .. } = move p
+ Linux.free(data); Linux.free(tags); Linux.free(used)
+ if busy { fail Error.Busy }
+}

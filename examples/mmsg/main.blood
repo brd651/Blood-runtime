@@ -1,7 +1,7 @@
 namespace mmsg_demo
 
 // No network configuration needed for the default example.
-priv fn local_batch() needs { brt_io.Native, std.Unsafe } fails { brt_io.Error } {
+priv fn local_batch() needs { std.os.Libc, brt_io.Native, std.Unsafe } fails { brt_io.Error } {
     let (sender, receiver) = brt_io.datagram_pair()?
     defer { let _ = try brt_io.close(move sender) }
     defer { let _ = try brt_io.close(move receiver) }
@@ -40,7 +40,7 @@ priv fn bind_local(addr: std.sys.SocketAddr) -> (brt_io.Handle, std.sys.SocketAd
 // Optional UDP check. Two destinations receive different messages and reply
 // using the source addresses supplied by recvmmsg.
 priv fn udp_batch(addr: std.sys.SocketAddr)
-    needs { brt_io.Native, std.Unsafe, std.sys.Net } fails { brt_io.Error, std.sys.IoError } {
+    needs { std.os.Libc, brt_io.Native, std.Unsafe, std.sys.Net } fails { brt_io.Error, std.sys.IoError } {
     let (sender, source) = bind_local(addr)?
     defer { let _ = try brt_io.close(move sender) }
     let (a, left) = bind_local(addr)?

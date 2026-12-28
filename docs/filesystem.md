@@ -5,7 +5,7 @@ storage. Open files with `File.open` or create an unnamed file with
 `File.temporary`. Submit reads, writes and flushes through a
 `Filesystem`, then retrieve completions with `poll`. A successful
 submission duplicates the file descriptor, so closing the original does not
-invalidate the request. Tokens identify the originating queue.
+invalidate the request. Tokens identify the originating queue. Provide `std.os.Libc` for `File.close` and `brt_asyncio.Linux` with `std.Unsafe` for queue operations.
 
 Direct files require 4096-byte aligned offsets and lengths. The kernel or
 filesystem may impose additional constraints. Use a filesystem that supports

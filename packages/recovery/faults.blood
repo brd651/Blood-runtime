@@ -1,0 +1,16 @@
+namespace brt_recovery
+
+/// A deterministic sequence for simulations and fault-injection tests.
+/// The supervisor itself never fabricates outcomes.
+pub struct FaultPlan { priv outcomes: Vec<Outcome>, priv cursor: u64 }
+pub fn FaultPlan.new(outcomes: [Outcome]) -> FaultPlan {
+ let values: Vec<Outcome> = []
+ for o in outcomes { values.push(o) }
+ FaultPlan { outcomes: values, cursor: 0 }
+}
+pub fn FaultPlan.next(mut p: FaultPlan) -> Option<Outcome> {
+ if p.cursor >= p.outcomes.len() { return .None }
+ let o = p.outcomes[p.cursor]
+ p.cursor += 1
+ .Some(o)
+}

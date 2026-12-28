@@ -15,7 +15,7 @@ priv fn supervise() -> u8 needs { std.sys.Process, std.sys.Clock } {
     let cmd = std.sys.command("/bin/true")
     let report = brt_process.run(cmd, brt_process.RetryPolicy {}) catch { _ => return 8 }
     if !brt_process.success(report.output.status) { return 9 }
-    let child = brt_process.spawn(cmd, std.sys.SpawnOptions {
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
         stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true
     }) catch { _ => return 10 }
     let _ = brt_process.stop(move child, 1000000000) catch { _ => return 11 }
@@ -23,8 +23,8 @@ priv fn supervise() -> u8 needs { std.sys.Process, std.sys.Clock } {
 }
 
 priv fn signal_mode() -> u8 needs { std.sys.Process, std.sys.Signals } {
-    let watcher = brt_process.watch([std.sys.Signal.Usr1].to_vec()) catch { _ => return 20 }
-    let sent = try { std.sys.Process.kill(std.sys.Process.pid().to_u64(), std.sys.Signal.number(.Usr1))? } catch {
+    let watcher = std.sys.Signals.open([std.sys.Signal.Usr1].to_vec()) catch { _ => return 20 }
+    let _ = try { std.sys.Process.kill(std.sys.Process.pid().to_u64(), std.sys.Signal.number(.Usr1))? } catch {
         _ => { let _ = (try std.sys.SignalWatcher.close(move watcher)).ok(); return 21 }
     }
     let received = try { std.sys.Signals.wait(watcher, .Some { value: 1000000000 })? } catch {

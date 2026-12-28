@@ -36,3 +36,17 @@ test "worker pool computes every input once" {
         for i in 0..8 { assert r.values[i] == i * i }
     }
 }
+
+test "pool handles empty and uneven batches without losing lanes" {
+    provide { std.tasks.PoolTasks, brt_system.Affinity } {
+        for count in [0u64, 1, 7, 257] {
+            let inputs: Vec<u64> = []
+            for i in 0..count { inputs.push(i) }
+            let .Some(p) = plan(8, 5) else { assert false; return }
+            let .Some(r) = run(p, inputs.view_of(), false, square) else { assert false; return }
+            assert r.completed == count && r.values.len() == count
+            assert r.peak <= r.workers && r.stolen <= count
+            for i in 0..count { assert r.values[i] == square(i) }
+        }
+    }
+}

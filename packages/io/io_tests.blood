@@ -1,7 +1,7 @@
 namespace brt_io
 
 test "memory files support positioned transfers and EOF" {
-    provide { Native, std.Unsafe } {
+    provide { std.os.Libc, Native, std.Unsafe } {
         let h = memory_file()?
         defer { let _ = try close(move h) }
         resize(h, 32)?
@@ -19,7 +19,7 @@ test "memory files support positioned transfers and EOF" {
 }
 
 test "pipe and descriptor passing preserve ownership" {
-    provide { Native, std.Unsafe } {
+    provide { std.os.Libc, Native, std.Unsafe } {
         let (r, w) = pipe()?
         defer { let _ = try close(move r) }
         defer { let _ = try close(move w) }
@@ -43,7 +43,7 @@ test "pipe and descriptor passing preserve ownership" {
 }
 
 test "poll observes cancellation deadline and readiness" {
-    provide { Native, std.Unsafe } {
+    provide { std.os.Libc, Native, std.Unsafe } {
         let (r, w) = pipe()?
         defer { let _ = try close(move r) }
         defer { let _ = try close(move w) }
@@ -57,7 +57,7 @@ test "poll observes cancellation deadline and readiness" {
 }
 
 test "positioned sendfile and stream fallback report progress" {
-    provide { Native, std.Unsafe } {
+    provide { std.os.Libc, Native, std.Unsafe } {
         let file = memory_file()?
         defer { let _ = try close(move file) }
         write_all_at(file, 0, [10u8, 11, 12, 13])?
@@ -81,7 +81,7 @@ test "positioned sendfile and stream fallback report progress" {
 }
 
 test "guarded writes report broken pipes" {
-    provide { Native, std.Unsafe, std.sys.SystemProcess } {
+    provide { std.os.Libc, Native, std.Unsafe, std.sys.SystemProcess } {
         let (r, w) = pipe()?
         defer { let _ = try close(move w) }
         close(move r)?
@@ -90,7 +90,7 @@ test "guarded writes report broken pipes" {
 }
 
 test "multiple received descriptors are rejected and closed" {
-    provide { Native, std.Unsafe } {
+    provide { std.os.Libc, Native, std.Unsafe } {
         let (a, b) = socket_pair()?
         defer { let _ = try close(move a) }
         defer { let _ = try close(move b) }
@@ -126,7 +126,7 @@ test "multiple received descriptors are rejected and closed" {
 }
 
 test "poll times out on an idle descriptor and rejects invalid events" {
-    provide { Native, std.Unsafe } {
+    provide { std.os.Libc, Native, std.Unsafe } {
         let (r, w) = pipe()?
         defer { let _ = try close(move r) }
         defer { let _ = try close(move w) }
@@ -141,7 +141,7 @@ test "poll times out on an idle descriptor and rejects invalid events" {
 }
 
 test "nonblocking exact reads preserve partial progress on timeout and EOF" {
-    provide { Native, std.Unsafe } {
+    provide { std.os.Libc, Native, std.Unsafe } {
         let (r, w) = nonblocking_pipe()?
         defer { let _ = try close(move r) }
         defer { let _ = try close(move w) }
@@ -156,7 +156,7 @@ test "nonblocking exact reads preserve partial progress on timeout and EOF" {
 }
 
 test "nonblocking exact transfers report cancellation and peer closure" {
-    provide { Native, std.Unsafe, std.sys.SystemProcess } {
+    provide { std.os.Libc, Native, std.Unsafe, std.sys.SystemProcess } {
         let (r, w) = nonblocking_pipe()?
         defer { let _ = try close(move r) }
         defer { let _ = try close(move w) }
@@ -173,7 +173,7 @@ test "nonblocking exact transfers report cancellation and peer closure" {
 }
 
 test "nonblocking exact read returns EOF after a partial transfer" {
-    provide { Native, std.Unsafe } {
+    provide { std.os.Libc, Native, std.Unsafe } {
         let (r, w) = nonblocking_pipe()?
         defer { let _ = try close(move r) }
         let wrote = try write_all(w, [7u8])
@@ -187,12 +187,46 @@ test "nonblocking exact read returns EOF after a partial transfer" {
 }
 
 test "nonblocking write reports a closed peer without SIGPIPE" {
-    provide { Native, std.Unsafe, std.sys.SystemProcess } {
+    provide { std.os.Libc, Native, std.Unsafe, std.sys.SystemProcess } {
         let (r, w) = nonblocking_pipe()?
         defer { let _ = try close(move w) }
         close(move r)?
         let stop = std.sync.Atomic.new<bool>(false)
         let result = write_all_until(w, [1u8], 0, stop)
         assert result.bytes == 0 && result.status is .Failed { error: .Os { code: 32 } }
+    }
+}
+
+test "standard descriptor views share the file without transferring ownership" {
+    provide { Native, std.Unsafe, std.os.Libc } {
+        let h = memory_file()?
+        defer { let _ = try close(move h) }
+        write_all_at(h, 4, [10u8, 20, 30])?
+        let buf = [0u8; 3]
+        assert std.os.Fd.pread(fd(h), mut buf, 4)? == 3
+        assert buf == [10u8, 20, 30]
+        assert std.os.Fd.pwrite(fd(h), [42u8], 5)? == 1
+        read_exact_at(h, 4, mut buf)?
+        assert buf == [10u8, 42, 30]
+        assert (try read_at(h, std.u64.MAX, mut buf)).is_err()
+        assert (try write_at(h, std.u64.MAX, [1u8])).is_err()
+    }
+}
+
+test "sendfile preserves the source position and handles empty transfers" {
+    provide { Native, std.Unsafe, std.os.Libc } {
+        let src = memory_file()?
+        defer { let _ = try close(move src) }
+        let dst = memory_file()?
+        defer { let _ = try close(move dst) }
+        write_all_at(src, 0, [11u8, 12, 13, 14])?
+        assert send_file_some(dst, src, 1, 0)? == 0
+        // Positioned reads remain independent of the source's current offset.
+        let n = send_file_some(dst, src, 1, 2)?
+        assert n == 2
+        let buf = [0u8; 2]
+        read_exact_at(dst, 0, mut buf)?
+        assert buf == [12u8, 13]
+        assert (try send_file_some(dst, src, std.u64.MAX, 1)).is_err()
     }
 }

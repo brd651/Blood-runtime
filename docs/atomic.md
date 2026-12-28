@@ -1,6 +1,6 @@
 # Native atomic queues and shared mailboxes
 
-`brt_atomic` provides atomic u64 words, bounded queues and a shared-map mailbox.
+`brt_atomic` provides bounded queues and a shared-map mailbox.
 
 ## Queue
 
@@ -18,7 +18,9 @@ The state word is 0 when empty and 1 when full. A producer writes the payload th
 
 ## Atomic words
 
-`Word` supports load, store, fetch-add, fetch-and, fetch-or and compare-exchange with explicit Blood memory orderings. Fetch operations return the previous value. Compare-exchange returns the observed value and success. Observe Blood's restrictions on load, store and failure orderings.
+Use std.sync.Atomic directly for standalone atomic values. Its fetch operations return the previous value and compare-exchange returns the observed value and success.
+
+Observe Blood's restrictions on load, store and failure orderings.
 
 ## Verification
 

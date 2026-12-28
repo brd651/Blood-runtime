@@ -1,4 +1,4 @@
 Package {
-    name: "brt_executor", version: "1.15.0"
+    name: "brt_executor", version: "2.0.0"
     test_caps: [.Clock]
 }
