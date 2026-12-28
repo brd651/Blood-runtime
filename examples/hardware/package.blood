@@ -1,0 +1,11 @@
+Package {
+ name: "hardware_demo"
+ entry: "hardware_demo.main"
+ caps: [.Fs, .Env, .Stdio, .Clock]
+ ffi: Ffi {}
+ deps: [
+  Dep { name: "brt_numa", source: .Path { path: "../../packages/numa" }, allow_ffi: true },
+  Dep { name: "brt_system", source: .Path { path: "../../packages/system" }, allow_ffi: true },
+  Dep { name: "brt_topology", source: .Path { path: "../../packages/topology" }, caps: [.Fs], allow_ffi: true }
+ ]
+}

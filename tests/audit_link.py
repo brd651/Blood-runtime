@@ -69,9 +69,9 @@ def inspect_elf(path, minimal):
     require(re.search(r' [Tt] bf_entry$', symbols, re.M), f'{name}: missing entry point')
     if not minimal:
         required = ['malloc', 'bf_cas']
-        if name == 'net_demo':
+        if name in ('net_demo', 'recovery_demo'):
             required += ['syscall', 'epoll_ctl', 'epoll_wait', 'eventfd', 'sendto', 'recvfrom']
-        if name in ('fixed_demo', 'ringnet_demo'):
+        if name in ('fixed_demo', 'ringnet_demo', 'hardware_demo'):
             required += ['syscall']
         if name == 'mmsg_demo':
             required += ['sendmmsg', 'recvmmsg']

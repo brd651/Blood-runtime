@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from features import PROBES, check_features
+from features import PROBES, check_features, check_hardware
 from toolchain import pinned_version, select_compiler
 
 from release import check_cancellation, check_report, source_id
@@ -23,6 +23,10 @@ def fixture():
                            timer_wakes=400, notifications=400, elapsed_ns=1),
         ringnet_demo=dict(suite="ringnet", passed=True, multishot_received=8, recycled=8,
                           sends=1, receives=1, cancelled=True, fixed_socket=True),
+        recovery_demo=dict(cycles=32, retries=32, bytes=262144, valid=True, fd_before=4, fd_after=4, elapsed_ns=1),
+        hardware_demo=dict(status="verified", nodes=1, allowed_nodes=4, cpu_nodes=4, verified_nodes=1, trials=1,
+                           affinity_restored=True, bytes_per_run=65536, checksum=8192, errno=None,
+                           cross_node="untested", interleave="untested", local_ns=1, remote_ns=None),
     )
 
 
@@ -38,6 +42,18 @@ class ReleaseTests(unittest.TestCase):
             sample[name][next(iter(sample[name]))] = None
             with self.subTest(name=name), self.assertRaises(AssertionError):
                 check_features(sample)
+
+    def test_hardware_coverage(self):
+        single = fixture()["hardware_demo"]
+        with self.assertRaises(AssertionError):
+            check_hardware(single, require_multi=True)
+        multi = dict(single, nodes=2, verified_nodes=2, allowed_nodes=5, cpu_nodes=5, trials=4,
+                     cross_node="verified", interleave="verified", remote_ns=3)
+        check_hardware(multi, require_multi=True)
+        for bad in (dict(trials=2), dict(cpu_nodes=1), dict(remote_ns=None), dict(interleave="untested"),
+                    dict(allowed_nodes=4), dict(affinity_restored=False), dict(checksum=0)):
+            with self.assertRaises(AssertionError):
+                check_hardware(dict(multi, **bad))
 
     def test_only_pinned_compiler_is_accepted(self):
         expected = pinned_version()
@@ -85,7 +101,7 @@ class ReleaseTests(unittest.TestCase):
         large = dict(suite="atomic-large", passed=True, workers=4, capacity=1024,
                      expected=120000, received=120000, elapsed_ns=100)
         soak = dict(backend="ring", valid=True, seconds=2, elapsed_ns=2000000000, cycles=1000,
-                    writes=8000, items=1024000, fd_before=4, fd_after=4)
+                    writes=8000, items=1024000, fd_before=4, fd_after=4, checkpoints=2, max_fd=4)
         numa = dict(status="verified", node=2, mask=4, resident_node=2, policy_verified=True,
                     policy="bind", bytes=8192, errno=None)
         run = dict(features=fixture(), ring="strict", drain=drain, large=large, cancellation=cancellation(), queue=queue, relay=relay,
@@ -107,6 +123,7 @@ class ReleaseTests(unittest.TestCase):
         for key, changes in (("numa", dict(status="unavailable")), ("numa", dict(mask=1)),
                              ("numa", dict(resident_node=3)), ("numa", dict(resident_node=None)),
                              ("numa", dict(errno=1)), ("numa", dict(node=-1)), ("numa", dict(node=64)),
+                             ("soak", dict(checkpoints=0)), ("soak", dict(max_fd=5)),
                              ("soak", dict(cycles=0)), ("soak", dict(writes=1)),
                              ("soak", dict(fd_after=5)), ("soak", dict(backend="blocking")),
                              ("soak", dict(elapsed_ns=1999999999))):

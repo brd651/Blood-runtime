@@ -2,6 +2,22 @@
 
 These reports record completed releases. Current builds use only the [pinned compiler](compatibility.md#compiler-policy).
 
+## 1.6.0
+
+[Blood 0.0.25 report](releases/1.6.0/qualification-0.0.25.json) on Linux x86-64 under WSL2 with 4 KiB pages and Clang 21.1.8. All 135 native tests passed with one and four scheduler threads and in an optimized four-thread run with underflow guards. The API check retained previous contracts and counted 442 Blood declarations and 187 host exports.
+
+`BRT_ROUNDS=10 BRT_SOAK_SECONDS=120 make package` passed for 26 ordinary programs and 27 static executables. All static link maps passed the audit. The ordinary and static processes completed 679,318 and 604,022 soak cycles respectively.
+
+The [recovery runs](recovery.md) completed 640 cycles across the two builds. Each cycle forced a refused connection, timer retry, cancellation, timeout and partial stream read, then reconnected and verified 4 KiB in each direction. Descriptor counts matched after shutdown.
+
+In a separate constrained run, each build passed ten rounds of the six new workloads. Each process had one allowed CPU and a 64-descriptor limit. In isolated source copies the API checker refused to record a changed 1.2 signature or extra FFI permission as a 1.6 addition.
+
+Inspection of the optimized static `fixed_demo` and `ringnet_demo` binaries found 32-bit index stores following ordering fences in the submission and completion routines. Both completion paths also showed a 32-bit load followed by a fence. These observations apply to this compiler and architecture.
+
+The two [continuous checks](soak.md) completed 1,283,340 cycles and verified 10,266,720 writes in total. The descriptor count stayed at its starting value across 2,507 intermediate observations. These measurements cover a bounded run. They cannot establish long-term memory usage.
+
+The [hardware check](hardware.md) verified every page of a bound 1 MiB mapping on node 0 and restored the calling thread's CPU affinity after each trial. WSL2 exposed one NUMA node. `--require-multi` exited with status 2 as expected. A separate `make production` run stopped at that requirement and left no qualification report. Remote access and interleaving remain untested. Run `make production` on a multi-node Linux x86-64 machine to require both measurements and the longer soak. Physical NIC throughput, device drivers and consumer applications were outside this run.
+
 ## 1.5.0
 
 [Blood 0.0.25 report](releases/1.5.0/qualification-0.0.25.json) on Linux x86-64 under WSL2 with 4 KiB pages and Clang 21.1.8. All 135 native tests passed with one and four scheduler threads and in an optimized four-thread run with underflow guards. The API check retained previous contracts and counted 441 Blood declarations and 187 host exports.

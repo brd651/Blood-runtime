@@ -8,7 +8,7 @@ import subprocess
 import time
 
 from audit_link import require
-from features import PROBES
+from features import PROBES, check_hardware
 from verify import DEMOS, ROOT, environment
 from release import inputs, inventory, read_record, check_report, check_run, check_numa, check_soak
 
@@ -44,8 +44,14 @@ def workloads(directory):
     lifecycle = json.loads(invoke(directory / "lifecycle_demo", "--stress", fd_limit=64))
     queues = json.loads(invoke(directory / "profile_demo", "--stress"))
     relay = json.loads(invoke(directory / "relay_demo", "--stress"))
+    probes = PROBES.copy()
+    multi = os.environ.get("BRT_REQUIRE_MULTI", "0")
+    require(multi in ("0", "1"), "Set BRT_REQUIRE_MULTI to 0 or 1")
+    if multi == "1":
+        probes["hardware_demo"] = "--require-multi"
     features = {name: json.loads(invoke(directory / name, argument))
-                for name, argument in PROBES.items()}
+                for name, argument in probes.items()}
+    check_hardware(features["hardware_demo"], require_multi=multi == "1")
     return dict(features=features, ring="strict", cancellation=cancellation, queue=queues, relay=relay,
                 reactor=scale(directory), atomic=atomic, lifecycle=lifecycle, drain=drain, large=large)
 

@@ -1,4 +1,4 @@
-# blood-runtime 1.5 compatibility
+# blood-runtime 1.6 compatibility
 
 The 18 library manifests share the runtime version. The source contract covers the documented Blood APIs on Linux x86-64 with 4 KiB pages and the latest stable Blood release pinned in [workspace.blood](../workspace.blood). Build every application and its dependencies with the same Blood compiler and standard library. Rebuild from source when changing the compiler or host. Keep the supplied host object with the build identified in the Linux kit's `prebuilt/build.json`.
 
@@ -29,7 +29,7 @@ Use one compiler for development, tests and release qualification. Before starti
 
 ## Release checks
 
-Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). Each minor records its own additions. See the [1.5 API additions](api-1.5.txt) and [manifest additions](manifests-1.5.txt). An empty file means that contract is unchanged. Even when recording additions, the checker rejects changes to any previous contract. The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. The [manifest snapshot](manifests-1.0.txt) also records runtime capabilities, FFI symbol requirements, local dependencies and their capability and FFI grants. Library versions must match VERSION, allowing lockstep patch releases. Test-only capabilities and formatting or list ordering are excluded. Run `python3 tests/test_api.py` for parser and negative regression checks. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on the pinned compiler.
+Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). Each minor records its own additions. See the [1.6 API additions](api-1.6.txt) and [manifest additions](manifests-1.6.txt). An empty file means that contract is unchanged. Even when recording additions, the checker rejects changes to any previous contract. The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. The [manifest snapshot](manifests-1.0.txt) also records runtime capabilities, FFI symbol requirements, local dependencies and their capability and FFI grants. Library versions must match VERSION, allowing lockstep patch releases. Test-only capabilities and formatting or list ordering are excluded. Run `python3 tests/test_api.py` for parser and negative regression checks. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on the pinned compiler.
 
 `make verify` checks the API, both scheduler widths, ordinary programs, the native host and the static ELF files. The link audit checks that the generated x86-64 ring code still has 32-bit index transfers and ordering fences. This check is specific to the pinned compiler. It cannot establish correctness on other processors or compilers.
 
@@ -45,9 +45,11 @@ Each strict round also exercises the following features.
 - 1.3.0 adds [Registered buffers and files](fixed.md). Use a limited pool of io_uring buffers. Forward the bytes from a completed read to a write without copying them through an application buffer.
 - 1.4.0 adds [Cooperative task scheduling](executor.md). Dispatch tasks in FIFO order, set timers and wait on notifications. Cancel a task tree and join its terminal tasks to recover capacity.
 - 1.5.0 adds [io_uring socket operations](ringnet.md). Submit individual sends and receives or keep one multishot datagram receive active with a registered socket and recycled buffers.
+- 1.6.0 adds [Network recovery](recovery.md) and [NUMA measurements](hardware.md). Force a connection refusal, cancellation, timeout and partial transfer, then reconnect. Sample descriptor counts during the soak. Check per-node placement, CPU affinity and access times on the target hardware.
 
 Allow io_uring registration and sufficient locked memory for the registered buffers.
 The socket test requires multishot receive and provided buffers.
+Use `make production` to require two CPU-associated NUMA nodes and verified remote and interleaved access.
 
 Set `BRT_ROUNDS` to change the number of stress iterations per build. It defaults to three. For example, `BRT_ROUNDS=10 make qualify` runs ten iterations each on the ordinary and static executables. The resulting `qualification.json` in the build directory records the kernel, compiler, executable hashes, workload results and timings. See [validation](validation.md) for the release run and workload limits.
 

@@ -106,6 +106,7 @@ def check_soak(result, seconds):
     require(type(cycles) is int and cycles >= 2, result)
     require(result["writes"] == cycles * 8 and result["items"] == cycles * 1024, result)
     require(0 < result["fd_before"] == result["fd_after"], result)
+    require(result["checkpoints"] == 1 + cycles // 512 and result["max_fd"] == result["fd_before"], result)
 
 
 def check_run(run):

@@ -1,12 +1,12 @@
-# blood-runtime 1.5.0
+# blood-runtime 1.6.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-This release includes 18 Blood packages, 24 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 18 Blood packages, 26 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
-## What changed in 1.5.0
+## What changed in 1.6.0
 
-Submit individual sends and receives or keep one multishot datagram receive active with a registered socket and recycled buffers.
+Force a connection refusal, cancellation, timeout and partial transfer, then reconnect. Sample descriptor counts during the soak. Check per-node placement, CPU affinity and access times on the target hardware.
 
 ## Milestones
 
@@ -27,6 +27,7 @@ Submit individual sends and receives or keep one multishot datagram receive acti
 | 1.3.0 | [Registered buffers and files](docs/fixed.md) | [fixed_demo](examples/fixed/) |
 | 1.4.0 | [Cooperative task scheduling](docs/executor.md) | [executor_demo](examples/executor/) |
 | 1.5.0 | [io_uring socket operations](docs/ringnet.md) | [ringnet_demo](examples/ringnet/) |
+| 1.6.0 | [Network recovery](docs/recovery.md) and [NUMA measurements](docs/hardware.md) | [recovery_demo](examples/recovery/) and [hardware_demo](examples/hardware/) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
@@ -65,6 +66,8 @@ BLOOD_THREADS=4 ./prebuilt/bin/atomic_demo --large-stress
 ./prebuilt/bin/fixed_demo --stress
 ./prebuilt/bin/executor_demo --stress
 ./prebuilt/bin/ringnet_demo --stress
+./prebuilt/bin/recovery_demo --stress
+./prebuilt/bin/hardware_demo --bench
 ./prebuilt/bin/numa_demo --probe
 timeout 90 ./prebuilt/bin/soak_demo --seconds 60
 ~~~
@@ -95,6 +98,7 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 | `make verify` | Run all the above, including both build modes. |
 | `make qualify` | Run verification, strict io_uring, UDP loopback, CPU placement, descriptor exhaustion and recovery, NUMA binding and page placement, and repeated queue and relay stress checks. |
 | `make soak` | Run full qualification with a 600-second continuous check per build. Set `BRT_SOAK_SECONDS` to change the duration. |
+| `make production` | Require real cross-node memory access and interleaving. Run the soak for an hour per build by default. |
 | `make package` | Run strict qualification and package the source, memory-only workspace and Linux kit with SHA-256 checksums in `.work/dist/`. |
 | `make smoke` | Match the Linux kit to its qualification record, then check and run the static executables. |
 

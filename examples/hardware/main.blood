@@ -1,0 +1,239 @@
+namespace hardware_demo
+
+priv const SIZE: u64 = 1048576
+priv const ROUNDS: u64 = 32
+priv const BYTES: u64 = (SIZE / 4096) * 8 * ROUNDS
+
+// Read the kernel's effective memory-node mask. Unsupported node IDs are
+// reported through None instead of truncating the mask.
+priv fn parse_nodes(text: str) -> Option<u64> {
+ let key = "Mems_allowed_list:"
+ if text.len() < key.len() { return .None }
+ for i in 0..(text.len() - key.len() + 1) {
+  let matches = true
+  for j in 0..key.len() { if text.byte(i+j) != key.byte(j) { matches = false; break } }
+  if !matches { continue }
+  let p = i + key.len()
+  while p < text.len() && (text.byte(p) == 32 || text.byte(p) == 9) { p += 1 }
+  let mask = 0u64
+  while p < text.len() {
+   let first = 0u64
+   let start = p
+   while p < text.len() && text.byte(p) >= 48 && text.byte(p) <= 57 {
+    first = first * 10 + (text.byte(p) - 48).to_u64()
+    if first >= 64 { return .None }
+    p += 1
+   }
+   if p == start { return .None }
+   let last = first
+   if p < text.len() && text.byte(p) == 45 {
+    p += 1
+    let end_start = p
+    last = 0
+    while p < text.len() && text.byte(p) >= 48 && text.byte(p) <= 57 {
+     last = last * 10 + (text.byte(p) - 48).to_u64()
+     if last >= 64 { return .None }
+     p += 1
+    }
+    if p == end_start || last < first { return .None }
+   }
+   for n in first..(last + 1) { mask |= 1u64 << n }
+   if p >= text.len() || text.byte(p) == 10 { break }
+   if text.byte(p) != 44 { return .None }
+   p += 1
+  }
+  if mask != 0 { return .Some(mask) }
+  return .None
+ }
+ .None
+}
+
+priv fn allowed_nodes() -> Option<u64> needs { std.sys.Fs } {
+ let text = std.sys.Fs.read_text("/proc/self/status") catch { _ => return .None }
+ parse_nodes(text)
+}
+
+// These checks do not require kernel NUMA support.
+priv fn parser_self_check() -> bool {
+ if !(parse_nodes("Mems_allowed_list:\t0,2-4\n") is .Some(29)) { return false }
+ if !(parse_nodes("Mems_allowed_list: 63\n") is .Some(0x8000000000000000)) { return false }
+ if parse_nodes("Mems_allowed_list: 64\n").is_some() { return false }
+ if parse_nodes("Mems_allowed_list: 4-2\n").is_some() { return false }
+ if parse_nodes("Mems_allowed_list: 1,\n").is_some() { return false }
+ if parse_nodes("missing").is_some() { return false }
+ true
+}
+
+priv struct Job { cpu: u64, node: u64, second: Option<u64> }
+priv struct Outcome {
+ ok: bool, restored: bool, errno: Option<u64>, elapsed: u64, checksum: u64
+}
+priv fn failed(code: Option<u64>) -> Outcome {
+ Outcome { ok: false, restored: false, errno: code, elapsed: 0, checksum: 0 }
+}
+
+// The calling thread owns its mapping and its affinity guard on the same OS thread.
+priv fn measure(job: Job) -> Outcome needs { brt_numa.Linux, std.Unsafe } {
+ let policy = if job.second is .Some(other) {
+  brt_numa.Policy.Interleave { nodes: (1u64 << job.node) | (1u64 << other) }
+ } else { brt_numa.Policy.Bind { nodes: 1u64 << job.node } }
+ let m = brt_numa.Mapping.new(SIZE, policy) catch { e => {
+  if e is .Os { code } { return failed(.Some(code.to_u64())) }
+  return failed(.None)
+ } }
+ let result = failed(.None)
+ let actual = try m.policy()
+ match actual {
+  .Ok(p) => { if p != policy { let _ = brt_numa.Mapping.close(move m); return result } },
+  .Err(e) => {
+   if e is .Os { code } { result.errno = .Some(code.to_u64()) }
+   let _ = brt_numa.Mapping.close(move m)
+   return result
+  },
+ }
+ // Touch every page before checking placement. Alternate interleaved pages
+ // may start on either node depending on the kernel's policy offset.
+ let word = [1u8,0,0,0,0,0,0,0]
+ let saw_first = false
+ let saw_second = false
+ for page in 0..(SIZE / 4096) {
+  if !m.write(page * 4096, word) { let _ = brt_numa.Mapping.close(move m); return result }
+  let node = m.resident_node(page * 4096) catch { e => {
+   if e is .Os { code } { result.errno = .Some(code.to_u64()) }
+   let _ = brt_numa.Mapping.close(move m)
+   return result
+  } }
+  if node == job.node { saw_first = true }
+  else if job.second is .Some(other) && node == other { saw_second = true }
+  else { let _ = brt_numa.Mapping.close(move m); return result }
+ }
+ if !saw_first || (job.second.is_some() && !saw_second) {
+  let _ = brt_numa.Mapping.close(move m)
+  return result
+ }
+ let start = std.perf.now_ns()
+ let sum = m.scan_pages(ROUNDS)
+ let elapsed = std.perf.now_ns().wrapping_sub(start)
+ let closed = brt_numa.Mapping.close(move m)
+ Outcome { ok: closed && sum == (SIZE / 4096) * ROUNDS, restored: false,
+           errno: .None, elapsed, checksum: sum }
+}
+
+// Each trial runs synchronously on the calling OS thread. The same thread
+// restores its original affinity before returning, including on denial.
+priv fn launch(job: Job) -> Outcome needs { brt_system.Affinity, brt_numa.Linux, std.Unsafe } {
+ let before = brt_system.allowed() catch { _ => return failed(.None) }
+ let old = brt_system.pin(job.cpu) catch { _ => return failed(.None) }
+ let result = measure(job)
+ result.restored = (try brt_system.restore(old)).is_ok()
+ if result.restored {
+  let after = brt_system.allowed() catch { _ => { result.restored = false; result.ok = false; return result } }
+  result.restored = after.bytes == before.bytes
+ }
+ if !result.restored { result.ok = false }
+ result
+}
+
+priv fn run(report: bool, require_multi: bool) -> u8 needs {
+ std.sys.Fs, std.sys.Stdio, brt_system.Affinity, brt_numa.Linux, std.Unsafe
+} {
+ if !parser_self_check() { return 1 }
+ let allowed = 0u64
+ if allowed_nodes() is .Some(mask) { allowed = mask }
+ let mask = brt_system.allowed() catch { _ => return 1 }
+ let topology = brt_topology.discover(mask)
+ let cpus = [std.u64.MAX;64]
+ let fallback = std.u64.MAX
+ for cpu in topology.cpus {
+  if fallback == std.u64.MAX { fallback = cpu.id }
+  if cpu.node is .Some(n) && n < 64 && cpus[n] == std.u64.MAX { cpus[n] = cpu.id }
+ }
+ let nodes = 0u64
+ let verified = 0u64
+ let trials = 0u64
+ let cpu_nodes = 0u64
+ let restored = true
+ let valid = true
+ let first = std.u64.MAX
+ let second = std.u64.MAX
+ let local_ns: Option<u64> = .None
+ let remote_ns: Option<u64> = .None
+ let errno: Option<u64> = .None
+ let checksum = 0u64
+ for n in 0u64..64u64 {
+  if (allowed & (1u64 << n)) == 0 { continue }
+  nodes += 1
+  if cpus[n] != std.u64.MAX {
+   cpu_nodes |= 1u64 << n
+   if first == std.u64.MAX { first = n }
+   else if second == std.u64.MAX { second = n }
+  }
+  let cpu = if cpus[n] == std.u64.MAX { fallback } else { cpus[n] }
+  if cpu == std.u64.MAX { valid = false; continue }
+  let result = launch(Job { cpu, node: n, second: .None })
+  trials += 1
+  restored = restored && result.restored
+  if result.ok {
+   verified += 1
+   checksum = result.checksum
+   if n == first { local_ns = .Some(result.elapsed) }
+  } else if result.errno is .Some(code) {
+   errno = .Some(code)
+   if code != 1 && code != 13 && code != 38 && code != 95 { valid = false }
+  } else { valid = false }
+ }
+ let cross = "untested"
+ let interleave = "untested"
+ if second != std.u64.MAX {
+  let remote = launch(Job { cpu: cpus[second], node: first, second: .None })
+  trials += 1
+  restored = restored && remote.restored
+  if remote.ok {
+   cross = "verified"
+   remote_ns = .Some(remote.elapsed)
+  } else {
+   cross = "unavailable"
+   if remote.errno is .Some(code) {
+    errno = .Some(code)
+    if code != 1 && code != 13 && code != 38 && code != 95 { valid = false }
+   } else { valid = false }
+  }
+  let mixed = launch(Job { cpu: cpus[first], node: first, second: .Some(second) })
+  trials += 1
+  restored = restored && mixed.restored
+  if mixed.ok { interleave = "verified" }
+  else {
+   interleave = "unavailable"
+   if mixed.errno is .Some(code) {
+    errno = .Some(code)
+    if code != 1 && code != 13 && code != 38 && code != 95 { valid = false }
+   } else { valid = false }
+  }
+ }
+ let status = if nodes > 0 && verified == nodes && valid && restored && errno.is_none() { "verified" } else { "unavailable" }
+ if report || require_multi {
+  let local_text = "null"
+  let remote_text = "null"
+  let error_text = "null"
+  if local_ns is .Some(v) { local_text = "$v" }
+  if remote_ns is .Some(v) { remote_text = "$v" }
+  if errno is .Some(v) { error_text = "$v" }
+  let restored_text = if restored { "true" } else { "false" }
+  let line = "{\"status\":\"$status\",\"allowed_nodes\":$allowed,\"nodes\":$nodes,\"verified_nodes\":$verified,\"cross_node\":\"$cross\",\"interleave\":\"$interleave\",\"trials\":$trials,\"cpu_nodes\":$cpu_nodes,\"affinity_restored\":$restored_text,\"local_ns\":$local_text,\"remote_ns\":$remote_text,\"bytes_per_run\":$BYTES,\"checksum\":$checksum,\"errno\":$error_text}\n"
+  std.sys.Stdio.write_out(std.bytes.of_str(line)) catch { _ => return 1 }
+ }
+ if !valid || !restored { return 1 }
+ if require_multi && (status != "verified" || cross != "verified" || interleave != "verified") { return 2 }
+ 0
+}
+
+pub fn main() -> u8 {
+ provide { brt_system.Affinity, brt_numa.Linux, std.Unsafe, std.sys.SystemFs,
+           std.sys.Env.Snapshot, std.sys.SystemStdio } {
+  let args = std.os.args()
+  if args.len() == 0 { return run(false, false) }
+  if args.len() == 1 && args[0] == "--bench" { return run(true, false) }
+  if args.len() == 1 && args[0] == "--require-multi" { return run(true, true) }
+  3
+ }
+}

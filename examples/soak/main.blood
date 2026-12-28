@@ -81,9 +81,17 @@ pub fn main() -> u8 {
         if before == 0 { return 3 }
         let start = std.perf.now_ns()
         let completed = 0u64
+        let checkpoints = 0u64
+        let max_fd = before
         while completed < 2 || std.perf.now_ns() - start < seconds * 1000000000 {
             if !cycle(seconds != 0,completed) { return 4 }
             completed += 1
+            if completed == 1 || completed%512 == 0 {
+                let live = descriptors()
+                checkpoints += 1
+                if live > max_fd { max_fd = live }
+                if live != before { return 5 }
+            }
         }
         let elapsed = std.perf.now_ns() - start
         let after = descriptors()
@@ -91,7 +99,7 @@ pub fn main() -> u8 {
         if seconds != 0 {
             let items = completed * 1024
             let writes = completed * 8
-            let json = "{\"backend\":\"ring\",\"seconds\":$seconds,\"elapsed_ns\":$elapsed,\"cycles\":$completed,\"items\":$items,\"writes\":$writes,\"fd_before\":$before,\"fd_after\":$after,\"valid\":true}\n"
+            let json = "{\"backend\":\"ring\",\"seconds\":$seconds,\"elapsed_ns\":$elapsed,\"cycles\":$completed,\"items\":$items,\"writes\":$writes,\"checkpoints\":$checkpoints,\"max_fd\":$max_fd,\"fd_before\":$before,\"fd_after\":$after,\"valid\":true}\n"
             std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 6 }
         }
         0

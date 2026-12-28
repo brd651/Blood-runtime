@@ -7,7 +7,7 @@ PYTHON ?= python3
 export BLOOD BLOOD_CC BLOOD_OFFLINE BLOOD_JOBS
 export PYTHONDONTWRITEBYTECODE = 1
 
-.PHONY: check test memory mmsg examples host verify smoke package api qualify soak
+.PHONY: check test memory mmsg examples host verify smoke package api qualify soak production
 check test memory mmsg examples host verify smoke:
 	$(PYTHON) tests/verify.py $@
 
@@ -23,3 +23,8 @@ package: qualify
 # Each mode runs in one process for the requested duration.
 soak: export BRT_SOAK_SECONDS ?= 600
 soak: qualify
+
+# Require measured cross-node access and interleaved placement.
+production: export BRT_SOAK_SECONDS ?= 3600
+production: override export BRT_REQUIRE_MULTI = 1
+production: qualify

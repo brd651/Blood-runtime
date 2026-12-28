@@ -6,6 +6,8 @@ PROBES = {
     "fixed_demo": "--stress",
     "executor_demo": "--stress",
     "ringnet_demo": "--stress",
+    "recovery_demo": "--stress",
+    "hardware_demo": "--bench",
 }
 
 
@@ -30,3 +32,25 @@ def check_features(results):
     require(positive(tasks["elapsed_ns"]), tasks)
     fields(results["ringnet_demo"], suite="ringnet", passed=True, multishot_received=8,
            recycled=8, sends=1, receives=1, cancelled=True, fixed_socket=True)
+    recovery = results["recovery_demo"]
+    fields(recovery, cycles=32, retries=32, bytes=32*4096*2, valid=True, fd_after=recovery["fd_before"])
+    require(positive(recovery["fd_before"]) and positive(recovery["elapsed_ns"]), recovery)
+    check_hardware(results["hardware_demo"])
+
+
+def check_hardware(sample, require_multi=False):
+    mask = sample["allowed_nodes"]
+    require(positive(mask) and mask < 1 << 64, sample)
+    count = mask.bit_count()
+    fields(sample, status="verified", nodes=count, verified_nodes=count, affinity_restored=True,
+           bytes_per_run=65536, checksum=8192, errno=None)
+    eligible = sample["cpu_nodes"]
+    require(type(eligible) is int and eligible >= 0 and eligible & mask == eligible, sample)
+    local = sample["local_ns"]
+    require(positive(local) if eligible else local is None, sample)
+    if eligible.bit_count() >= 2:
+        fields(sample, cross_node="verified", interleave="verified", trials=count+2)
+        require(positive(sample["remote_ns"]), sample)
+    else:
+        require(not require_multi, "Production qualification needs two CPU-associated NUMA nodes")
+        fields(sample, cross_node="untested", interleave="untested", trials=count, remote_ns=None)

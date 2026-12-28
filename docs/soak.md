@@ -17,3 +17,14 @@ BRT_SOAK_SECONDS=3600 BRT_ROUNDS=10 make soak
 ~~~
 
 This command runs the ordinary and static workloads consecutively. Read `ordinary.soak` and `static.soak` in the resulting `qualification.json`. Stable descriptor counts do not establish that all memory was released. Monitor memory use and repeat on the target kernel and hardware before choosing deployment limits.
+
+From 1.6.0 the process also checks the descriptor count after the first cycle
+and every 512 cycles thereafter. The report includes `checkpoints` and
+`max_fd` for these samples. This detects drift between startup and shutdown.
+Transient changes between samples can escape detection.
+
+Use `make production` on the target hardware for one hour per build and the
+[required multi-node checks](hardware.md). It rejects a host that cannot
+demonstrate cross-node access and interleaved placement. The ordinary
+`make qualify` records those checks as untested on a single-node machine.
+Both targets run [network recovery](recovery.md) in every stress round.
