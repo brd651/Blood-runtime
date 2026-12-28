@@ -1,0 +1,109 @@
+namespace bfhost
+
+pub fn abi_memcpy(dst: u64, src: u64, n: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    while n.wrapping_sub(i) >= 8 {
+        K.store(dst.wrapping_add(i), K.load(src.wrapping_add(i)))
+        i = i.wrapping_add(8)
+    }
+    while i < n {
+        K.put(dst.wrapping_add(i), K.get(src.wrapping_add(i)))
+        i = i.wrapping_add(1)
+    }
+    dst
+}
+
+pub fn abi_memmove(dst: u64, src: u64, n: u64) -> u64 needs { K } {
+    if dst == src { return dst }
+    if dst < src || dst.wrapping_sub(src) >= n {
+        return abi_memcpy(dst,src,n)
+    }
+    let i = n
+    while i >= 8 {
+        i = i.wrapping_sub(8)
+        K.store(dst.wrapping_add(i), K.load(src.wrapping_add(i)))
+    }
+    while i > 0 {
+        i = i.wrapping_sub(1)
+        K.put(dst.wrapping_add(i), K.get(src.wrapping_add(i)))
+    }
+    dst
+}
+
+pub fn abi_memset(dst: u64, v: u64, n: u64) -> u64 needs { K } {
+    let b = v & 255
+    let word = b.wrapping_mul(0x0101010101010101)
+    let i: u64 = 0
+    while n.wrapping_sub(i) >= 8 {
+        K.store(dst.wrapping_add(i),word)
+        i = i.wrapping_add(8)
+    }
+    while i < n {
+        K.put(dst.wrapping_add(i),b)
+        i = i.wrapping_add(1)
+    }
+    dst
+}
+
+pub fn abi_memchr(p: u64, v: u64, n: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    while i < n {
+        if K.get(p.wrapping_add(i)) == (v & 255) { return p.wrapping_add(i) }
+        i = i.wrapping_add(1)
+    }
+    0
+}
+
+pub fn abi_memcmp(a: u64, b: u64, n: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    while i < n {
+        let x = K.get(a.wrapping_add(i))
+        let y = K.get(b.wrapping_add(i))
+        if x != y { return (x.to_i32() - y.to_i32()).to_i64().to_u64() }
+        i = i.wrapping_add(1)
+    }
+    0
+}
+
+pub fn abi_bcmp(a: u64, b: u64, n: u64) -> u64 needs { K } {
+    abi_memcmp(a,b,n)
+}
+
+pub fn abi_strlen(p: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    while K.get(p.wrapping_add(i)) != 0 { i = i.wrapping_add(1) }
+    i
+}
+
+pub fn abi_strcmp(a: u64, b: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    while true {
+        let x = K.get(a.wrapping_add(i))
+        let y = K.get(b.wrapping_add(i))
+        if x != y { return (x.to_i32() - y.to_i32()).to_i64().to_u64() }
+        if x == 0 { return 0 }
+        i = i.wrapping_add(1)
+    }
+    0
+}
+
+pub fn abi_strncmp(a: u64, b: u64, n: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    while i < n {
+        let x = K.get(a.wrapping_add(i))
+        let y = K.get(b.wrapping_add(i))
+        if x != y { return (x.to_i32() - y.to_i32()).to_i64().to_u64() }
+        if x == 0 { return 0 }
+        i = i.wrapping_add(1)
+    }
+    0
+}
+
+pub fn abi_strnlen(p: u64, n: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    while i < n {
+        if K.get(p.wrapping_add(i)) == 0 { return i }
+        i = i.wrapping_add(1)
+    }
+    i
+}

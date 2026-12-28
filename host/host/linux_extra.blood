@@ -1,0 +1,35 @@
+namespace bfhost
+
+pub fn abi_memfd_create(name: u64, flags: u64) -> u64 needs { K } { checked(K.call(319,name,flags,0,0,0,0)) }
+pub fn abi_sendmsg(fd: u64, msg: u64, flags: u64) -> u64 needs { K } { checked(K.call(46,fd,msg,flags,0,0,0)) }
+pub fn abi_recvmsg(fd: u64, msg: u64, flags: u64) -> u64 needs { K } { checked(K.call(47,fd,msg,flags,0,0,0)) }
+// Linux x86-64. Keep the kernel's completed-prefix result and in/out timespec.
+pub fn abi_sendmmsg(fd: u64, messages: u64, count: u64, flags: u64) -> u64 needs { K } {
+    checked(K.call(307,fd,messages,count,flags,0,0))
+}
+pub fn abi_recvmmsg(fd: u64, messages: u64, count: u64, flags: u64, timeout: u64) -> u64 needs { K } {
+    checked(K.call(299,fd,messages,count,flags,timeout,0))
+}
+pub fn abi_sendfile(out_fd: u64, in_fd: u64, offset: u64, count: u64) -> u64 needs { K } { checked(K.call(40,out_fd,in_fd,offset,count,0,0)) }
+pub fn abi_sched_setaffinity(pid: u64, size: u64, mask: u64) -> u64 needs { K } { checked(K.call(203,pid,size,mask,0,0,0)) }
+pub fn abi_socketpair(domain: u64, kind: u64, protocol: u64, pair: u64) -> u64 needs { K } { checked(K.call(53,domain,kind,protocol,pair,0,0)) }
+pub fn abi_getpeername(fd: u64, addr: u64, size: u64) -> u64 needs { K } { checked(K.call(52,fd,addr,size,0,0,0)) }
+pub fn abi_recvfrom(fd: u64, buf: u64, len: u64, flags: u64, addr: u64, size: u64) -> u64 needs { K } { checked(K.call(45,fd,buf,len,flags,addr,size)) }
+pub fn abi_getuid() -> u64 needs { K } { checked(K.call(102,0,0,0,0,0,0)) }
+pub fn abi_getrusage(who: u64, usage: u64) -> u64 needs { K } { checked(K.call(98,who,usage,0,0,0,0)) }
+pub fn abi_prctl(op: u64, a: u64, b: u64, c: u64, d: u64) -> u64 needs { K } { checked(K.call(157,op,a,b,c,d,0)) }
+pub fn abi_umask(mask: u64) -> u64 needs { K } { K.call(95,mask,0,0,0,0,0).to_u64() }
+pub fn abi_rename(old: u64, new: u64) -> u64 needs { K } { checked(K.call(82,old,new,0,0,0,0)) }
+pub fn abi_execv(path: u64, argv: u64) -> u64 needs { K } { checked(K.call(59,path,argv,K.load(K.environment().raw()),0,0,0)) }
+pub fn abi_pthread_setname_np(thread: u64, name: u64) -> u64 needs { K } {
+    if thread == 0 || name == 0 { return 22 }
+    let i = 0u64
+    while i < 16 && K.get(name+i) != 0 { i += 1 }
+    if i == 16 { return 34 }
+    let tid = K.tid(thread+8)
+    if tid == 0 { return 3 }
+    let self_tid = K.call(186,0,0,0,0,0,0).to_u64()
+    if tid != self_tid { return 95 }
+    let r = K.call(157,15,name,0,0,0,0)
+    if r < 0 { (-r).to_u64() } else { 0 }
+}

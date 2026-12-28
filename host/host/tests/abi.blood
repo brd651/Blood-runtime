@@ -1,0 +1,38 @@
+namespace bfhost
+
+// Independently check all byte offsets and both outcomes of compare/exchange.
+pub fn check_cells() -> u64 needs { K } {
+    let b = abi_calloc(1,96)
+    if b == 0 { return 180 }
+    let i = 0u64
+    while i < 8 {
+        K.store(b+8+i,0x01020304050607ff)
+        if K.get(b+8+i) != 255 || K.get(b+15+i) != 1 { return 181 }
+        if K.load(b+8+i) != 0x01020304050607ff { return 182 }
+        i += 1
+    }
+    if K.get(b+7) != 0 || K.get(b+23) != 0 { return 183 }
+    K.release(b,0xff00000000000007)
+    if K.cas(b,1,2) != 0xff00000000000007 || K.acquire(b) != 0xff00000000000007 { return 184 }
+    if K.cas(b,0xff00000000000007,3) != 0xff00000000000007 || K.acquire(b) != 3 { return 185 }
+    if K.tid(b) != 3 { return 186 }
+    let _ = abi_free(b)
+    0
+}
+
+// The test process owns its signal table. Preserve and restore SIGUSR1.
+pub fn check_actions() -> u64 needs { K, ActionSys } {
+    let p = abi_calloc(3,160)
+    if p == 0 { return 187 }
+    let saved = p+160
+    let readback = saved+160
+    K.store(p,1)
+    if abi_sigaction(10,p,saved) != 0 { return 188 }
+    if abi_sigaction(10,0,readback) != 0 || K.load(readback) != 1 { return 189 }
+    if abi_sigaction(10,saved,0) != 0 { return 190 }
+    if abi_sigaction(10,0,readback) != 0 || K.load(readback) != K.load(saved) { return 191 }
+    if abi_sigaction(10,0,0) != 0 { return 192 }
+    if abi_sigaction(0,p,saved) != 0xffffffffffffffff { return 193 }
+    let _ = abi_free(p)
+    0
+}

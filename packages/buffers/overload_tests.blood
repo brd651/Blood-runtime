@@ -1,0 +1,43 @@
+namespace brt_buffers
+
+test "sustained variable-byte overload accounts for every entry" {
+    let q = match Queue.new(17, 61) { .Some(x) => x, .None => fail std.NotFound {} }
+    defer Queue.release(move q)
+    let delivered = 0u64
+    let displaced_count = 0u64
+    let accounted = 0u64
+    let high_items = 0u64
+    let high_bytes = 0u64
+    for i in 0..12000 {
+        let entry = Entry { value: i, bytes: 1 + (i * 7) % 19 }
+        let (result, displaced) = q.push_collect(entry, .DropOldest)
+        assert result is .Accepted || result is .ReplacedOldest
+        for old in displaced {
+            displaced_count += 1
+            accounted += old.value
+        }
+        let snapshot = q.stats()
+        assert snapshot.items <= 17 && snapshot.bytes <= 61
+        high_items = std.num.max(high_items, snapshot.items)
+        high_bytes = std.num.max(high_bytes, snapshot.bytes)
+        if i % 11 == 0 {
+            match q.pop() {
+                .Some(item) => { delivered += 1; accounted += item.value },
+                .None => assert false
+            }
+        }
+    }
+    q.close()
+    while true {
+        match q.pop() {
+            .Some(item) => { delivered += 1; accounted += item.value },
+            .None => break
+        }
+    }
+    let stats = q.stats()
+    assert delivered + displaced_count == 12000
+    assert accounted == 11999 * 12000 / 2
+    assert stats.accepted == 12000 && stats.dropped == displaced_count
+    assert stats.items == 0 && stats.bytes == 0 && stats.closed
+    assert high_items > 0 && high_bytes >= 50 && displaced_count > 10000
+}

@@ -1,0 +1,22 @@
+namespace brt_memory
+
+priv fn transfer_box(move box: PinnedBox<u64>) -> PinnedBox<u64> {
+    move box
+}
+
+test "PinnedBox preserves contents through ownership transfer" {
+    let box = PinnedBox.new<u64>(42u64)
+    assert box.view_of().len() == 1u64
+    let other = transfer_box(move box)
+    assert other.view_of()[0] == 42u64
+    PinnedBox.release(move other)
+}
+
+test "PinnedBox supports empty and noncopy values" {
+    let box = PinnedBox.new<str>("a string that requires a separate backing allocation")
+    assert box.view() == "a string that requires a separate backing allocation"
+    PinnedBox.release(move box)
+    let empty = PinnedBox.new<str>("")
+    assert empty.view_of()[0] == ""
+    PinnedBox.release(move empty)
+}

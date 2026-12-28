@@ -1,0 +1,30 @@
+namespace brt_guard
+
+// Linux x86-64. The child calls these before starting its workload.
+pub extern service Linux {
+    fn parent() -> i32 = "getppid";
+    fn control(option: i32, value: u64, c: u64, d: u64, e: u64) -> i32 fails { std.os.Errno } = "prctl";
+    fn session() -> i32 fails { std.os.Errno } = "setsid";
+}
+
+pub fn parent_pid() -> i32 needs { Linux } {
+    Linux.parent()
+}
+
+// Pass the parent PID recorded before fork. A false result means the parent
+// changed before registration completed; the caller must exit immediately.
+pub fn arm_parent_death(expected: i32) -> bool needs { Linux } fails { std.os.Errno } {
+    if expected <= 1 { return false }
+    let _ = Linux.control(1, 15, 0, 0, 0)?
+    if Linux.parent() != expected {
+        let _ = Linux.control(1, 0, 0, 0, 0)?
+        return false
+    }
+    true
+}
+
+// A process group leader cannot call setsid successfully. On success the
+// caller becomes leader of a new session and process group.
+pub fn new_session() -> i32 needs { Linux } fails { std.os.Errno } {
+    Linux.session()?
+}

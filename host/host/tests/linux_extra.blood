@@ -1,0 +1,97 @@
+namespace bfhost
+
+pub fn check_linux_extra() -> u64 needs { K } {
+    let p = abi_calloc(1,256)
+    if p == 0 { return 210 }
+    K.put(p,127)
+    K.put(p+3,1)
+    if abi_inet_ntop(2,p,p+32,16) == 0 { return 211 }
+    if K.get(p+32) != 49 || K.get(p+33) != 50 || K.get(p+34) != 55 ||
+       K.get(p+35) != 46 || K.get(p+40) != 49 || K.get(p+41) != 0 { return 212 }
+    if abi_inet_ntop(2,p,p+64,2) != 0 || readn(abi___errno_location(),4) != 28 { return 213 }
+    K.store(p+96,0)
+    K.store(p+104,0)
+    if abi_inet_ntop(10,p+96,p+128,46) == 0 { return 214 }
+    if K.get(p+128) != 58 || K.get(p+129) != 58 || K.get(p+130) != 0 { return 215 }
+    // IPv4-mapped IPv6, with exact-size output and a one-byte-short buffer.
+    K.store(p+96,0)
+    K.store(p+104,0)
+    K.put(p+106,255)
+    K.put(p+107,255)
+    K.put(p+108,192)
+    K.put(p+110,2)
+    K.put(p+111,1)
+    if abi_inet_ntop(10,p+96,p+160,16) != 0 { return 218 }
+    if readn(abi___errno_location(),4) != 28 { return 219 }
+    if abi_inet_ntop(10,p+96,p+160,17) == 0 { return 220 }
+    if K.get(p+160) != 58 || K.get(p+161) != 58 || K.get(p+162) != 102 ||
+       K.get(p+167) != 49 || K.get(p+168) != 57 || K.get(p+169) != 50 ||
+       K.get(p+170) != 46 || K.get(p+175) != 49 || K.get(p+176) != 0 { return 221 }
+    if abi_inet_ntop(123,p,p+32,16) != 0 || readn(abi___errno_location(),4) != 97 { return 222 }
+    let j = 0u64
+    while j < 16 { K.put(p+192+j,65); j += 1 }
+    K.put(p+208,0)
+    if abi_pthread_setname_np(K.selfptr(),p+192) != 34 { return 223 }
+    if abi_pthread_setname_np(0,p+192) != 22 { return 224 }
+    if abi_signal(0,1) != 0xffffffffffffffff || readn(abi___errno_location(),4) != 22 { return 225 }
+    let previous = abi_signal(10,1)
+    if previous == 0xffffffffffffffff { return 226 }
+    if abi_signal(10,previous) != 1 { return 227 }
+    if abi_sched_setaffinity(0,0,0) != 0xffffffffffffffff { return 216 }
+    if abi_pthread_setname_np(K.selfptr(),p+128) != 0 { return 217 }
+    // Restore the process name used by the test runner.
+    let _ = abi_pthread_setname_np(K.selfptr(),p+32)
+    // A previous allocation can leave arbitrary bits in the unused tail.
+    let kernel = K.call(204,0,256,p,0,0,0)
+    if kernel > 0 {
+        let _ = abi_memset(p,255,256)
+        if abi_sched_getaffinity(0,256,p) != 0 { return 228 }
+        let tail = kernel.to_u64()
+        while tail < 256 {
+            if K.get(p+tail) != 0 { return 229 }
+            tail += 1
+        }
+    }
+    let _ = abi_free(p)
+    check_mmsg()
+}
+
+// Exercise the raw five-argument interface separately from the deadline API.
+// Both receives are nonblocking, including if the host loses argument five.
+priv fn check_mmsg() -> u64 needs { K } {
+    let p = abi_calloc(1,128)
+    if p == 0 { return 230 }
+    if abi_socketpair(1,0x80002,0,p) != 0 { return 231 }
+    let tx = readn(p,4)
+    let rx = readn(p+4,4)
+    let timeout = p+8
+    let msg = p+24
+    // Invalid nanoseconds must reach the kernel, even on an idle socket.
+    K.store(timeout+8,1000000000)
+    if abi_recvmmsg(rx,msg,1,64,timeout) != 0xffffffffffffffff ||
+       readn(abi___errno_location(),4) != 22 { return 232 }
+    // A valid timeout is writable. Send two iovecs as one datagram.
+    K.store(timeout,10)
+    K.store(timeout+8,0)
+    K.store(msg+16,p+88)
+    K.store(msg+24,2)
+    K.store(p+88,p+120)
+    K.store(p+96,1)
+    K.store(p+104,p+121)
+    K.store(p+112,1)
+    K.put(p+120,42)
+    K.put(p+121,53)
+    if abi_sendmmsg(tx,msg,1,64) != 1 || readn(msg+56,4) != 2 { return 233 }
+    K.store(p+88,p+122)
+    K.store(p+104,p+123)
+    K.store(msg+56,0)
+    if abi_recvmmsg(rx,msg,1,64,timeout) != 1 || readn(msg+56,4) != 2 ||
+       K.get(p+122) != 42 || K.get(p+123) != 53 { return 234 }
+    if K.load(timeout) > 10 || K.load(timeout+8) >= 1000000000 { return 235 }
+    if abi_recvmmsg(rx,msg,1,64,0) != 0xffffffffffffffff ||
+       readn(abi___errno_location(),4) != 11 { return 236 }
+    let _ = abi_close(tx)
+    let _ = abi_close(rx)
+    let _ = abi_free(p)
+    0
+}

@@ -1,0 +1,272 @@
+namespace bfhost;
+priv fn ps_err(r: i64) -> u64 needs { K } {
+    if r < 0i64 { (0i64 - r).to_u64() } else { 0u64 }
+}
+pub fn abi_posix_spawn_file_actions_init(p: u64) -> u64 needs { K } {
+    abi_memset(p, 0, 80)
+    0
+}
+priv fn ps_add(p: u64, op: u64, a: u64, b: u64, c: u64, d: u64) -> u64 needs { K } {
+    let n = abi_malloc(48)
+    if n == 0 { return 12 }
+    K.store(n, 0)
+    K.store(n + 8, op)
+    K.store(n + 16, a)
+    K.store(n + 24, b)
+    K.store(n + 32, c)
+    K.store(n + 40, d)
+    let tail = p
+    while K.load(tail) != 0 { tail = K.load(tail) }
+    K.store(tail, n)
+    0
+}
+pub fn abi_posix_spawn_file_actions_adddup2(p: u64, a: u64, b: u64) -> u64 needs { K } {
+    if a.to_i32() < 0i32 || b.to_i32() < 0i32 { return 9 }
+    ps_add(p, 1, a, b, 0, 0)
+}
+pub fn abi_posix_spawn_file_actions_addopen(p: u64, fd: u64, path: u64, flags: u64, mode: u64) -> u64 needs { K } {
+    if fd.to_i32() < 0i32 { return 9 }
+    ps_add(p, 2, fd, path, flags, mode)
+}
+pub fn abi_posix_spawn_file_actions_destroy(p: u64) -> u64 needs { K } {
+    let n = K.load(p)
+    while n != 0 {
+        let next = K.load(n)
+        abi_free(n)
+        n = next
+    }
+    K.store(p, 0)
+    0
+}
+pub fn abi_posix_spawnattr_init(p: u64) -> u64 needs { K } {
+    abi_memset(p, 0, 336)
+    0
+}
+pub fn abi_posix_spawnattr_destroy(p: u64) -> u64 needs { K } { 0 }
+pub fn abi_posix_spawnattr_setflags(p: u64, flags: u64) -> u64 needs { K } {
+    if (flags & 0xffff & 0xfffffffffffffe00) != 0 { return 22 }
+    writen(p, flags, 2)
+    0
+}
+pub fn abi_posix_spawnattr_setpgroup(p: u64, group: u64) -> u64 needs { K } {
+    writen(p + 4, group, 4)
+    0
+}
+pub fn abi_posix_spawnattr_setsigdefault(p: u64, mask: u64) -> u64 needs { K } {
+    abi_memcpy(p + 8, mask, 128)
+    0
+}
+pub fn abi_posix_spawnattr_setsigmask(p: u64, mask: u64) -> u64 needs { K } {
+    abi_memcpy(p + 136, mask, 128)
+    0
+}
+pub fn abi_execve(path: u64, argv: u64, env: u64) -> u64 needs { K } {
+    checked(K.call(59, path, argv, env, 0, 0, 0))
+}
+pub fn abi_setpgid(pid: u64, pg: u64) -> u64 needs { K } {
+    checked(K.call(109, pid, pg, 0, 0, 0, 0))
+}
+pub fn abi_setsid() -> u64 needs { K } { checked(K.call(112, 0, 0, 0, 0, 0, 0)) }
+pub fn abi_waitpid(pid: u64, status: u64, flags: u64) -> u64 needs { K } {
+    checked(K.call(61, pid, status, flags, 0, 0, 0))
+}
+priv fn ps_exit() -> u64 needs { K } {
+    K.call(231, 127, 0, 0, 0, 0, 0)
+    0
+}
+priv fn ps_name() -> u64 needs { K } {
+    let p = abi_malloc(5)
+    if p != 0 { K.put(p, 80)
+        K.put(p+1, 65)
+        K.put(p+2, 84)
+        K.put(p+3, 72)
+        K.put(p+4, 0) }
+    p
+}
+priv fn ps_actions(p: u64) -> u64 needs { K } {
+    let n = if p == 0 { 0 } else { K.load(p) }
+    while n != 0 {
+        let op = K.load(n+8)
+        let a = K.load(n+16)
+        let b = K.load(n+24)
+        if op == 1 {
+            let r = if a.to_i32() == b.to_i32() {
+                K.call(72, a, 2, 0, 0, 0, 0)
+            } else { K.call(33, a, b, 0, 0, 0, 0) }
+            if r < 0 { return ps_err(r) }
+        } else {
+            let r = K.call(257, 0xffffffffffffff9c, b, K.load(n+32), K.load(n+40), 0, 0)
+            if r < 0 { return ps_err(r) }
+            if r.to_u64() != (a & 0xffffffff) {
+                let d = K.call(33, r.to_u64(), a, 0, 0, 0, 0)
+                K.call(3, r.to_u64(), 0, 0, 0, 0, 0)
+                if d < 0 { return ps_err(d) }
+            }
+        }
+        n = K.load(n)
+    }
+    0
+}
+priv fn ps_attr(p: u64, act: u64) -> u64 needs { K } {
+    if p == 0 { return 0 }
+    let flags = readn(p, 2)
+    if (flags & 0x30) != 0 { return 38 }
+    if (flags & 1) != 0 {
+        let gid = K.call(104, 0, 0, 0, 0, 0, 0)
+        let uid = K.call(102, 0, 0, 0, 0, 0, 0)
+        let gr = K.call(119, 0xffffffff, gid.to_u64(), 0xffffffff, 0, 0, 0)
+        if gr < 0 { return ps_err(gr) }
+        let ur = K.call(117, 0xffffffff, uid.to_u64(), 0xffffffff, 0, 0, 0)
+        if ur < 0 { return ps_err(ur) }
+    }
+    if (flags & 0x80) != 0 {
+        let r = K.call(112, 0, 0, 0, 0, 0, 0)
+        if r < 0 { return ps_err(r) }
+    }
+    if (flags & 2) != 0 {
+        let r = K.call(109, 0, readn(p+4,4), 0, 0, 0, 0)
+        if r < 0 { return ps_err(r) }
+    }
+    if (flags & 8) != 0 {
+        let r = K.call(14, 2, p+136, 0, 8, 0, 0)
+        if r < 0 { return ps_err(r) }
+    }
+    if (flags & 4) != 0 {
+        let i = 1u64
+        while i <= 64 {
+            if i != 9 && i != 19 && (readn(p+8,8) & (1u64 << (i-1))) != 0 {
+                abi_memset(act,0,32)
+                let r = K.call(13,i,act,0,8,0,0)
+                if r < 0 { return ps_err(r) }
+            }
+            i = i+1
+        }
+    }
+    0
+}
+priv fn ps_execpath(file: u64, argv: u64, env: u64, path: u64, buf: u64) -> u64 needs { K } {
+    let len = abi_strlen(file)
+    if len == 0 { return 2 }
+    let i = 0
+    while i < len {
+        if K.get(file+i) == 47 {
+            return ps_err(K.call(59,file,argv,env,0,0,0))
+        }
+        i = i+1
+    }
+    let pos = 0
+    let denied = 0u64
+    let done = 0u64
+    while done == 0 {
+        let count = 0u64
+        while K.get(path+pos) != 0 && K.get(path+pos) != 58 {
+            if count < 4095 { K.put(buf+count,K.get(path+pos)) }
+            count = count+1
+            pos = pos+1
+        }
+        if count <= 4095 {
+            let off = count
+            if count != 0 { K.put(buf+off,47)
+                off = off+1 }
+            abi_memcpy(buf+off,file,len+1)
+            let r = K.call(59,buf,argv,env,0,0,0)
+            if r == -13 { denied = 1 }
+            else if r != -2 && r != -20 { return ps_err(r) }
+        }
+        if K.get(path+pos) == 0 { done = 1 } else { pos = pos+1 }
+    }
+    if denied != 0 { 13 } else { 2 }
+}
+pub fn abi_posix_spawnp(pid: u64, file: u64, actions: u64, attr: u64, argv: u64, env: u64) -> u64 needs { K } {
+    let name = ps_name()
+    if name == 0 { return 12 }
+    let path = abi_getenv(name)
+    abi_free(name)
+    let fallback = 0
+    if path == 0 {
+        fallback = abi_malloc(14)
+        if fallback == 0 { return 12 }
+        K.put(fallback,47)
+        K.put(fallback+1,98)
+        K.put(fallback+2,105)
+        K.put(fallback+3,110)
+        K.put(fallback+4,58)
+        K.put(fallback+5,47)
+        K.put(fallback+6,117)
+        K.put(fallback+7,115)
+        K.put(fallback+8,114)
+        K.put(fallback+9,47)
+        K.put(fallback+10,98)
+        K.put(fallback+11,105)
+        K.put(fallback+12,110)
+        K.put(fallback+13,0)
+        path = fallback
+    }
+    let buf = abi_malloc(4097 + abi_strlen(file))
+    let pipe = abi_malloc(8)
+    let msg = abi_malloc(32)
+    if buf == 0 || pipe == 0 || msg == 0 {
+        abi_free(buf)
+        abi_free(pipe)
+        abi_free(msg)
+        abi_free(fallback)
+        return 12
+    }
+    let result = K.call(293,pipe,0x80000,0,0,0,0)
+    let err = ps_err(result)
+    if err == 0 {
+        let rd = readn(pipe,4)
+        let wr = readn(pipe+4,4)
+        let minfd = 3
+        let node = if actions == 0 { 0 } else { K.load(actions) }
+        while node != 0 {
+            let a = K.load(node+16) & 0xffffffff
+            if a >= minfd { minfd = a+1 }
+            if K.load(node+8) == 1 {
+                let b = K.load(node+24) & 0xffffffff
+                if b >= minfd { minfd = b+1 }
+            }
+            node = K.load(node)
+        }
+        let moved = K.call(72,wr,1030,minfd,0,0,0)
+        if moved < 0 {
+            err = ps_err(moved)
+            K.call(3,rd,0,0,0,0,0)
+            K.call(3,wr,0,0,0,0,0)
+        } else {
+            K.call(3,wr,0,0,0,0,0)
+            wr = moved.to_u64()
+            let child = abi_fork()
+            if child == 0 {
+                K.call(3,rd,0,0,0,0,0)
+                let e = ps_attr(attr,msg)
+                if e == 0 { e = ps_actions(actions) }
+                if e == 0 { e = ps_execpath(file,argv,env,path,buf) }
+                writen(msg,e,4)
+                let sent = K.call(1,wr,msg,4,0,0,0)
+                while sent == -4 { sent = K.call(1,wr,msg,4,0,0,0) }
+                ps_exit()
+            } else {
+                K.call(3,wr,0,0,0,0,0)
+                if child == 0xffffffffffffffff {
+                    err = readn(abi___errno_location(), 4)
+                } else {
+                    let got = K.call(0,rd,msg,4,0,0,0)
+                    while got == -4 { got = K.call(0,rd,msg,4,0,0,0) }
+                    if got > 0 {
+                        err = readn(msg,4)
+                        let waited = K.call(61,child,0,0,0,0,0)
+                        while waited == -4 { waited = K.call(61,child,0,0,0,0,0) }
+                    } else if got < 0 { err = ps_err(got) }
+                    else if pid != 0 { writen(pid,child,4) }
+                }
+            }
+            K.call(3,rd,0,0,0,0,0)
+        }
+    }
+    abi_free(buf)
+    abi_free(pipe)
+    abi_free(msg)
+    abi_free(fallback)
+    err
+}

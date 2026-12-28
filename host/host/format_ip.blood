@@ -1,0 +1,84 @@
+namespace bfhost
+
+priv fn ip_digit(p: u64, n: u64) -> u64 needs { K } {
+    K.put(p, if n < 10 { 48 + n } else { 87 + n })
+    p + 1
+}
+priv fn ip_number(p: u64, n: u64, radix: u64) -> u64 needs { K } {
+    let div = 1u64
+    while n / div >= radix { div *= radix }
+    let q = p
+    while div > 0 {
+        q = ip_digit(q, (n / div) % radix)
+        div /= radix
+    }
+    q
+}
+priv fn ip_embedded_v4(src: u64) -> bool needs { K } {
+    let i = 0u64
+    while i < 10 {
+        if K.get(src+i) != 0 { return false }
+        i += 1
+    }
+    if K.get(src+10) == 255 && K.get(src+11) == 255 { return true }
+    K.get(src+10) == 0 && K.get(src+11) == 0 && (K.get(src+12) != 0 || K.get(src+13) != 0)
+}
+pub fn abi_inet_ntop(family: u64, src: u64, dst: u64, size: u64) -> u64 needs { K } {
+    if family != 2 && family != 10 { seterr(97); return 0 }
+    // Format into a private mapping so an undersized output remains untouched.
+    let raw = K.call(9,0,4096,3,34,0xffffffffffffffff,0).to_u64()
+    if raw >= 0xfffffffffffff001 { seterr(12); return 0 }
+    let q = raw
+    if family == 2 {
+        let i = 0u64
+        while i < 4 {
+            if i != 0 { K.put(q,46); q += 1 }
+            q = ip_number(q,K.get(src+i),10)
+            i += 1
+        }
+    } else if ip_embedded_v4(src) {
+        K.put(q,58)
+        K.put(q+1,58)
+        q += 2
+        if K.get(src+10) == 255 && K.get(src+11) == 255 {
+            K.put(q,102); K.put(q+1,102); K.put(q+2,102); K.put(q+3,102); K.put(q+4,58)
+            q += 5
+        }
+        let i = 12u64
+        while i < 16 {
+            if i != 12 { K.put(q,46); q += 1 }
+            q = ip_number(q,K.get(src+i),10)
+            i += 1
+        }
+    } else {
+        let best_start = 8u64
+        let best_len = 1u64
+        let i = 0u64
+        while i < 8 {
+            let start = i
+            while i < 8 && K.get(src+i*2) == 0 && K.get(src+i*2+1) == 0 { i += 1 }
+            if i-start > best_len { best_start = start; best_len = i-start }
+            if i == start { i += 1 }
+        }
+        i = 0
+        while i < 8 {
+            if i == best_start {
+                K.put(q,58); K.put(q+1,58); q += 2; i += best_len
+            } else {
+                if i > 0 && i != best_start+best_len { K.put(q,58); q += 1 }
+                let word = K.get(src+i*2)*256 + K.get(src+i*2+1)
+                q = ip_number(q,word,16)
+                i += 1
+            }
+        }
+    }
+    let n = q-raw
+    if size <= n {
+        let _ = K.call(11,raw,4096,0,0,0,0)
+        seterr(28); return 0
+    }
+    K.put(q,0)
+    let _ = abi_memcpy(dst,raw,n+1)
+    let _ = K.call(11,raw,4096,0,0,0,0)
+    dst
+}

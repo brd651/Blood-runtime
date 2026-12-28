@@ -1,0 +1,59 @@
+namespace brt_buffers
+
+test "checked ring geometry" {
+    assert slot_offset(8, 8, 1080, 24) is .Some(24)
+    assert ring_bytes(8, 1080, 24) is .Some(8664)
+    assert ring_bytes(2, std.u64.MAX, 1) is .None
+    assert slot_offset(0, 0, 1, 0) is .None
+}
+
+test "bounded queue wraps and respects bytes" {
+    let q = match Queue.new(2, 5) { .Some(x) => x, .None => fail std.NotFound {} }
+    let _ = q.try_push(Entry { value: 1, bytes: 3 })
+    assert q.try_push(Entry { value: 2, bytes: 3 }) is .Full
+    let (drop_new, dropped_new) = q.push_collect(Entry { value: 2, bytes: 3 }, .DropNewest)
+    assert drop_new is .DroppedNewest
+    assert dropped_new.len() == 1 && dropped_new[0].value == 2
+    let (replace, displaced) = q.push_collect(Entry { value: 2, bytes: 3 }, .DropOldest)
+    assert replace is .ReplacedOldest
+    assert displaced.len() == 1 && displaced[0].value == 1
+    assert q.try_push(Entry { value: 3, bytes: 2 }) is .Accepted
+    assert q.pop() is .Some(Entry { value: 2, bytes: 3 })
+    assert q.try_push(Entry { value: 4, bytes: 2 }) is .Accepted
+    assert q.pop() is .Some(Entry { value: 3, bytes: 2 })
+    assert q.pop() is .Some(Entry { value: 4, bytes: 2 })
+    q.close()
+    assert q.try_push(Entry { value: 5, bytes: 0 }) is .Closed
+    let stats = q.stats()
+    assert stats.dropped == 2 && stats.refused == 1 && stats.bytes == 0
+    Queue.release(move q)
+}
+
+test "pool rejects stale leases and checks bounds" {
+    match BufferPool.new(2, 8, 15) {
+        .Some(unexpected) => { BufferPool.release(move unexpected); assert false },
+        .None => {}
+    }
+    let p = match BufferPool.new(1, 8, 8) { .Some(x) => x, .None => fail std.NotFound {} }
+    defer BufferPool.release(move p)
+    let a = match p.acquire() { .Some(x) => x, .None => fail std.NotFound {} }
+    let other = match BufferPool.new(1, 8, 8) { .Some(x) => x, .None => fail std.NotFound {} }
+    defer BufferPool.release(move other)
+    let alien = match other.acquire() { .Some(x) => x, .None => fail std.NotFound {} }
+    assert !p.return_slot(alien)
+    assert !other.write(a, 0, [3u8])
+    assert other.return_slot(alien)
+    assert p.acquire() is .None
+    assert p.write(a, 2, [1u8, 2, 3])
+    assert !p.write(a, 7, [1u8, 2])
+    let bytes = match p.read_bytes(a, 2, 3) { .Some(x) => x, .None => fail std.NotFound {} }
+    assert bytes[0] == 1 && bytes[2] == 3
+    assert p.return_slot(a)
+    assert !p.return_slot(a)
+    let b = match p.acquire() { .Some(x) => x, .None => fail std.NotFound {} }
+    let fresh = match p.read_bytes(b, 2, 3) { .Some(x) => x, .None => fail std.NotFound {} }
+    assert fresh[0] == 0 && fresh[1] == 0 && fresh[2] == 0
+    assert !p.write(a, 0, [9u8])
+    assert p.return_slot(b)
+    assert p.live() == 0
+}

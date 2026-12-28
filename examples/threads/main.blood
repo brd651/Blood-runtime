@@ -1,0 +1,19 @@
+namespace threads_demo
+
+priv fn work(move id: u64) -> u64 {
+    let count = brt_workers.counter()
+    brt_workers.publish(count, id * 2)
+    brt_workers.read(count)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Threads.Live, std.sys.SystemStdio } {
+        let group = brt_threads.run([1u64, 2, 3, 4], "brt", .None, work)
+        if group.error.is_some() || group.rejected > 0 || group.values.len() != 4 { return 1 }
+        for i in 0..4 {
+            if group.values[i] != (i + 1) * 2 { return 2 }
+        }
+        std.sys.Stdio.write_out(std.bytes.of_str("${std.json.encode(group.values)}\n")) catch { _ => return 3 }
+        0
+    }
+}

@@ -1,0 +1,8 @@
+namespace brt_guard
+
+test "parent mismatch clears the death signal" {
+    provide { Linux } {
+        assert parent_pid() > 0
+        assert !arm_parent_death(2147483647)?
+    }
+}

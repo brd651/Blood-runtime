@@ -1,0 +1,98 @@
+namespace bfhost;
+
+fn dg_write(fd: u64, p: u64, n: u64) -> u64 needs { K } {
+    let done = 0u64
+    while done < n {
+        let r = K.call(1, fd, p.wrapping_add(done), n - done, 0, 0, 0)
+        if r < 0 { return checked(r) }
+        if r == 0 { return bad(5) }
+        done = done.wrapping_add(r.to_u64())
+    }
+    done
+}
+
+fn dg_num(fd: u64, v: u64, base: u64, upper: bool) -> u64 needs { K } {
+    let div = 1u64
+    while v / div >= base { div = div * base }
+    let d = div
+    let n = 0u64
+    while d != 0 {
+        let digit = (v / d) % base
+        let ch = if digit < 10 { 48 + digit } else if upper { 65 + digit - 10 } else { 97 + digit - 10 }
+        let p = K.selfptr().wrapping_add(12384).wrapping_add(ch)
+        K.put(p, ch)
+        if dg_write(fd, p, 1) == 0xffffffffffffffff { return 0xffffffffffffffff }
+        n = n + 1
+        d = d / base
+    }
+    n
+}
+
+pub fn abi_dprintf(fd: u64, fmt: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> u64 needs { K } {
+    let p = fmt
+    let idx = 0u64
+    let total = 0u64
+    while K.get(p) != 0 {
+        if K.get(p) != 37 {
+            if dg_write(fd,p,1) == 0xffffffffffffffff { return 0xffffffffffffffff }
+            total = total + 1
+            p = p.wrapping_add(1)
+        } else {
+            p = p.wrapping_add(1)
+            if K.get(p) == 37 {
+                if dg_write(fd,p,1) == 0xffffffffffffffff { return 0xffffffffffffffff }
+                total = total + 1
+                p = p.wrapping_add(1)
+                continue
+            }
+            let limit = 0xffffffffffffffffu64
+            if K.get(p) == 46 && K.get(p.wrapping_add(1)) == 42 {
+                let x = if idx == 0 { a } else if idx == 1 { b } else if idx == 2 { c } else if idx == 3 { d } else if idx == 4 { e } else { f }
+                idx = idx + 1
+                if x.to_i32() >= 0 { limit = x & 0xffffffff }
+                p = p.wrapping_add(2)
+            }
+            let wide = false
+            while K.get(p) == 108 || K.get(p) == 122 {
+                wide = true
+                p = p.wrapping_add(1)
+            }
+            let spec = K.get(p)
+            if spec == 0 { return total }
+            let x = if idx == 0 { a } else if idx == 1 { b } else if idx == 2 { c } else if idx == 3 { d } else if idx == 4 { e } else { f }
+            idx = idx + 1
+            p = p.wrapping_add(1)
+            let n = 0u64
+            if spec == 115 {
+                if x != 0 {
+                    while n < limit && K.get(x.wrapping_add(n)) != 0 { n = n + 1 }
+                    if dg_write(fd,x,n) == 0xffffffffffffffff { return 0xffffffffffffffff }
+                }
+            } else if spec == 100 || spec == 105 {
+                let sx = if wide { x.to_i64() } else { x.to_i32().to_i64() }
+                if sx < 0 {
+                    let q = K.selfptr().wrapping_add(12384 + 45)
+                    K.put(q,45)
+                    if dg_write(fd,q,1) == 0xffffffffffffffff { return 0xffffffffffffffff }
+                    total = total + 1
+                }
+                let mag = if sx < 0 { 0u64.wrapping_sub(sx.to_u64()) } else { sx.to_u64() }
+                n = dg_num(fd,mag,10,false)
+            } else if spec == 117 || spec == 120 || spec == 88 || spec == 112 {
+                let val = if wide || spec == 112 { x } else { x & 0xffffffff }
+                if spec == 112 && val != 0 {
+                    let q = K.selfptr().wrapping_add(12384 + 120)
+                    K.put(q,120)
+                    let z = q.wrapping_add(1)
+                    K.put(z,48)
+                    if dg_write(fd,z,1) == 0xffffffffffffffff || dg_write(fd,q,1) == 0xffffffffffffffff { return 0xffffffffffffffff }
+                    total = total + 2
+                }
+                n = dg_num(fd,val,if spec == 117 { 10 } else { 16 },spec == 88)
+            } else { return total }
+            if n == 0xffffffffffffffff { return n }
+            total = total + n
+        }
+    }
+    total
+}

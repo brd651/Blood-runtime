@@ -1,0 +1,53 @@
+namespace bfhost
+
+// Low-level Blood helpers and Linux entry points. All shared atomic cells
+// are naturally aligned and zero-initialized before publication.
+pub extern service K {
+    fn call(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "bf_syscall6"
+    fn program(argc: i32, argv: u64, env: u64) -> i32 = "bf_program"
+    fn selfptr() -> u64 = "bf_self"
+    @c_symbol("bf_environment") fn environment() -> std.ffi.CFn<u64>
+    @c_symbol("bf_state") fn state() -> std.ffi.CFn<u64>
+    @c_symbol("bf_sigreturn") fn sigreturn() -> std.ffi.CFn<u64>
+    @c_symbol("__init_array_start") fn init_start() -> std.ffi.CFn<u64>
+    @c_symbol("__init_array_end") fn init_end() -> std.ffi.CFn<u64>
+    fn get(p: u64) -> u64 = "bf_byte"
+    fn put(p: u64, x: u64) = "bf_put"
+    fn load(p: u64) -> u64 = "bf_load"
+    fn store(p: u64, x: u64) = "bf_store"
+    fn cas(p: u64, expected: u64, desired: u64) -> u64 = "bf_cas"
+    fn invoke(proc: u64, arg: u64) -> u64 = "bf_invoke"
+    fn spawn(flags: u64, sp: u64, ptid: u64, ctid: u64, tls: u64) -> i64 = "bf_clone"
+    fn reap(base: u64, n: u64) = "bf_reap"
+    fn acquire(p: u64) -> u64 = "bf_acquire"
+    fn release(p: u64, value: u64) -> u64 = "bf_release"
+    fn tid(p: u64) -> u64 = "bf_tid"
+    fn hook(proc: u64) -> u64 = "bf_hook"
+    fn destroy(proc: u64, arg: u64) -> u64 = "bf_destroy"
+}
+pub fn readn(p: u64, n: u64) -> u64 needs { K } {
+    let r: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        r |= K.get(p.wrapping_add(i)) << (i.wrapping_mul(8))
+        i = i.wrapping_add(1)
+    }
+    r
+}
+pub fn writen(p: u64, v: u64, n: u64) needs { K } {
+    let i: u64 = 0
+    while i < n {
+        K.put(p.wrapping_add(i),v >> (i.wrapping_mul(8)))
+        i = i.wrapping_add(1)
+    }
+}
+pub fn abi___errno_location() -> u64 needs { K } { K.selfptr().wrapping_add(16) }
+pub fn seterr(e: u64) needs { K } { writen(abi___errno_location(),e,4) }
+pub fn bad(e: u64) -> u64 needs { K } {
+    seterr(e)
+    0xffffffffffffffff
+}
+pub fn checked(r: i64) -> u64 needs { K } {
+    if r < 0 && r >= -4095 { return bad((-r).to_u64()) }
+    r.to_u64()
+}

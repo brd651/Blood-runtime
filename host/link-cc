@@ -1,0 +1,32 @@
+#!/bin/bash
+# BLOOD_CC receives one response file of compiled objects on the link step.
+set -euo pipefail
+cc="${BF_CC:?}"
+if [[ "$1" != @* ]]; then
+    # Blood fingerprints Clang before selecting a precompiled std archive.
+    # This exact version query has no input file and never links an app.
+    if [[ $# == 2 && "$1" == -v && "$2" == --target=x86_64-unknown-linux-gnu ]]; then
+        exec "$cc" "$@"
+    fi
+    for arg in "$@"; do
+        case "$arg" in
+            -c|-S|-E|--version) exec "$cc" "$@";;
+        esac
+    done
+    echo "Unexpected compiler invocation without response file" >&2
+    exit 1
+fi
+out=""
+args=()
+while (( $# )); do
+    case "$1" in
+        -o) shift; out="$1";;
+        -lm|-ldl|-lpthread|-Wl,--push-state|-Wl,--as-needed|-Wl,--pop-state|-Wl,-z,pack-relative-relocs|-Wl,-s) ;;
+        -l*) echo "Unexpected library requested by Blood: $1" >&2; exit 1;;
+        *) args+=("$1");;
+    esac
+    shift
+done
+test -n "$out"
+mkdir -p "$BF_WORK/linkmaps"
+exec "$cc" -fuse-ld=bfd -nostdlib -static -Wl,-z,noexecstack -Wl,-Map="$BF_WORK/linkmaps/$BF_TARGET.map" "${args[@]}" "$BF_WORK/bfhost.o" -o "$out"

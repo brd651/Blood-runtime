@@ -1,0 +1,7 @@
+Package {
+    name: "bfhost"
+    version: "1.4.0"
+    entry: "bfhost.main"
+    caps: []
+    ffi: Ffi { symbols: ["bf_*", "__init_array_start", "__init_array_end"] }
+}

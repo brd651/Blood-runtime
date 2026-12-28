@@ -1,0 +1,77 @@
+namespace bfhost
+
+// Shared record contains start flag, key, parent TLS, and four worker records.
+pub fn abi_bf_parallel_worker(arg: u64) -> u64 needs { K } {
+    let base = K.load(arg)
+    let id = K.load(arg+8)
+    let spins = 0u64
+    while K.acquire(base) == 0 && spins < 10000000 {
+        let _ = K.call(24,0,0,0,0,0,0)
+        spins += 1
+    }
+    if K.acquire(base) == 0 { K.store(arg+32,1); return 1 }
+    let key = K.load(base+8)
+    if K.selfptr() == K.load(base+16) || abi_pthread_getspecific(key) != 0 {
+        K.store(arg+32,2)
+        return 2
+    }
+    if abi_pthread_setspecific(key,id+1) != 0 { K.store(arg+32,3); return 3 }
+    seterr(40+id)
+    let slots = abi_calloc(640,8)
+    if slots == 0 { K.store(arg+32,4); return 4 }
+    let i = 0u64
+    while i < 640 {
+        let p = abi_malloc(24)
+        if p == 0 { K.store(arg+32,5); break }
+        K.store(slots+i*8,p)
+        K.store(p,id+1)
+        K.store(p+8,i+1)
+        let seen = K.acquire(base+24)
+        while K.cas(base+24,seen,seen+1) != seen { seen = K.acquire(base+24) }
+        i += 1
+    }
+    K.store(arg+16,i)
+    let j = 0u64
+    while j < i {
+        let p = K.load(slots+j*8)
+        if K.load(p) != id+1 || K.load(p+8) != j+1 { K.store(arg+32,6) }
+        let _ = abi_free(p)
+        j += 1
+    }
+    let _ = abi_free(slots)
+    if abi_pthread_getspecific(key) != id+1 || readn(abi___errno_location(),4) != 40+id {
+        K.store(arg+32,7)
+    }
+    let _ = abi_pthread_setspecific(key,0)
+    id+100
+}
+
+pub fn abi_bf_concurrent(worker: u64) -> u64 needs { K } {
+    let p = abi_calloc(1,512)
+    if p == 0 { return 170 }
+    if abi_pthread_key_create(p+8,0) != 0 { let _ = abi_free(p); return 171 }
+    let key = readn(p+8,4)
+    K.store(p+8,key)
+    K.store(p+16,K.selfptr())
+    let count = 0u64
+    while count < 4 {
+        let rec = p+64+count*80
+        K.store(rec,p)
+        K.store(rec+8,count)
+        if abi_pthread_create(rec+40,0,worker,rec) != 0 { break }
+        count += 1
+    }
+    K.release(p,1)
+    let i = 0u64
+    let status = 0u64
+    while i < count {
+        let rec = p+64+i*80
+        if abi_pthread_join(K.load(rec+40),rec+48) != 0 { status = 172 }
+        if K.load(rec+48) != i+100 || K.load(rec+16) != 640 || K.load(rec+32) != 0 { status = 173 }
+        i += 1
+    }
+    if count != 4 || K.acquire(p+24) != 2560 { status = 174 }
+    if abi_pthread_getspecific(key) != 0 { status = 175 }
+    let _ = abi_free(p)
+    status
+}

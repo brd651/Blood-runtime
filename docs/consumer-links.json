@@ -1,0 +1,265 @@
+{
+  "Blood 0.0.24": {
+    "BloodFlow": {
+      "analytics/flowanalytics": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 32,
+        "needed": [],
+        "sha256": "b5f8ca40cdcc2ba85cd47cf6265918fd8bf56b7d9655f412e97db6824b473faa"
+      },
+      "bf": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 33,
+        "needed": [],
+        "sha256": "3cb35b4d13c7a6f0282e28c1ec6f02a4719ef7c72d8c8877cd069829b8905bcc"
+      },
+      "bloodflow": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 54,
+        "needed": [],
+        "sha256": "cb58abcf8283f68426eb2eb74def3b0b8cb9dbb3ddae9c9a420df5338c2b4218"
+      },
+      "correlate/flowpair": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 27,
+        "needed": [],
+        "sha256": "e69277147ce5193a98827c2d436211c6870cc4b999069b9b452453991fa6e45a"
+      },
+      "counters/flowcounters": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 27,
+        "needed": [],
+        "sha256": "e7db15544990c7b3ca0ec9dd37a71071ef644cb1ab8d6f8baf2269e5cbcc9d7c"
+      },
+      "exporters/flowexport": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 74,
+        "needed": [],
+        "sha256": "a11c20eb41cf078beb8cd2d8cb35b80a9a0f14b7aaf10da12b91a0d9e41ffcc6"
+      },
+      "flowwire/flowwire": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 32,
+        "needed": [],
+        "sha256": "23a2a6b1961a7f3b725e9f7a7eccc80ea08b45535f06fd713e99905bf9ed5e6d"
+      },
+      "formats/flowconvert": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 46,
+        "needed": [],
+        "sha256": "35f3ed14ff4ef7d9a463b3aefcf0b5f4f591b3254f16286a6ed4cc414a52e9f0"
+      },
+      "kafka/flowkafka": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 64,
+        "needed": [],
+        "sha256": "dc3a3e7bb40ff5fb19252be9a8dfa0aad9982be059b635529973e9051251b3ff"
+      },
+      "plugins/bytefilter.plugin": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 27,
+        "needed": [],
+        "sha256": "8cb45700601074880db02525b1cb765abc51416b3d4694daf47efdc44a104b3f"
+      },
+      "plugins/flowplugin": {
+        "archives": [],
+        "entry_object": "start.o",
+        "interpreter": null,
+        "link_inputs": 4,
+        "needed": [],
+        "sha256": "a29294f267b37cffd888de9c86f726bf0bbfe7234b733436874524e67018d887"
+      },
+      "query/flowquery": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 34,
+        "needed": [],
+        "sha256": "8961ac48aa614b371d2a49181c4ea10ef6f328eeeca80310d25f990395ea93b3"
+      },
+      "runtime/flowcount": {
+        "archives": [],
+        "entry_object": "start.o",
+        "interpreter": null,
+        "link_inputs": 4,
+        "needed": [],
+        "sha256": "bf2279002d6e958849b1646a2f3f762bd770b6be69ccc71abcd89fd34a758bb0"
+      },
+      "sensor/encoder/encoder": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 26,
+        "needed": [],
+        "sha256": "85c35d5c3c1163c6d0a4bea13f45623cf90f342e60e63f8eee1fb313ea8f0a9f"
+      },
+      "sensor/source/socketblood": {
+        "archives": [],
+        "entry_object": "start.o",
+        "interpreter": null,
+        "link_inputs": 4,
+        "needed": [],
+        "sha256": "3c62d5aabfdee6fb872653a02e6aa7e1ac22ff6a2ca3990c830439f2b7e99df3"
+      },
+      "service/flowserve": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 211,
+        "needed": [],
+        "sha256": "f8382f52b7076821a2fb100b691dfef8d62b01758386f4d2eaea574e722ff723"
+      },
+      "tui/flowtui": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 35,
+        "needed": [],
+        "sha256": "756ad80ae6a2708e54f249864f453533ed190acb02942e9212f39a9cceb3597b"
+      },
+      "watch/flowwatch": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "interpreter": null,
+        "link_inputs": 36,
+        "needed": [],
+        "sha256": "b4abf7901d8fcd963e29d7f7a12b8ea07941501d81304ebdde9ff463b9805025"
+      }
+    },
+    "BloodyRewind": {
+      "br-archive": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "executable_stack": false,
+        "interpreter": null,
+        "link_inputs": 35,
+        "needed": [],
+        "sha256": "97da7f0597700ee0d4f664882f283dc49c03b23c87b8b9822f50d78ae8c675e7"
+      },
+      "br-framer": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "executable_stack": false,
+        "interpreter": null,
+        "link_inputs": 24,
+        "needed": [],
+        "sha256": "602c9abdc31ab081c08a4928f9e307e2d023698fe11c89c52dc1851f13d2149b"
+      },
+      "br-insight": {
+        "archives": [
+          "libblood_std-5ea7d0d559d256ca6e75835d8e477a23bb11cc2f3039dc1b4bec886949ee08e7.a"
+        ],
+        "entry_object": "bfhost.o",
+        "executable_stack": false,
+        "interpreter": null,
+        "link_inputs": 31,
+        "needed": [],
+        "sha256": "9875c8eace77cdaeaa65fa783897b59870727898463093cd1d8f6c97eeb0d171"
+      }
+    }
+  },
+  "Blood 0.0.25": {
+    "BloodyRewind": {
+      "br-archive": {
+        "archives": [
+          "libblood_std-4d64aca05c0fe8a5081bb5bb9e93d39d0a2c95e8707e42253da8d7310d165d7f.a"
+        ],
+        "entry_object": "bfhost.o",
+        "executable_stack": false,
+        "interpreter": null,
+        "link_inputs": 35,
+        "needed": [],
+        "sha256": "6a51d93f12426b7218c162747d04f6f272bb724732d5696df98b49fa6b0806ee"
+      },
+      "br-framer": {
+        "archives": [
+          "libblood_std-4d64aca05c0fe8a5081bb5bb9e93d39d0a2c95e8707e42253da8d7310d165d7f.a"
+        ],
+        "entry_object": "bfhost.o",
+        "executable_stack": false,
+        "interpreter": null,
+        "link_inputs": 24,
+        "needed": [],
+        "sha256": "6ede1a41b95259ad9adfd6956941879c5673796a3703254617eeb3d8117696d4"
+      },
+      "br-insight": {
+        "archives": [
+          "libblood_std-4d64aca05c0fe8a5081bb5bb9e93d39d0a2c95e8707e42253da8d7310d165d7f.a"
+        ],
+        "entry_object": "bfhost.o",
+        "executable_stack": false,
+        "interpreter": null,
+        "link_inputs": 31,
+        "needed": [],
+        "sha256": "548dc18db6fd5f2ba93d2cb32dafb9c3e575fb61dcc8bd33cbd3740f2524db8e"
+      }
+    },
+    "BloodyiPerf": {
+      "monitor": {
+        "archives": [
+          "libblood_std-4d64aca05c0fe8a5081bb5bb9e93d39d0a2c95e8707e42253da8d7310d165d7f.a"
+        ],
+        "entry_object": "bfhost.o",
+        "executable_stack": false,
+        "interpreter": null,
+        "link_inputs": 51,
+        "needed": [],
+        "sha256": "0bf2a87034b90b2ef0e4faaa72ff02433e9492325e0b5c97218bc362d1e6694c"
+      }
+    }
+  }
+}

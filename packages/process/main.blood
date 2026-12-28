@@ -1,0 +1,98 @@
+namespace brt_process
+
+
+// A timeout on an individual attempt is enforced by the standard process service.
+pub struct RetryPolicy {
+    pub attempts: u64 = 1,
+    pub initial_ns: u64 = 10000000,
+    pub ceiling_ns: u64 = 1000000000,
+    pub safe_to_repeat: bool = false,
+}
+
+pub struct RunReport {
+    pub output: std.sys.Output,
+    pub attempts: u64,
+}
+
+pub fn next_delay(current: u64, ceiling: u64) -> u64 {
+    if current >= ceiling || current > ceiling / 2 { return ceiling }
+    current * 2
+}
+
+pub fn success(status: std.sys.Exit) -> bool {
+    match status {
+        .Code { code } => code == 0,
+        _ => false,
+    }
+}
+
+// Retry only completed unsuccessful attempts. Spawn errors propagate immediately.
+pub fn run(cmd: std.sys.Command, policy: RetryPolicy) -> RunReport
+    needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let limit = if policy.safe_to_repeat { std.num.max(1, policy.attempts) } else { 1 }
+    let delay = std.num.min(policy.initial_ns, policy.ceiling_ns)
+    let attempt = 0u64
+    loop {
+        let output = std.sys.Process.run_status(cmd)?
+        attempt += 1
+        if success(output.status) || attempt >= limit {
+            return RunReport { output, attempts: attempt }
+        }
+        std.sys.Clock.sleep(std.time.nanos(delay))
+        delay = next_delay(delay, policy.ceiling_ns)
+    }
+}
+
+// Caller owns the child and must close or abort it after this operation.
+// Signal only while the child is still owned and has not been reaped.
+priv fn request_stop(child: std.sys.IoChild) -> bool
+    needs { std.sys.Process } fails { std.os.Errno } {
+    let _ = try { std.sys.Process.kill(std.sys.IoChild.pid(child).to_u64(), 15)? } catch {
+        std.os.Errno { code } => {
+            if code == std.os.ESRCH { return false }
+            fail std.os.Errno { code }
+        }
+    }
+    true
+}
+
+pub struct StopReport {
+    pub status: std.sys.Exit,
+    pub escalated: bool,
+}
+
+// Consumes the child, including on a wait failure. The standard child owner
+// drains captured pipes during the grace period and abort reaps on escalation.
+pub fn stop(move child: std.sys.IoChild, grace_ns: u64) -> StopReport
+    needs { std.sys.Process } fails { std.sys.IoError, std.os.Errno } {
+    let c = move child
+    let early = try { std.sys.IoChild.try_wait(mut c)? } catch {
+        e => { std.sys.IoChild.abort(move c); fail e }
+    }
+    if early is .Some(status) {
+        let _ = std.sys.IoChild.close_exit(move c)?
+        return StopReport { status, escalated: false }
+    }
+    let sent = try { request_stop(c)? } catch {
+        e => { std.sys.IoChild.abort(move c); fail e }
+    }
+    let result = try { std.sys.IoChild.wait_within(mut c, grace_ns)? } catch {
+        e => { std.sys.IoChild.abort(move c); fail e }
+    }
+    if result is .Some(status) {
+        let _ = std.sys.IoChild.close_exit(move c)?
+        return StopReport { status, escalated: false }
+    }
+    std.sys.IoChild.abort(move c)
+    StopReport { status: .Unknown, escalated: true }
+}
+
+pub fn watch(signals: Vec<std.sys.Signal>) -> std.sys.SignalWatcher
+    needs { std.sys.Signals } fails { std.sys.IoError } {
+    std.sys.Signals.open(signals)?
+}
+
+pub fn spawn(cmd: std.sys.Command, options: std.sys.SpawnOptions) -> std.sys.IoChild
+    needs { std.sys.Process } fails { std.sys.IoError } {
+    std.sys.spawn_io(cmd, options)?
+}

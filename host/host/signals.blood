@@ -1,0 +1,133 @@
+namespace bfhost;
+
+pub fn abi_sigemptyset(p: u64) -> u64 needs { K } {
+    let i = 0u64
+    while i < 128 {
+        K.put(p.wrapping_add(i), 0)
+        i = i + 1
+    }
+    0
+}
+pub fn abi_sigfillset(p: u64) -> u64 needs { K } {
+    let i = 0u64
+    while i < 128 {
+        K.put(p.wrapping_add(i), 255)
+        i = i + 1
+    }
+    0
+}
+pub fn abi_sigaddset(p: u64, s: u64) -> u64 needs { K } {
+    let n = s & 0xffffffff
+    if n < 1 || n > 64 { return bad(22) }
+    let q = p.wrapping_add((n - 1) / 8)
+    K.put(q, K.get(q) | (1u64 << ((n - 1) % 8)))
+    0
+}
+pub fn abi_sigdelset(p: u64, s: u64) -> u64 needs { K } {
+    let n = s & 0xffffffff
+    if n < 1 || n > 64 { return bad(22) }
+    let q = p.wrapping_add((n - 1) / 8)
+    K.put(q, K.get(q) & (255 ^ (1u64 << ((n - 1) % 8))))
+    0
+}
+pub fn abi_sigismember(p: u64, s: u64) -> u64 needs { K } {
+    let n = s & 0xffffffff
+    if n < 1 || n > 64 { return bad(22) }
+    (K.get(p.wrapping_add((n - 1) / 8)) >> ((n - 1) % 8)) & 1
+}
+pub fn abi_sigaltstack(p: u64, old: u64) -> u64 needs { K } {
+    checked(K.call(131, p, old, 0, 0, 0, 0))
+}
+pub fn abi_sigprocmask(h: u64, p: u64, old: u64) -> u64 needs { K } {
+    checked(K.call(14, h, p, old, 8, 0, 0))
+}
+pub fn abi_pthread_sigmask(h: u64, p: u64, old: u64) -> u64 needs { K } {
+    let r = K.call(14, h, p, old, 8, 0, 0)
+    if r < 0 { return (0i64 - r).to_u64() }
+    0
+}
+pub fn abi_sigpending(p: u64) -> u64 needs { K } {
+    checked(K.call(127, p, 8, 0, 0, 0, 0))
+}
+pub fn abi_signalfd(fd: u64, p: u64, flags: u64) -> u64 needs { K } {
+    checked(K.call(289, fd, p, 8, flags, 0, 0))
+}
+pub fn abi_sigtimedwait(p: u64, info: u64, timeout: u64) -> u64 needs { K } {
+    checked(K.call(128, p, info, timeout, 8, 0, 0))
+}
+pub fn abi_sigwait(p: u64, out: u64) -> u64 needs { K } {
+    let r = K.call(128, p, 0, 0, 8, 0, 0)
+    if r < 0 { return (0i64 - r).to_u64() }
+    writen(out, r.to_u64(), 4)
+    0
+}
+pub fn abi_kill(pid: u64, sig: u64) -> u64 needs { K } {
+    checked(K.call(62, pid, sig, 0, 0, 0, 0))
+}
+pub fn abi_raise(sig: u64) -> u64 needs { K } {
+    let pid = K.call(39, 0, 0, 0, 0, 0, 0)
+    let tid = K.call(186, 0, 0, 0, 0, 0, 0)
+    let r = K.call(234, pid.to_u64(), tid.to_u64(), sig, 0, 0, 0)
+    if r < 0 { seterr((0i64 - r).to_u64()); return (0i64 - r).to_u64() }
+    0
+}
+@repr(C)
+pub struct ActionScratch {
+    pub a: u64
+    pub b: u64
+    pub c: u64
+    pub d: u64
+    pub e: u64
+    pub f: u64
+    pub g: u64
+    pub h: u64
+}
+
+pub extern service ActionSys {
+    fn both(n: u64, sig: u64, mut a: ActionScratch, mut b: ActionScratch, size: u64, x: u64, y: u64) -> i64 = "bf_action_both"
+    fn only_a(n: u64, sig: u64, mut a: ActionScratch, b: u64, size: u64, x: u64, y: u64) -> i64 = "bf_action_a"
+    fn only_b(n: u64, sig: u64, a: u64, mut b: ActionScratch, size: u64, x: u64, y: u64) -> i64 = "bf_action_b"
+}
+
+pub fn abi_sigaction(sig: u64, p: u64, old: u64) -> u64 needs { K, ActionSys } {
+    let a = ActionScratch { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0, g: 0, h: 0 }
+    let b = ActionScratch { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0, g: 0, h: 0 }
+    if p != 0 {
+        a.a = K.load(p)
+        a.b = readn(p.wrapping_add(136), 4) | 0x04000000
+        a.c = K.sigreturn().raw()
+        a.d = K.load(p.wrapping_add(8))
+    }
+    let r = if p != 0 && old != 0 {
+        ActionSys.both(13, sig, mut a, mut b, 8, 0, 0)
+    } else if p != 0 {
+        ActionSys.only_a(13, sig, mut a, 0, 8, 0, 0)
+    } else if old != 0 {
+        ActionSys.only_b(13, sig, 0, mut b, 8, 0, 0)
+    } else {
+        K.call(13, sig, 0, 0, 8, 0, 0)
+    }
+    if r == 0 && old != 0 {
+        K.store(old, b.a)
+        writen(old.wrapping_add(8), b.d, 8)
+        let i = 16u64
+        while i < 136 { K.put(old.wrapping_add(i), 0); i = i + 1 }
+        writen(old.wrapping_add(136), b.b, 4)
+        writen(old.wrapping_add(140), 0, 4)
+        K.store(old.wrapping_add(144), b.c)
+    }
+    checked(r)
+}
+pub fn abi_signal(sig: u64, handler: u64) -> u64 needs { K } {
+    let p = K.call(9,0,4096,3,34,0xffffffffffffffff,0).to_u64()
+    if p >= 0xfffffffffffff001 { seterr(12); return 0xffffffffffffffff }
+    K.store(p,handler)
+    K.store(p+8,0x14000000)
+    K.store(p+16,K.sigreturn().raw())
+    K.store(p+24,0)
+    let r = K.call(13,sig,p,p+32,8,0,0)
+    let old = K.load(p+32)
+    let _ = K.call(11,p,4096,0,0,0,0)
+    if r < 0 { seterr((-r).to_u64()); return 0xffffffffffffffff }
+    old
+}

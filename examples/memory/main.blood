@@ -1,0 +1,33 @@
+namespace memory_demo
+
+// This example simulates a completion. See tests/memory_native for a real
+// asynchronous write where the adapter waits for the operating system.
+linear struct Write {
+    record: brt_memory.PinnedBox<u64>,
+    payload: brt_memory.PinnedBuffer
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let .Some(pool) = brt_memory.BufferPool.new(1, 32, 32) else { return 1 }
+    defer brt_memory.BufferPool.release(move pool)
+    let .Some(payload) = pool.acquire() else { return 2 }
+    assert payload.write(0, b"hello")
+    let record = brt_memory.PinnedBox.new(5u64)
+    let (request, key) = brt_memory.PendingRequest.start(Write { record, payload })
+
+    request.request_cancel()
+    let held = pool.live()
+    assert held == 1 && request.cancel_requested()
+    // The adapter has now received a terminal result for this key.
+    let done = brt_memory.PendingRequest.finish_matched(move request, move key)
+    let Write { record: length, payload: buf } = move done
+    let count = length.view_of()[0]
+    assert count == 5 && std.bytes.eq(buf.view_of()[0..count], b"hello")
+    brt_memory.PinnedBox.release(move length)
+    brt_memory.PinnedBuffer.release(move buf)
+    let remaining = pool.live()
+    assert remaining == 0
+    let report = "{\"bytes\":$count,\"held_after_cancel\":$held,\"held_after_release\":$remaining}\n"
+    std.sys.Stdio.write_out(std.bytes.of_str(report)) catch { _ => return 3 }
+    0
+}

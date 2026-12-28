@@ -1,0 +1,30 @@
+namespace math_probe
+
+extern service Libm {
+    fn up(x: f64) -> f64 = "brt_probe_ceil"
+    fn down(x: f64) -> f64 = "brt_probe_floor"
+    fn zero(x: f64) -> f64 = "brt_probe_trunc"
+    fn rem(x: f64, y: f64) -> f64 = "brt_probe_fmod"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemStdio, Libm } {
+        let input = std.bytes.Bytes.new()
+        while (std.sys.Stdio.read_in(mut input) catch { _ => return 1 }) > 0 {
+            if input.len() > 16000000 { return 2 }
+        }
+        if input.len() % 16 != 0 { return 3 }
+        let output = std.bytes.Bytes.new()
+        for i in 0..(input.len() / 16) {
+            let record = input.view_of()[i * 16..i * 16 + 16]
+            let x = std.f64.from_bits(std.bytes.load_u64_le(record, 0))
+            let y = std.f64.from_bits(std.bytes.load_u64_le(record, 8))
+            output.push_u64_le(Libm.up(x).to_bits())
+            output.push_u64_le(Libm.down(x).to_bits())
+            output.push_u64_le(Libm.zero(x).to_bits())
+            output.push_u64_le(Libm.rem(x, y).to_bits())
+        }
+        std.sys.Stdio.write_out(output.view_of()) catch { _ => return 4 }
+        0
+    }
+}

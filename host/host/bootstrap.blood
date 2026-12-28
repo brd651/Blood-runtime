@@ -1,0 +1,108 @@
+namespace bfhost
+
+// Process data holds auxv, the initial TLS image, its size, and ABI exit
+// handlers. No host API can be used until the initial thread has its own FS.
+priv fn aux_find(p: u64, tag: u64) -> u64 needs { K } {
+    let q = p
+    while K.load(q) != 0 {
+        if K.load(q) == tag { return K.load(q + 8) }
+        q += 16
+    }
+    0
+}
+pub fn abi_bf_entry(stack: u64) -> u64 needs { K } {
+    let argc = K.load(stack)
+    let argv = stack.wrapping_add(8)
+    let env = argv.wrapping_add(argc.wrapping_add(1).wrapping_mul(8))
+    K.store(K.environment().raw(),env)
+    if host_boot(env) != 0 { return 126 }
+    let status = K.program(argc.to_i32(),argv,env)
+    let _ = abi___cxa_finalize(0)
+    status.to_u64() & 255
+}
+
+priv fn host_boot(env: u64) -> u64 needs { K } {
+    let p = env
+    while K.load(p) != 0 { p += 8 }
+    p += 8
+    let global = K.state().raw()
+    K.store(global,p)
+    let hdr = aux_find(p,3)
+    let n = aux_find(p,5)
+    if hdr == 0 || aux_find(p,4) != 56 || aux_find(p,6) != 4096 { return 1 }
+    let i: u64 = 0
+    while i < n {
+        let h = hdr + i * 56
+        if readn(h,4) == 7 {
+            let bytes = K.load(h + 40)
+            let align = K.load(h + 48)
+            if align == 0 || align > 4096 || bytes > 67108864 || K.load(h + 32) > bytes { return 1 }
+            // x86-64 variant II TLS sits immediately below the thread pointer.
+            let image = K.load(h + 16)
+            let extra = (align - image % align) % align
+            let space = ((bytes + extra + align - 1) / align) * align - extra
+            K.store(global + 8,image)
+            K.store(global + 16,K.load(h + 32))
+            K.store(global + 24,space)
+        }
+        i += 1
+    }
+    let t = thread_map(0,0)
+    if t == 0 { return 2 }
+    if K.call(158,0x1002,t,0,0,0,0) != 0 { return 3 }
+    K.store(t + 8,K.call(186,0,0,0,0,0,0).to_u64())
+    let cursor = K.init_start().raw()
+    let end = K.init_end().raw()
+    while cursor < end {
+        let f = K.load(cursor)
+        if f != 0 { let _ = K.hook(f) }
+        cursor += 8
+    }
+    0
+}
+
+// Statically linked processes have no dynamic library handles. The Blood
+// runtime queries optional libc features, then selects its built-in fallback.
+pub fn abi_dlopen(path: u64, flags: u64) -> u64 needs { K } { 0 }
+pub fn abi_dlsym(handle: u64, symbol: u64) -> u64 needs { K } { 0 }
+pub fn abi_dlerror() -> u64 needs { K } { 0 }
+pub fn abi_dlclose(handle: u64) -> u64 needs { K } { bad(22) }
+// Blood flushes its own byte streams. There are no FILE buffers.
+pub fn abi_fflush(stream: u64) -> u64 needs { K } {
+    if stream != 0 { return bad(9) }
+    0
+}
+priv fn register_exit(f: u64, arg: u64, dso: u64, no_arg: u64) -> u64 needs { K } {
+    let p = K.state().raw() + 32
+    while K.cas(p,0,1) != 0 {}
+    let n = K.acquire(p + 8)
+    if n >= 160 { K.release(p,0); return bad(12) }
+    let slot = p + 16 + 24 * n
+    K.store(slot + 8,arg)
+    K.store(slot + 16,dso)
+    // One byte per callback after the 160 records, before the fork table.
+    K.put(p + 3856 + n,no_arg)
+    K.release(slot,f)
+    K.release(p + 8,n + 1)
+    K.release(p,0)
+    0
+}
+pub fn abi___cxa_finalize(dso: u64) -> u64 needs { K } {
+    let p = K.state().raw() + 32
+    let n = K.acquire(p + 8)
+    while n > 0 {
+        n -= 1
+        let slot = p + 16 + 24 * n
+        let f = K.acquire(slot)
+        if f != 0 && (dso == 0 || K.load(slot + 16) == dso) && K.cas(slot,f,0) == f {
+            if K.get(p + 3856 + n) != 0 { let _ = K.hook(f) }
+            else { let _ = K.destroy(f,K.load(slot + 8)) }
+        }
+    }
+    0
+}
+
+pub fn abi___cxa_atexit(f: u64, arg: u64, dso: u64) -> u64 needs { K } {
+    register_exit(f,arg,dso,0)
+}
+pub fn abi_atexit(f: u64) -> u64 needs { K } { register_exit(f,0,0,1) }

@@ -1,0 +1,87 @@
+namespace brt_buffers
+
+@derive(Copy)
+pub struct Lease { priv pool: u64, priv slot: u64, priv generation: u64 }
+
+struct Block {
+    data: Vec<u8>,
+    generation: u64,
+    used: bool
+}
+
+struct PoolState {
+    id: u64,
+    blocks: Vec<Block>,
+    size: u64,
+    live: u64
+}
+
+pub struct BufferPool { inner: std.sync.Shared<std.sync.Mutex<PoolState>> }
+
+pub fn BufferPool.new(slots: u64, size: u64, budget: u64) -> Option<BufferPool> {
+    if slots == 0 || size == 0 || slots > 1048576 || slots > budget / size { return .None }
+    let blocks: Vec<Block> = []
+    for _ in 0..slots {
+        let bytes: Vec<u8> = []
+        for _ in 0..size { bytes.push(0) }
+        blocks.push(Block { data: bytes, generation: 0, used: false })
+    }
+    .Some(BufferPool { inner: std.sync.Shared.new_mutex(PoolState { id: std.sync.next_unique_id(), blocks, size, live: 0 }) })
+}
+
+pub fn BufferPool.share(p: BufferPool) -> BufferPool {
+    BufferPool { inner: std.sync.Shared.share(p.inner) }
+}
+
+pub fn BufferPool.release(move p: BufferPool) { std.sync.Shared.release_mutex(move p.inner) }
+
+pub fn BufferPool.acquire(p: BufferPool) -> Option<Lease> {
+    std.sync.Shared.with_mutex(p.inner) { mut s =>
+        for i in 0..s.blocks.len() {
+            if !s.blocks[i].used && s.blocks[i].generation < std.u64.MAX {
+                for j in 0..s.size { s.blocks[i].data[j] = 0 }
+                s.blocks[i].used = true
+                s.blocks[i].generation += 1
+                s.live += 1
+                return .Some(Lease { pool: s.id, slot: i, generation: s.blocks[i].generation })
+            }
+        }
+        .None
+    }
+}
+
+priv fn valid_lease(s: PoolState, lease: Lease) -> bool {
+    lease.pool == s.id && lease.slot < s.blocks.len() && s.blocks[lease.slot].used &&
+        s.blocks[lease.slot].generation == lease.generation
+}
+
+pub fn BufferPool.return_slot(p: BufferPool, lease: Lease) -> bool {
+    std.sync.Shared.with_mutex(p.inner) { mut s =>
+        if !valid_lease(s, lease) { return false }
+        s.blocks[lease.slot].used = false
+        s.live -= 1
+        true
+    }
+}
+
+pub fn BufferPool.write(p: BufferPool, lease: Lease, offset: u64, data: [u8]) -> bool {
+    std.sync.Shared.with_mutex(p.inner) { mut s =>
+        if !valid_lease(s, lease) || offset > s.size || data.len() > s.size - offset { return false }
+        for i in 0..data.len() { s.blocks[lease.slot].data[offset + i] = data[i] }
+        true
+    }
+}
+
+
+pub fn BufferPool.read_bytes(p: BufferPool, lease: Lease, offset: u64, count: u64) -> Option<Vec<u8>> {
+    std.sync.Shared.with_mutex(p.inner) { s =>
+        if !valid_lease(s, lease) || offset > s.size || count > s.size - offset { return .None }
+        let result: Vec<u8> = []
+        for i in 0..count { result.push(s.blocks[lease.slot].data[offset + i]) }
+        .Some(result)
+    }
+}
+
+pub fn BufferPool.live(p: BufferPool) -> u64 {
+    std.sync.Shared.with_mutex(p.inner) { s => s.live }
+}

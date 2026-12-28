@@ -1,0 +1,86 @@
+namespace linux_rt
+
+@repr(C)
+pub struct Timespec { pub sec: i64, pub nsec: i64 }
+
+pub extern service Raw {
+    fn time(n: u64, id: i64, mut ts: Timespec, c: u64, d: u64, e: u64, f: u64) -> i64 = "bf_syscall_time"
+    fn syscall(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "bf_syscall6"
+    fn write(n: u64, fd: u64, @ptr buf: [u8], len: u64, d: u64, e: u64, f: u64) -> i64 = "bf_syscall_write"
+    fn load(addr: u64) -> i32 = "bf_load_u8"
+    fn store(addr: u64, value: i32) = "bf_store_u8"
+}
+
+pub extern service Root {
+    @c_symbol("bf_entry") fn entry() -> std.ffi.CFn<u64>
+}
+
+pub fn syscall(n: u64,a: u64,b: u64,c: u64,d: u64,e: u64,f: u64) -> i64 needs { Raw } { Raw.syscall(n,a,b,c,d,e,f) }
+pub fn load(p: u64) -> i32 needs { Raw } { Raw.load(p) }
+pub fn store(p: u64, v: i32) needs { Raw } { Raw.store(p,v) }
+pub fn word(p: u64) -> u64 needs { Raw } {
+    let v = 0u64
+    let i = 0u64
+    while i < 8 {
+        v |= Raw.load(p+i).to_u64() << (i*8)
+        i += 1
+    }
+    v
+}
+// At process entry the first word is argc, then argv, a null slot and envp.
+pub fn argc(stack: u64) -> i32 needs { Raw } { word(stack).to_i32() }
+pub fn arg(stack: u64, i: i32) -> u64 needs { Raw } {
+    if i < 0 || i >= argc(stack) { return 0 }
+    word(stack.wrapping_add(8).wrapping_add(i.to_u64().wrapping_mul(8)))
+}
+pub fn envp(stack: u64) -> u64 needs { Raw } {
+    stack.wrapping_add(16).wrapping_add(word(stack).wrapping_mul(8))
+}
+pub fn close(fd: i32) -> i64 needs { Raw } { Raw.syscall(3,fd.to_u64(),0,0,0,0,0) }
+pub fn map(a: u64,n: u64,p: u64,f: u64,d: u64,o: u64) -> i64 needs { Raw } { Raw.syscall(9,a,n,p,f,d,o) }
+pub fn unmap(a: u64,n: u64) -> i64 needs { Raw } { Raw.syscall(11,a,n,0,0,0,0) }
+pub fn open_ro(p: u64) -> i64 needs { Raw } { Raw.syscall(257,0xffffffffffffff9c,p,524288,0,0,0) }
+pub fn put(fd: i32, v: u8) -> i64 needs { Raw } {
+    let buf = [v]
+    Raw.write(1,fd.to_u64(),buf,1,0,0,0)
+}
+
+// The caller provides a live mapping covering at least n bytes (n in 0..8).
+pub fn load_le(p: u64, n: u64) -> u64 needs { Raw } {
+    let value: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        value |= Raw.load(p.wrapping_add(i)).to_u64() << (i.wrapping_mul(8))
+        i = i.wrapping_add(1)
+    }
+    value
+}
+
+pub fn store_le(p: u64, value: u64, n: u64) needs { Raw } {
+    let i: u64 = 0
+    while i < n {
+        Raw.store(p.wrapping_add(i), ((value >> (i.wrapping_mul(8))) & 255).to_i32())
+        i = i.wrapping_add(1)
+    }
+}
+
+pub fn write_all(fd: u64, p: u64, size: u64) -> bool needs { Raw } {
+    let sent: u64 = 0
+    while sent < size {
+        let n = Raw.syscall(1,fd,p.wrapping_add(sent),size.wrapping_sub(sent),0,0,0)
+        if n == -4 { continue }
+        if n <= 0 { return false }
+        sent = sent.wrapping_add(n.to_u64())
+    }
+    true
+}
+
+pub fn write(fd: i32, buf: [u8], len: u64) -> i64 needs { Raw } {
+    Raw.write(1,fd.to_u64(),buf,len,0,0,0)
+}
+pub fn clock_ns(id: i32) -> i64 needs { Raw } {
+    let ts = Timespec { sec: 0, nsec: 0 }
+    let r = Raw.time(228,id.to_i64(),mut ts,0,0,0,0)
+    if r != 0 { return r }
+    ts.sec.wrapping_mul(1000000000).wrapping_add(ts.nsec)
+}

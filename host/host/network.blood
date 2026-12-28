@@ -1,0 +1,27 @@
+namespace bfhost;
+
+pub fn abi_accept(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(43,a0,a1,a2,0,0,0)) }
+pub fn abi_bind(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(49,a0,a1,a2,0,0,0)) }
+pub fn abi_connect(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(42,a0,a1,a2,0,0,0)) }
+pub fn abi_getsockname(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(51,a0,a1,a2,0,0,0)) }
+pub fn abi_getsockopt(a0: u64,a1: u64,a2: u64,a3: u64,a4: u64) -> u64 needs { K } { checked(K.call(55,a0,a1,a2,a3,a4,0)) }
+pub fn abi_listen(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(50,a0,a1,0,0,0,0)) }
+pub fn abi_recv(a0: u64,a1: u64,a2: u64,a3: u64) -> u64 needs { K } { checked(K.call(45,a0,a1,a2,a3,0,0)) }
+pub fn abi_send(a0: u64,a1: u64,a2: u64,a3: u64) -> u64 needs { K } { checked(K.call(44,a0,a1,a2,a3,0,0)) }
+pub fn abi_sendto(a0: u64,a1: u64,a2: u64,a3: u64,a4: u64,a5: u64) -> u64 needs { K } { checked(K.call(44,a0,a1,a2,a3,a4,a5)) }
+pub fn abi_setsockopt(a0: u64,a1: u64,a2: u64,a3: u64,a4: u64) -> u64 needs { K } { checked(K.call(54,a0,a1,a2,a3,a4,0)) }
+pub fn abi_shutdown(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(48,a0,a1,0,0,0,0)) }
+pub fn abi_socket(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(41,a0,a1,a2,0,0,0)) }
+pub fn abi_epoll_create1(a0: u64) -> u64 needs { K } { checked(K.call(291,a0,0,0,0,0,0)) }
+pub fn abi_epoll_ctl(a0: u64,a1: u64,a2: u64,a3: u64) -> u64 needs { K } { checked(K.call(233,a0,a1,a2,a3,0,0)) }
+pub fn abi_epoll_wait(a0: u64,a1: u64,a2: u64,a3: u64) -> u64 needs { K } { checked(K.call(232,a0,a1,a2,a3,0,0)) }
+pub fn abi_eventfd(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(290,a0,a1,0,0,0,0)) }
+pub fn abi_poll(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(7,a0,a1,a2,0,0,0)) }
+pub fn abi_select(a0: u64,a1: u64,a2: u64,a3: u64,a4: u64) -> u64 needs { K } { checked(K.call(23,a0,a1,a2,a3,a4,0)) }
+pub fn abi_isatty(fd: u64) -> u64 needs { K } {
+    let p = K.call(9,0,4096,3,34,0xffffffffffffffff,0).to_u64()
+    if p >= 0xfffffffffffff001 { return 0 }
+    let r = K.call(16,fd,0x5401,p,0,0,0)
+    let _ = K.call(11,p,4096,0,0,0,0)
+    if r < 0 { seterr((-r).to_u64()); 0 } else { 1 }
+}

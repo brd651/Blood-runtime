@@ -1,0 +1,32 @@
+namespace brt_threads
+
+priv fn double(move n: u64) -> u64 { n * 2 }
+
+test "dedicated group joins results in argument order" {
+    provide { std.sys.Threads.Live } {
+        let r = run([1u64, 2, 3], "test", .None, double)
+        assert r.error.is_none() && r.rejected == 0 && r.values.len() == 3
+        assert r.values[0] == 2 && r.values[1] == 4 && r.values[2] == 6
+        let empty = run<u64, u64>([], "empty", .None, double)
+        assert empty.error.is_none() && empty.values.len() == 0
+    }
+}
+
+test "invalid stack and denied provider return errors" {
+    provide { std.sys.Threads.Live } {
+        let bad = run([1u64, 2], "invalid", .Some(0), double)
+        assert bad.error.is_some() && bad.rejected == 2 && bad.values.len() == 0
+    }
+    provide { std.sys.Threads.Denied } {
+        let denied = run([1u64], "denied", .None, double)
+        assert denied.error.is_some() && denied.rejected == 1
+    }
+}
+
+test "partial startup joins already started threads" {
+    provide { std.sys.Threads.Live } {
+        let r = run_with_limit([1u64, 2, 3], "partial", .None, double, 2)
+        assert r.error.is_some() && r.rejected == 1
+        assert r.values.len() == 2 && r.values[0] == 2 && r.values[1] == 4
+    }
+}

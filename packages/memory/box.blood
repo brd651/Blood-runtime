@@ -1,0 +1,26 @@
+namespace brt_memory
+
+/// A uniquely owned heap allocation. Only the handle moves. This protects
+/// the outer value's address, not allocations indirectly reachable through T.
+pub linear struct PinnedBox<T> {
+    priv inner: std.Box<T>
+}
+
+pub fn PinnedBox.new<T>(move value: T) -> PinnedBox<T> {
+    PinnedBox<T> { inner: std.Box.new(move value) }
+}
+
+/// Borrow the stored value in place. The view cannot outlive the owner.
+pub fn PinnedBox.view<T>(box: PinnedBox<T>) -> view T from { box } {
+    box.inner.view()
+}
+
+/// A one-element slice suitable for a synchronous foreign call.
+pub fn PinnedBox.view_of<T>(box: PinnedBox<T>) -> [T] from { box } {
+    box.inner.view_of()
+}
+
+/// Release the allocation and its value.
+pub fn PinnedBox.release<T>(move box: PinnedBox<T>) {
+    let PinnedBox { inner } = move box
+}

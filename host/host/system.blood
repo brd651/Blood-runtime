@@ -1,0 +1,96 @@
+namespace bfhost;
+
+pub fn abi_clock_gettime(c: u64, p: u64) -> u64 needs { K } { checked(K.call(228,c,p,0,0,0,0)) }
+pub fn abi_getpid() -> u64 needs { K } { checked(K.call(39,0,0,0,0,0,0)) }
+pub fn abi_getppid() -> u64 needs { K } { checked(K.call(110,0,0,0,0,0,0)) }
+pub fn abi_getrlimit(r: u64, p: u64) -> u64 needs { K } { checked(K.call(97,r,p,0,0,0,0)) }
+pub fn abi_nanosleep(p: u64, q: u64) -> u64 needs { K } { checked(K.call(35,p,q,0,0,0,0)) }
+pub fn abi_sched_yield() -> u64 needs { K } { checked(K.call(24,0,0,0,0,0,0)) }
+pub fn abi_sched_getaffinity(pid: u64, n: u64, p: u64) -> u64 needs { K } {
+    let r = K.call(204,pid,n,p,0,0,0);
+    if r < 0i64 { return checked(r) }
+    // Linux writes just the kernel mask. The libc ABI also clears every
+    // unused byte in the caller's cpu_set_t. The scheduler counts them all.
+    let used = r.to_u64()
+    if used < n { let _ = abi_memset(p + used, 0, n - used) }
+    0
+}
+pub fn abi_uname(p: u64) -> u64 needs { K } { checked(K.call(63,p,0,0,0,0,0)) }
+pub fn abi_syscall(n: u64,a: u64,b: u64,c: u64,d: u64,e: u64,f: u64) -> u64 needs { K } {
+    checked(K.call(n,a,b,c,d,e,f))
+}
+pub fn abi__exit(status: u64) -> u64 needs { K } {
+    K.call(231,status,0,0,0,0,0); 0
+}
+pub fn abi_getpagesize() -> u64 needs { K } { 4096 }
+pub fn abi_getauxval(key: u64) -> u64 needs { K } {
+    let p = K.load(K.state().raw());
+    while K.load(p) != 0 {
+        if K.load(p) == key { return K.load(p + 8) };
+        p = p + 16
+    };
+    seterr(2); 0
+}
+pub fn abi_getenv(key: u64) -> u64 needs { K } {
+    if key == 0 || K.get(key) == 0 { return 0 };
+    let p = K.load(K.environment().raw());
+    while K.load(p) != 0 {
+        let s = K.load(p);
+        let i = 0u64;
+        while K.get(key + i) != 0 && K.get(key + i) == K.get(s + i) { i = i + 1 };
+        if K.get(key + i) == 0 && K.get(s + i) == 61 { return s + i + 1 };
+        p = p + 8
+    };
+    0
+}
+pub fn abi_getentropy(p: u64, n: u64) -> u64 needs { K } {
+    if n > 256 { return bad(5) };
+    let off = 0u64;
+    while off < n {
+        let r = K.call(318,p + off,n - off,0,0,0,0);
+        if r == -4i64 { continue };
+        if r < 0i64 { return checked(r) };
+        if r == 0i64 { return bad(5) };
+        off = off + r.to_u64()
+    };
+    0
+}
+pub fn abi_usleep(us: u64) -> u64 needs { K } {
+    let v = us & 0xffffffff;
+    let ts = abi_malloc(16);
+    if ts == 0 { return bad(12) };
+    K.store(ts,v / 1000000); K.store(ts + 8,(v % 1000000) * 1000);
+    let r = K.call(35,ts,0,0,0,0,0);
+    abi_free(ts); checked(r)
+}
+pub fn abi_sysconf(key: u64) -> u64 needs { K } {
+    let k = key & 0xffffffff;
+    if k == 30 { return 4096 };
+    if k == 0 { return 2097152 };
+    if k == 2 { return 100 };
+    if k == 3 { return 65536 };
+    if k == 4 {
+        let p = abi_malloc(16);
+        if p == 0 { return bad(12) };
+        let r = K.call(97,7,p,0,0,0,0);
+        let v = if r < 0i64 { checked(r) } else { K.load(p) };
+        abi_free(p); return v
+    };
+    if k == 75 { return 16384 };
+    if k == 83 || k == 84 {
+        let buf = abi_malloc(8192);
+        if buf == 0 { return bad(12) };
+        let r = K.call(204,0,8192,buf,0,0,0);
+        if r < 0i64 { abi_free(buf); return checked(r) };
+        let count = 0u64;
+        let i = 0u64;
+        while i < r.to_u64() {
+            let b = K.get(buf + i);
+            let j = 0u64;
+            while j < 8 { count = count + ((b >> j) & 1); j = j + 1 };
+            i = i + 1
+        };
+        abi_free(buf); return count
+    };
+    bad(22)
+}

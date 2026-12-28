@@ -1,0 +1,7 @@
+Package {
+    name: "access"
+    version: "1.4.0"
+    entry: "access.main"
+    caps: []
+    ffi: Ffi { symbols: ["bf_*"] }
+}

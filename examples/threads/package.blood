@@ -1,0 +1,10 @@
+Package {
+    name: "threads_demo"
+    version: "0.1.0"
+    entry: "threads_demo.main"
+    caps: [.Stdio, .Scheduler]
+    deps: [
+        Dep { name: "brt_threads", source: .Path { path: "../../packages/threads" }, caps: [.Scheduler] },
+        Dep { name: "brt_workers", source: .Path { path: "../../packages/workers" }, caps: [.Scheduler] }
+    ]
+}

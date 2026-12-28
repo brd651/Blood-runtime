@@ -1,0 +1,92 @@
+namespace blood_runtime
+
+// TryAgain is a confirmed failure with no unaccounted side effects.
+// The caller must separately opt the batch into retries.
+@derive(Copy, std.Eq)
+pub enum Step { Done, TryAgain, Failed, Cancelled, Unknown }
+
+@derive(Copy)
+pub struct Options {
+    pub safe_to_repeat: bool = false,
+    pub deadline: Option<Deadline> = .None,
+}
+
+pub struct BatchReport {
+    pub report: Report,
+    pub unstarted: u64,
+    pub deadline_reached: bool,
+    pub cancellation_requested: bool,
+}
+
+@derive(Copy)
+pub struct Work {
+    pub index: u64,
+    priv ticket: Ticket,
+    pub attempt: u64,
+}
+
+priv fn expired(d: Option<Deadline>) -> bool needs { std.sys.Clock } {
+    if d is .Some(deadline) { return std.sys.Clock.now() >= deadline.at_ns }
+    false
+}
+
+priv fn disposition(r: Step) -> Outcome {
+    match r {
+        .Done => .Completed,
+        .TryAgain | .Failed => .Failed,
+        .Cancelled => .Cancelled,
+        .Unknown => .Unknown,
+    }
+}
+
+// Dispatch finite jobs in waves. Never hold more than max_jobs costs or
+// max_bytes of *declared* payload. A job owns its own scratch allocation.
+// Deadline and cancellation stop dispatch, not an already running OS call.
+pub fn run_batch(config: Config, move reason: str, costs: [u64], options: Options,
+    token: std.tasks.CancelToken, job: |Work| -> Step from {}) -> Option<BatchReport>
+    needs { std.tasks.Tasks, std.sys.Clock } {
+    let s = start(config, move reason) ?? return .None
+    let index = 0u64
+    let pending: Vec<Work> = []
+    let late = false
+    let cancelled = false
+    while index < costs.len() || !pending.is_empty() {
+        late = expired(options.deadline)
+        cancelled = token.is_cancelled()
+        if late || cancelled {
+            for p in pending { let _ = s.finish(p.ticket, .Cancelled) }
+            break
+        }
+        while index < costs.len() && pending.len() < std.num.min(config.max_jobs, config.workers) {
+            let cost = costs[index]
+            if cost <= config.max_bytes && cost > config.max_bytes - s.stats.active_bytes { break }
+            match try s.admit(cost, options.safe_to_repeat) {
+                .Ok(t) => pending.push(Work { index, ticket: t, attempt: 1 }),
+                .Err(_) => {},
+            }
+            index += 1
+        }
+        if pending.is_empty() { continue }
+        let _ = s.observe_queue(pending.len(), s.stats.active_bytes, 0)
+        let results = std.tasks.par_map<Work, Step>(pending.view_of(), job)
+        let _ = s.observe_queue(0, 0, 0)
+        let next: Vec<Work> = []
+        for i in 0..results.len() {
+            let p = pending[i]
+            if results[i] is .TryAgain && !token.is_cancelled() && !expired(options.deadline) {
+                if s.retry(p.ticket) is .Some(t) {
+                    next.push(Work { index: p.index, ticket: t, attempt: p.attempt + 1 })
+                    continue
+                }
+            }
+            let _ = s.finish(p.ticket, disposition(results[i]))
+        }
+        pending = move next
+    }
+    let _ = s.stop(std.sys.Clock.now())
+    .Some(BatchReport {
+        report: s.report(), unstarted: costs.len() - index,
+        deadline_reached: late || expired(options.deadline),
+        cancellation_requested: cancelled || token.is_cancelled(),
+    })
+}

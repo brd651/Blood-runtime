@@ -1,0 +1,41 @@
+namespace bfhost;
+
+pub fn abi_chdir(a0: u64) -> u64 needs { K } { checked(K.call(80,a0,0,0,0,0,0)) }
+pub fn abi_close(a0: u64) -> u64 needs { K } { checked(K.call(3,a0,0,0,0,0,0)) }
+pub fn abi_dup2(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(33,a0,a1,0,0,0,0)) }
+pub fn abi_fchmod(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(91,a0,a1,0,0,0,0)) }
+pub fn abi_fcntl(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(72,a0,a1,a2,0,0,0)) }
+pub fn abi_fdatasync(a0: u64) -> u64 needs { K } { checked(K.call(75,a0,0,0,0,0,0)) }
+pub fn abi_flock(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(73,a0,a1,0,0,0,0)) }
+pub fn abi_fstat(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(5,a0,a1,0,0,0,0)) }
+pub fn abi_fstatat(a0: u64,a1: u64,a2: u64,a3: u64) -> u64 needs { K } { checked(K.call(262,a0,a1,a2,a3,0,0)) }
+pub fn abi_fsync(a0: u64) -> u64 needs { K } { checked(K.call(74,a0,0,0,0,0,0)) }
+pub fn abi_ftruncate(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(77,a0,a1,0,0,0,0)) }
+pub fn abi_link(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(86,a0,a1,0,0,0,0)) }
+pub fn abi_linkat(a0: u64,a1: u64,a2: u64,a3: u64,a4: u64) -> u64 needs { K } { checked(K.call(265,a0,a1,a2,a3,a4,0)) }
+pub fn abi_lstat(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(6,a0,a1,0,0,0,0)) }
+pub fn abi_madvise(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(28,a0,a1,a2,0,0,0)) }
+pub fn abi_mkdir(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(83,a0,a1,0,0,0,0)) }
+pub fn abi_mkdirat(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(258,a0,a1,a2,0,0,0)) }
+pub fn abi_mmap(a0: u64,a1: u64,a2: u64,a3: u64,a4: u64,a5: u64) -> u64 needs { K } { checked(K.call(9,a0,a1,a2,a3,a4,a5)) }
+pub fn abi_mprotect(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(10,a0,a1,a2,0,0,0)) }
+pub fn abi_munmap(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(11,a0,a1,0,0,0,0)) }
+pub fn abi_open(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(2,a0,a1,a2,0,0,0)) }
+pub fn abi_openat(a0: u64,a1: u64,a2: u64,a3: u64) -> u64 needs { K } { checked(K.call(257,a0,a1,a2,a3,0,0)) }
+pub fn abi_pipe(a0: u64) -> u64 needs { K } { checked(K.call(22,a0,0,0,0,0,0)) }
+pub fn abi_pipe2(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(293,a0,a1,0,0,0,0)) }
+pub fn abi_pread(a0: u64,a1: u64,a2: u64,a3: u64) -> u64 needs { K } { checked(K.call(17,a0,a1,a2,a3,0,0)) }
+pub fn abi_pwrite(a0: u64,a1: u64,a2: u64,a3: u64) -> u64 needs { K } { checked(K.call(18,a0,a1,a2,a3,0,0)) }
+pub fn abi_read(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(0,a0,a1,a2,0,0,0)) }
+pub fn abi_readlink(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(89,a0,a1,a2,0,0,0)) }
+pub fn abi_renameat(a0: u64,a1: u64,a2: u64,a3: u64) -> u64 needs { K } { checked(K.call(264,a0,a1,a2,a3,0,0)) }
+pub fn abi_rmdir(a0: u64) -> u64 needs { K } { checked(K.call(84,a0,0,0,0,0,0)) }
+pub fn abi_unlink(a0: u64) -> u64 needs { K } { checked(K.call(87,a0,0,0,0,0,0)) }
+pub fn abi_unlinkat(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(263,a0,a1,a2,0,0,0)) }
+pub fn abi_write(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(1,a0,a1,a2,0,0,0)) }
+pub fn abi_lseek(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(8,a0,a1,a2,0,0,0)) }
+pub fn abi_stat(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(4,a0,a1,0,0,0,0)) }
+pub fn abi_access(a0: u64,a1: u64) -> u64 needs { K } { checked(K.call(21,a0,a1,0,0,0,0)) }
+pub fn abi_readv(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(19,a0,a1,a2,0,0,0)) }
+pub fn abi_writev(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(20,a0,a1,a2,0,0,0)) }
+pub fn abi_ioctl(a0: u64,a1: u64,a2: u64) -> u64 needs { K } { checked(K.call(16,a0,a1,a2,0,0,0)) }

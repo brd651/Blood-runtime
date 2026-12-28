@@ -1,0 +1,80 @@
+namespace access
+
+// Local FFI grants permit borrowed raw addresses. The caller owns the
+// backing storage. Unaligned words are assembled from individual bytes.
+pub extern service Root {
+    @c_symbol("bf_load") fn load() -> std.ffi.CFn<u64>
+    @c_symbol("bf_store") fn store() -> std.ffi.CFn<u64>
+    @c_symbol("bf_byte") fn get() -> std.ffi.CFn<u64>
+    @c_symbol("bf_put") fn put() -> std.ffi.CFn<u64>
+    @c_symbol("bf_load_u8") fn read() -> std.ffi.CFn<u64>
+    @c_symbol("bf_store_u8") fn write() -> std.ffi.CFn<u64>
+}
+
+@c_fn("bf_byte")
+pub fn read_byte(p: u64) -> u64 {
+    if p == 0 { return 0 }
+    provide { std.Unsafe } { std.ffi.Ptr.from_raw<u8>(p).read().to_u64() }
+}
+
+@c_fn("bf_put")
+pub fn put_byte(p: u64, v: u64) {
+    if p != 0 {
+        provide { std.Unsafe } { std.ffi.MutPtr.from_raw<u8>(p).write(v.to_u8()) }
+    }
+}
+
+@c_fn("bf_load_u8")
+pub fn read_u8(p: u64) -> i32 {
+    if p == 0 { return 0 }
+    provide { std.Unsafe } { std.ffi.Ptr.from_raw<u8>(p).read().to_i32() }
+}
+
+@c_fn("bf_store_u8")
+pub fn put_u8(p: u64, v: i32) {
+    if p != 0 {
+        provide { std.Unsafe } { std.ffi.MutPtr.from_raw<u8>(p).write(v.to_u8()) }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { Root } { (Root.load().raw() ^ Root.store().raw() ^ Root.get().raw() ^ Root.put().raw() ^ Root.read().raw() ^ Root.write().raw()).to_u8() }
+}
+
+@c_fn("bf_load")
+pub fn read_word(p: u64) -> u64 {
+    if p == 0 { return 0 }
+    provide { std.Unsafe } {
+        if (p & 7) == 0 { return std.ffi.Ptr.from_raw<u64>(p).read() }
+        let word = 0u64
+        let i = 0u64
+        while i < 8 {
+            let a = p.wrapping_add(i)
+            if a == 0 { return 0 }
+            let b = std.ffi.Ptr.from_raw<u8>(a).read()
+            word |= b.to_u64() << (i.wrapping_mul(8))
+            i = i.wrapping_add(1)
+        }
+        word
+    }
+}
+
+@c_fn("bf_store")
+pub fn write_word(p: u64, word: u64) {
+    if p != 0 {
+        provide { std.Unsafe } {
+            if (p & 7) == 0 {
+                std.ffi.MutPtr.from_raw<u64>(p).write(word)
+            } else {
+                let i = 0u64
+                while i < 8 {
+                    let a = p.wrapping_add(i)
+                    if a != 0 {
+                        std.ffi.MutPtr.from_raw<u8>(a).write((word >> (i.wrapping_mul(8))).to_u8())
+                    }
+                    i = i.wrapping_add(1)
+                }
+            }
+        }
+    }
+}

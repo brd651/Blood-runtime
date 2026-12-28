@@ -1,0 +1,129 @@
+namespace blood_runtime
+
+priv fn settings() -> Config {
+    Config { run_id: 321, requested: 8, workers: 2, max_jobs: 3,
+        max_bytes: 10, grace_ns: 5, retries: 1 }
+}
+
+test "limits, stale completions and drain retain accounting" {
+    let s = start(settings(), "narrow") ?? fail std.NotFound {}
+    assert (try s.admit(11, false)) is .Err(.TooLarge)
+    let a = s.admit(4, false)?
+    let b = s.admit(6, true)?
+    assert (try s.admit(1, true)) is .Err(.ByteLimit)
+    let c = s.admit(0, false)?
+    assert (try s.admit(0, true)) is .Err(.JobLimit)
+    assert s.observe_queue(2, 10, 1)
+    assert !s.observe_queue(1, 1, 0)
+    assert s.retry(a).is_none()
+    let retried = s.retry(b) ?? fail std.NotFound {}
+    assert s.retry(retried).is_none() && !s.finish(b, .Completed)
+    assert s.finish(a, .Completed)
+    let d = s.admit(4, false)?
+    assert !s.finish(a, .Failed)
+    assert s.stop(25) is .Draining
+    assert (try s.admit(0, false)) is .Err(.Closed)
+    assert s.stop(29) is .Draining && s.tick(30) is .Cancelling
+    assert s.snapshot().active_bytes == 10
+    assert s.observe_queue(0, 0, 1)
+    assert s.finish(retried, .Completed)
+    assert s.finish(c, .Cancelled)
+    assert s.finish(d, .Unknown)
+    assert s.phase() is .Stopped
+    let r = s.report()
+    assert r.stats.rejected == 4 && r.stats.retries == 1 && r.stats.accepted == 4
+    assert r.stats.active_bytes == 0 && r.stats.timed_out && r.stats.unknown == 1
+    assert r.stats.peak_queued_bytes == 10 && r.stats.completed == 2
+    assert std.json.encode(r).contains("narrow")
+}
+
+test "different runs reject a ticket at the same position" {
+    let cfg = settings()
+    let a = start(cfg, "") ?? fail std.NotFound {}
+    cfg.run_id += 1
+    let b = start(cfg, "") ?? fail std.NotFound {}
+    let first = a.admit(1, true)?
+    let second = b.admit(1, true)?
+    assert !a.finish(second, .Failed) && !b.finish(first, .Completed)
+    assert a.finish(first, .Completed) && b.finish(second, .Failed)
+    assert a.stop(0) is .Stopped
+    cfg.workers = 0
+    assert start(cfg, "").is_none()
+}
+
+test "periodic ticks skip missed intervals without drift or wrap" {
+    let timer = interval(7, 10) ?? fail std.NotFound {}
+    assert timer.poll(16).is_none()
+    let first = timer.poll(39) ?? fail std.NotFound {}
+    assert first.due_ns == 37 && first.skipped == 2
+    assert timer.poll(46).is_none()
+    assert timer.poll(47).is_some()
+    let last = interval(std.u64.MAX - 1, 1) ?? fail std.NotFound {}
+    assert last.poll(std.u64.MAX).is_some() && last.next().is_none()
+    assert interval(1,0).is_none() && interval(std.u64.MAX, 1).is_none()
+    assert after(10, std.u64.MAX).poll_ms(3) == 2147483647
+    assert after(2, 5).poll_ms(6) == 1 && after(2,5).poll_ms(7) == 0
+}
+
+test "bounded execution handles budgets, injected retry, unknown result and cancellation" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live } {
+        let source = std.tasks.CancelSource.new()
+        defer std.tasks.CancelSource.close(move source)
+        let token = source.token()
+        let res = run_batch(settings(), "demo", [5u64,5,7,11,4],
+            Options { safe_to_repeat: true }, token, |w: Work| -> Step {
+                if w.index == 0 && w.attempt == 1 { .TryAgain }
+                else if w.index == 1 { .Failed }
+                else if w.index == 4 { .Unknown }
+                else { .Done }
+            }) ?? fail std.NotFound {}
+        let st = res.report.stats
+        assert st.retries == 1 && st.completed == 2 && st.failed == 1
+        assert st.rejected == 1 && st.unknown == 1 && st.active == 0
+        assert st.peak_bytes == 10 && st.peak_jobs == 2
+        let expired_run = run_batch(settings(), "", [1u64], Options { deadline: .Some(timeout(0)) },
+            token, |_: Work| -> Step { .Done }) ?? fail std.NotFound {}
+        assert expired_run.deadline_reached && expired_run.unstarted == 1
+        assert wait_until(timeout(100000), token) is .DeadlineReached
+        source.cancel()
+        let cancelled = run_batch(settings(), "", [1u64], Options {}, token,
+            |_: Work| -> Step { .Done }) ?? fail std.NotFound {}
+        assert cancelled.cancellation_requested && cancelled.unstarted == 1
+        assert wait_until(timeout(1000000000), token) is .Cancelled
+    }
+}
+
+test "simulated clock advances through shutdown without releasing a live ticket" {
+    provide { std.sys.Clock.Test } {
+        let s = start(settings(), "simulated") ?? fail std.NotFound {}
+        let ticket = s.admit(9, true)?
+        assert s.observe_queue(1, 9, 0)
+        assert s.stop(std.sys.Clock.now()) is .Draining
+        std.sys.Clock.Test.advance(std.time.nanos(4))
+        assert s.tick(std.sys.Clock.now()) is .Draining
+        std.sys.Clock.Test.advance(std.time.nanos(1))
+        assert s.tick(std.sys.Clock.now()) is .Cancelling
+        assert s.retry(ticket).is_none() && s.snapshot().active_bytes == 9
+        assert s.finish(ticket, .Cancelled)
+        assert s.phase() is .Stopped && !s.finish(ticket, .Completed)
+        assert s.snapshot().queued == 0 && s.snapshot().queued_bytes == 0
+    }
+}
+
+test "only confirmed repeatable failure uses the retry budget" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live } {
+        let source = std.tasks.CancelSource.new()
+        defer std.tasks.CancelSource.close(move source)
+        let token = source.token()
+        let a = run_batch(settings(), "unsafe", [1u64], Options {}, token,
+            |_: Work| -> Step { .TryAgain }) ?? fail std.NotFound {}
+        assert a.report.stats.failed == 1 && a.report.stats.retries == 0
+        let b = run_batch(settings(), "safe", [1u64, 2, 3],
+            Options { safe_to_repeat: true }, token, |w: Work| -> Step {
+                if w.index == 0 { .TryAgain } else if w.index == 1 { .Unknown } else { .Cancelled }
+            }) ?? fail std.NotFound {}
+        assert b.report.stats.failed == 1 && b.report.stats.retries == 1
+        assert b.report.stats.unknown == 1 && b.report.stats.cancelled == 1
+        assert b.report.stats.active == 0 && b.unstarted == 0
+    }
+}

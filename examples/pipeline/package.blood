@@ -1,0 +1,7 @@
+Package {
+    name: "pipeline_demo"
+    version: "0.1.0"
+    entry: "pipeline_demo.main"
+    caps: [.Stdio, .Scheduler, .Clock]
+    deps: [Dep { name: "brt_buffers", source: .Path { path: "../../packages/buffers" }, caps: [] }]
+}

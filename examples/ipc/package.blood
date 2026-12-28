@@ -1,0 +1,6 @@
+Package {
+    name: "ipc_demo"
+    entry: "ipc_demo.main"
+    ffi: Ffi {}
+    deps: [Dep { name: "brt_io", source: .Path { path: "../../packages/io" }, allow_ffi: true }]
+}

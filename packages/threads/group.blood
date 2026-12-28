@@ -1,0 +1,45 @@
+namespace brt_threads
+
+pub const MAX_THREADS: u64 = 256
+
+pub struct GroupResult<T: std.Portable> {
+    pub values: Vec<T>,
+    pub error: Option<std.sys.IoError>,
+    pub rejected: u64,
+}
+
+// Spawn one dedicated thread per argument. Join every started thread even
+// when a later spawn fails. Results are returned in input order.
+pub fn run<A: Copy + std.Portable, T: std.Portable>(
+    args: [A], prefix: str, stack_bytes: Option<u64>, entry: (move A) -> T
+) -> GroupResult<T> needs { std.sys.Threads } {
+    run_with_limit(args, prefix, stack_bytes, entry, MAX_THREADS)
+}
+
+priv fn run_with_limit<A: Copy + std.Portable, T: std.Portable>(
+    args: [A], prefix: str, stack_bytes: Option<u64>, entry: (move A) -> T, start_limit: u64
+) -> GroupResult<T> needs { std.sys.Threads } {
+    let values: Vec<T> = []
+    if args.len() > MAX_THREADS {
+        return GroupResult<T> { values, error: .Some(std.sys.io(.Invalid, "thread count")), rejected: args.len() }
+    }
+    let handles = Vec.new_linear<std.sys.Thread<T>>()
+    let error: Option<std.sys.IoError> = .None
+    let started = 0u64
+    for i in 0..args.len() {
+        if started >= start_limit {
+            error = .Some(std.sys.io(.Denied, "thread startup limit"))
+            break
+        }
+        let options = std.sys.Thread.Options { name: .Some("$prefix-$i"), stack_bytes }
+        let arg = args[i]
+        match std.sys.Thread.spawn(move arg, options, entry) {
+            .Ok(h) => { handles.push_linear(move h); started += 1 },
+            .Err(e) => { error = .Some(e.error); break },
+        }
+    }
+    for h in move handles {
+        values.push(std.sys.Thread.join(move h))
+    }
+    GroupResult<T> { values, error, rejected: args.len() - started }
+}

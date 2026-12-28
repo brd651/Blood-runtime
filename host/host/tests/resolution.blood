@@ -1,0 +1,179 @@
+namespace bfhost
+
+priv fn res_test_string(p: u64, id: u64) -> u64 needs { K } {
+    if id == 0 {
+        K.put(p + 0, 49)
+        K.put(p + 1, 50)
+        K.put(p + 2, 55)
+        K.put(p + 3, 46)
+        K.put(p + 4, 48)
+        K.put(p + 5, 46)
+        K.put(p + 6, 48)
+        K.put(p + 7, 46)
+        K.put(p + 8, 49)
+        K.put(p + 9, 0)
+        return 0
+    }
+    if id == 1 {
+        K.put(p + 0, 50)
+        K.put(p + 1, 48)
+        K.put(p + 2, 48)
+        K.put(p + 3, 49)
+        K.put(p + 4, 58)
+        K.put(p + 5, 100)
+        K.put(p + 6, 98)
+        K.put(p + 7, 56)
+        K.put(p + 8, 58)
+        K.put(p + 9, 58)
+        K.put(p + 10, 49)
+        K.put(p + 11, 0)
+        return 0
+    }
+    if id == 2 {
+        K.put(p + 0, 108)
+        K.put(p + 1, 111)
+        K.put(p + 2, 99)
+        K.put(p + 3, 97)
+        K.put(p + 4, 108)
+        K.put(p + 5, 104)
+        K.put(p + 6, 111)
+        K.put(p + 7, 115)
+        K.put(p + 8, 116)
+        K.put(p + 9, 0)
+        return 0
+    }
+    if id == 3 {
+        K.put(p + 0, 57)
+        K.put(p + 1, 57)
+        K.put(p + 2, 57)
+        K.put(p + 3, 46)
+        K.put(p + 4, 49)
+        K.put(p + 5, 46)
+        K.put(p + 6, 50)
+        K.put(p + 7, 46)
+        K.put(p + 8, 51)
+        K.put(p + 9, 0)
+        return 0
+    }
+    if id == 4 {
+        K.put(p + 0, 56)
+        K.put(p + 1, 48)
+        K.put(p + 2, 56)
+        K.put(p + 3, 48)
+        K.put(p + 4, 0)
+        return 0
+    }
+    if id == 5 {
+        K.put(p + 0, 54)
+        K.put(p + 1, 53)
+        K.put(p + 2, 53)
+        K.put(p + 3, 51)
+        K.put(p + 4, 54)
+        K.put(p + 5, 0)
+        return 0
+    }
+    if id == 6 {
+        K.put(p + 0, 58)
+        K.put(p + 1, 58)
+        K.put(p + 2, 49)
+        K.put(p + 3, 0)
+        return 0
+    }
+    0
+}
+
+pub fn abi_bf_resolution() -> u64 needs { K } {
+    let p = abi_calloc(1, 256)
+    if p == 0 { return 50 }
+    let hints = p + 64
+    let result = p + 112
+    let service = p + 128
+    res_test_string(service, 4)
+    writen(hints, 4, 4)
+    writen(hints + 8, 1, 4)
+    res_test_string(p, 0)
+    if abi_getaddrinfo(p, service, hints, result) != 0 { return 51 }
+    let head = K.load(result)
+    if head == 0 { return 52 }
+    if readn(head + 4, 4) != 2 { return 53 }
+    if readn(head + 8, 4) != 1 || readn(head + 12, 4) != 6 { return 54 }
+    if readn(head + 16, 4) != 16 { return 55 }
+    let sa = K.load(head + 24)
+    if sa == 0 { return 56 }
+    if readn(sa, 2) != 2 || K.get(sa + 2) != 31 || K.get(sa + 3) != 144 { return 57 }
+    if K.get(sa + 4) != 127 || K.get(sa + 5) != 0 || K.get(sa + 6) != 0 || K.get(sa + 7) != 1 { return 58 }
+    if K.load(head + 40) != 0 { return 59 }
+    if abi_freeaddrinfo(head) != 0 { return 60 }
+    writen(hints + 4, 10, 4)
+    res_test_string(p, 1)
+    if abi_getaddrinfo(p, service, hints, result) != 0 { return 61 }
+    head = K.load(result)
+    if head == 0 { return 62 }
+    if readn(head + 4, 4) != 10 || readn(head + 16, 4) != 28 { return 63 }
+    sa = K.load(head + 24)
+    if sa == 0 { return 64 }
+    if readn(sa, 2) != 10 || K.get(sa + 2) != 31 || K.get(sa + 3) != 144 { return 65 }
+    if K.get(sa + 8) != 0x20 || K.get(sa + 9) != 1 || K.get(sa + 10) != 0x0d || K.get(sa + 11) != 0xb8 { return 66 }
+    let i: u64 = 12
+    while i < 23 {
+        if K.get(sa + i) != 0 { return 67 }
+        i = i + 1
+    }
+    if K.get(sa + 23) != 1 { return 68 }
+    let _ = abi_freeaddrinfo(head)
+    writen(hints + 4, 0, 4)
+    writen(hints, 0, 4)
+    res_test_string(p, 2)
+    if abi_getaddrinfo(p, service, hints, result) != 0 { return 69 }
+    head = K.load(result)
+    if head == 0 { return 70 }
+    let mask: u64 = 0
+    let node = head
+    let count: u64 = 0
+    while node != 0 && count < 16 {
+        let af = readn(node + 4, 4)
+        if af == 2 { mask = mask | 1 }
+        else {
+            if af == 10 { mask = mask | 2 }
+            else { return 71 }
+        }
+        node = K.load(node + 40)
+        count = count + 1
+    }
+    if node != 0 || mask == 0 { return 72 }
+    let _ = abi_freeaddrinfo(head)
+    writen(hints, 4, 4)
+    res_test_string(p, 3)
+    K.store(result, 123)
+    writen(abi___errno_location(), 22, 4)
+    if abi_getaddrinfo(p, service, hints, result) != 0xfffffffffffffffe { return 73 }
+    if K.load(result) != 0 { return 74 }
+    if readn(abi___errno_location(), 4) != 22 { return 75 }
+    res_test_string(p, 0)
+    writen(hints + 4, 10, 4)
+    if abi_getaddrinfo(p, service, hints, result) != 0xfffffffffffffffe { return 76 }
+    if K.load(result) != 0 { return 77 }
+    writen(hints + 4, 99, 4)
+    if abi_getaddrinfo(p, service, hints, result) != 0xfffffffffffffffa { return 78 }
+    writen(hints + 4, 2, 4)
+    writen(hints + 8, 99, 4)
+    if abi_getaddrinfo(p, service, hints, result) != 0xfffffffffffffff9 { return 79 }
+    writen(hints + 8, 2, 4)
+    res_test_string(service, 5)
+    if abi_getaddrinfo(p, service, hints, result) != 0xfffffffffffffff8 { return 80 }
+    res_test_string(service, 4)
+    res_test_string(p, 6)
+    writen(hints + 4, 10, 4)
+    if abi_getaddrinfo(p, service, hints, result) != 0 { return 81 }
+    head = K.load(result)
+    if head == 0 { return 82 }
+    if readn(head + 8, 4) != 2 || readn(head + 12, 4) != 17 { return 83 }
+    sa = K.load(head + 24)
+    if sa == 0 { return 84 }
+    if K.get(sa + 23) != 1 { return 85 }
+    let _ = abi_freeaddrinfo(head)
+    if abi_getaddrinfo(p, service, hints, 0) != 0xfffffffffffffffe { return 86 }
+    if abi_freeaddrinfo(0) != 0 { return 87 }
+    let _ = abi_free(p)
+    0
+}

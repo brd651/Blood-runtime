@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Offline build and integration checks. Run from a trusted local checkout."""
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from audit_link import audit, inspect_elf, inspect_map, require
+
+ROOT = Path(__file__).resolve().parents[1]
+DEMOS = ("inspect_runtime", "runtime_demo", "pipeline_demo", "threads_demo",
+         "ipc_demo", "supervisor_demo", "recorder_demo", "memory_demo", "mmsg_demo")
+WIDTHS = (1, 4)
+
+
+def run(*args, threads=None, capture=False, timeout=300):
+    env = os.environ.copy()
+    if threads is not None:
+        env["BLOOD_THREADS"] = str(threads)
+    return subprocess.run(args, env=env, cwd=ROOT, text=True, check=True,
+                          stdout=subprocess.PIPE if capture else None,
+                          timeout=timeout).stdout
+
+
+def tool(key, default):
+    path = shutil.which(os.environ.get(key, default))
+    if not path:
+        sys.exit(f"Missing {default}. Set {key} to its executable path.")
+    os.environ[key] = str(Path(path).absolute())
+    return os.environ[key]
+
+
+def environment():
+    if not __debug__:
+        sys.exit("Enable Python assertions for verification.")
+    if (platform.system(), platform.machine(), os.sysconf("SC_PAGE_SIZE")) != ("Linux", "x86_64", 4096):
+        sys.exit("This release targets Linux x86-64 with 4096-byte pages.")
+    os.environ.update(LC_ALL="C", PYTHONDONTWRITEBYTECODE="1")
+    os.environ.setdefault("BLOOD_OFFLINE", "1")
+    blood = tool("BLOOD", "blood")
+    cc = tool("BLOOD_CC", "clang")
+    version = run(blood, "--version", capture=True).split()[1]
+    require(version in ("0.0.24", "0.0.25"), f"Unsupported Blood version {version}")
+    work = Path(os.environ.get("BRT_WORK", ROOT / ".work" / version)).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    os.environ["BRT_WORK"] = str(work)
+    print(f"Blood {version} | {run(cc, '--version', capture=True).splitlines()[0]} | {work}", flush=True)
+    return blood, work, version
+
+
+def check_output(name, output, width):
+    if name in ("ipc_demo", "supervisor_demo", "mmsg_demo"):
+        return  # These demos check their own results.
+    data = json.loads(output)
+    if name == "runtime_demo":
+        s = data["stats"]
+        require(data["phase"] == "stopped" and 1 <= data["workers"] <= width, data)
+        require(s["accepted"] == s["completed"] == 6 and s["retries"] == 1, data)
+        require(s["peak_bytes"] == 4096 and 0 < s["peak_jobs"] <= data["workers"], data)
+        require(not any(s[k] for k in ("active", "active_bytes", "queued", "queued_bytes",
+                                      "failed", "rejected", "unknown", "timed_out")), data)
+    elif name == "recorder_demo":
+        if width < 5:
+            require(data["workers"] == 0 and data["phase"] == "refused", data)
+        else:
+            s = data["stats"]
+            require(data["phase"] == "stopped" and data["workers"] == 4, data)
+            require(s["completed"] == 2 and s["cancelled"] == 2 and s["dropped"] == 1, data)
+            require(s["active"] == s["active_bytes"] == s["queued"] == 0, data)
+            require(s["timed_out"] and s["peak_queued_bytes"] == 192, data)
+    elif name == "pipeline_demo":
+        require(data == dict(inputs=32, written=16, dropped=16, errors=0, valid=True), data)
+    elif name == "memory_demo":
+        require(data == dict(bytes=5, held_after_cancel=1, held_after_release=0), data)
+    elif name == "threads_demo":
+        require(data == [2, 4, 6, 8], data)
+    elif name == "inspect_runtime":
+        budget = min(data["runnable"], data["carriers"])
+        if data["allowed_cpus"] is not None:
+            budget = min(budget, data["allowed_cpus"])
+        require(data["planned_workers"] == min(4, max(0, budget - 1)), data)
+        require("fd_soft" in data and "available_bytes" in data, data)
+        for cap in ("io_uring", "epoll"):
+            require(data[cap] in ("available", "unavailable", "denied", "unknown"), data)
+    else:
+        raise ValueError(name)
+
+
+def check_affinity(exe):
+    # Constrain only the short-lived child. Let Blood choose its default
+    # scheduler size so an explicit BLOOD_THREADS cannot hide inflated masks.
+    cpus = sorted(os.sched_getaffinity(0))
+    env = os.environ.copy()
+    env.pop("BLOOD_THREADS", None)
+    for subset in ({cpus[0]}, {cpus[0], cpus[-1]}):
+        def restrict():
+            os.sched_setaffinity(0, subset)
+        info = json.loads(subprocess.check_output([exe], env=env, preexec_fn=restrict, timeout=10))
+        require(info["allowed_cpus"] == len(subset) and 1 <= info["runnable"] <= len(subset), info)
+        check_output("inspect_runtime", json.dumps(info), len(subset))
+    print("PASS scheduler defaults respect inherited CPU affinity", flush=True)
+
+
+def exercise(directory):
+    check_affinity(directory / "inspect_runtime")
+    for name in DEMOS:
+        for width in (WIDTHS + (5,) if name == "recorder_demo" else WIDTHS):
+            result = run(directory / name, threads=width, capture=True, timeout=20)
+            check_output(name, result, width)
+    run(sys.executable, "tests/test_supervisor.py", directory / "supervisor_demo",
+        threads=1, timeout=30)
+    print(f"PASS {directory.name} demos with one and four scheduler threads plus five for recorder shutdown", flush=True)
+
+
+def reject_unexpected_inputs(work):
+    sample = (work / "linkmaps/runtime_demo.map").read_text()
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "unexpected.map"
+        for invalid in (sample + "LOAD /lib/libc.a\n", sample + "LOAD bfhost.o\n",
+                        "\n".join(x for x in sample.splitlines() if "libblood_std" not in x)):
+            path.write_text(invalid)
+            try:
+                inspect_map("negative test", path, False)
+            except AssertionError:
+                continue
+            raise AssertionError("Unexpected linker inputs accepted")
+    env = dict(os.environ, BF_CC=os.environ["BLOOD_CC"], BF_WORK=str(work), BF_TARGET="negative")
+    result = subprocess.run([ROOT / "host/link-cc", "@unused", "-lunexpected"],
+                            env=env, text=True, capture_output=True, timeout=10)
+    require(result.returncode != 0 and "Unexpected library" in result.stderr, result)
+    print("PASS rejected foreign library, unknown input, duplicate host and missing std archive", flush=True)
+
+
+def build_demos(blood, directory, hosted):
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in DEMOS:
+        exe = directory / name
+        if hosted:
+            run("bash", "host/build-hosted.sh", exe, name + ".main")
+        else:
+            run(blood, "build", "--release", name + ".main", "-o", exe)
+    return [directory / name for name in DEMOS]
+
+
+def memory_checks(blood, work):
+    run(sys.executable, "tests/memory_rejections.py")
+    for mode in ("dev", "release"):
+        exe = work / ("memory_native_" + mode)
+        run(blood, "build", "--" + mode, "memory_native.main", "-o", exe)
+        run(exe, timeout=20)
+        print(f"PASS memory addresses, POSIX AIO write and cancellation ({mode})", flush=True)
+
+
+def legacy():
+    # Rewind's original compiler lacks the std.sys.Threads service.
+    blood = tool("BLOOD", "blood")
+    tool("BLOOD_CC", "clang")
+    with tempfile.TemporaryDirectory(prefix="brt-legacy-") as scratch:
+        directory = Path(scratch)
+        for pkg in ("buffers", "guard", "io", "memory", "process", "runtime", "system", "workers"):
+            target = directory / "packages" / pkg
+            target.mkdir(parents=True)
+            for source in (ROOT / "packages" / pkg).glob("*.blood"):
+                shutil.copyfile(source, target / source.name)
+        (directory / "workspace.blood").write_text('Workspace { members: ["packages/*"] }\n')
+        subprocess.run([blood, "check"], cwd=directory, check=True, timeout=300)
+        for width in WIDTHS:
+            subprocess.run([blood, "test", "--engine", "native"], cwd=directory,
+                           env=dict(os.environ, BLOOD_THREADS=str(width)), check=True, timeout=300)
+    print("PASS eight packages without dedicated native threads")
+
+
+def smoke():
+    kit = ROOT / "prebuilt"
+    if not (kit / "links.json").is_file():
+        sys.exit("The prebuilt kit is required for make smoke. Use make verify from source.")
+    links = json.loads((kit / "links.json").read_text())
+    require(set(links) == set(DEMOS) | {"flowcount"}, "Unexpected kit contents")
+    for name, evidence in links.items():
+        digest = inspect_elf(kit / "bin" / name, name == "flowcount")
+        require(digest == evidence["sha256"], f"Digest mismatch for {name}")
+    os.environ["BRT_WORK"] = str(kit)
+    run(sys.executable, "host/tests/test_host_abi.py")
+    run(sys.executable, "host/test.py", kit / "bin/flowcount")
+    exercise(kit / "bin")
+
+
+def main(stage):
+    if stage == "legacy":
+        return legacy()
+    if stage == "smoke":
+        return smoke()
+    blood, work, version = environment()
+    if stage == "mmsg":
+        run(blood, "test", "brt_io", "-k", "mmsg", "--engine", "native", threads=4)
+        run("bash", "host/host.sh", work / "bfhost.o")
+        run(sys.executable, "host/tests/test_host_abi.py")
+        run("bash", "host/test-host.sh")
+        demo = work / "static" / "mmsg_demo"
+        demo.parent.mkdir(exist_ok=True)
+        run("bash", "host/build-hosted.sh", demo, "mmsg_demo.main")
+        audit(work, [], [demo])
+        run(demo, timeout=10)
+    if stage == "memory":
+        for n in WIDTHS:
+            run(blood, "test", "brt_memory", "memory_native", "--engine", "native", threads=n)
+        demo = work / "memory_demo"
+        run(blood, "build", "--release", "memory_demo.main", "-o", demo)
+        check_output("memory_demo", run(demo, capture=True, timeout=20), 1)
+    if stage in ("verify", "test", "check"):
+        run(blood, "check")
+    if stage in ("test", "verify"):
+        for n in WIDTHS:
+            run(blood, "test", "--engine", "native", threads=n)
+    if stage in ("memory", "test", "verify"):
+        memory_checks(blood, work)
+    if stage in ("examples", "verify"):
+        build_demos(blood, work / "ordinary", False)
+        exercise(work / "ordinary")
+    if stage in ("host", "verify"):
+        directory = work / "static"
+        directory.mkdir(parents=True, exist_ok=True)
+        run("bash", "host/host.sh", work / "bfhost.o")
+        run(sys.executable, "host/tests/test_host_abi.py")
+        run(sys.executable, "host/tests/test_bootstrap.py")
+        run("bash", "host/test-host.sh")
+        run(sys.executable, "tests/test_math.py")
+        run("bash", "host/test_runtime.sh")
+        minimal = directory / "flowcount"
+        run("bash", "host/build.sh", minimal)
+        run(sys.executable, "host/test.py", minimal)
+        demos = build_demos(blood, directory, True)
+        report = audit(work, [minimal], demos)
+        reject_unexpected_inputs(work)
+        exercise(directory)
+        (work / "links.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        print(f"PASS {len(report)} static executable and link map pairs")
+    print(f"PASS {stage} for Blood {version}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "test", "memory", "mmsg", "examples", "host", "verify", "legacy", "smoke"):
+        sys.exit("usage: verify.py check|test|memory|mmsg|examples|host|verify|legacy|smoke")
+    main(sys.argv[1])

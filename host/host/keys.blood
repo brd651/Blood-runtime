@@ -1,0 +1,54 @@
+namespace bfhost
+
+pub fn abi_pthread_key_create(out: u64, destructor: u64) -> u64 needs { K } {
+    let base = K.state().raw()
+    let counter = base.wrapping_add(8192)
+    while true {
+        let key = K.acquire(counter)
+        if key >= 256 { return 11 }
+        if K.cas(counter, key, key.wrapping_add(1)) == key {
+            K.release(base.wrapping_add(8200).wrapping_add(key.wrapping_mul(8)), destructor)
+            writen(out, key, 4)
+            return 0
+        }
+    }
+    11
+}
+
+pub fn abi_pthread_getspecific(key: u64) -> u64 needs { K } {
+    let k = key & 0xffffffff
+    if k >= K.acquire(K.state().raw().wrapping_add(8192)) { return 0 }
+    K.load(K.selfptr().wrapping_add(256).wrapping_add(k.wrapping_mul(8)))
+}
+
+pub fn abi_pthread_setspecific(key: u64, value: u64) -> u64 needs { K } {
+    let k = key & 0xffffffff
+    if k >= K.acquire(K.state().raw().wrapping_add(8192)) { return 22 }
+    K.store(K.selfptr().wrapping_add(256).wrapping_add(k.wrapping_mul(8)), value)
+    0
+}
+
+pub fn thread_keys_finish() -> u64 needs { K } {
+    let round = 0u64
+    let base = K.state().raw()
+    let local = K.selfptr().wrapping_add(256)
+    while round < 4 {
+        let called = 0u64
+        let k = 0u64
+        let count = K.acquire(base.wrapping_add(8192))
+        while k < count && k < 256 {
+            let slot = local.wrapping_add(k.wrapping_mul(8))
+            let value = K.load(slot)
+            let destructor = K.acquire(base.wrapping_add(8200).wrapping_add(k.wrapping_mul(8)))
+            if value != 0 && destructor != 0 {
+                K.store(slot, 0)
+                let _ = K.destroy(destructor, value)
+                called = 1
+            }
+            k = k.wrapping_add(1)
+        }
+        if called == 0 { return 0 }
+        round = round.wrapping_add(1)
+    }
+    0
+}

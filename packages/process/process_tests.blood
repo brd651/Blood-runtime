@@ -1,0 +1,53 @@
+namespace brt_process
+
+test "backoff saturates without overflow" {
+    assert next_delay(5, 20) == 10
+    assert next_delay(15, 20) == 20
+    assert next_delay(std.u64.MAX, 20) == 20
+}
+
+test "completed child status and explicit retry permission" {
+    provide { std.sys.SystemProcess, std.sys.Clock.Live } {
+        let cmd = std.sys.command("/bin/sh")
+        std.sys.arg(mut cmd, "-c")
+        std.sys.arg(mut cmd, "printf hello; exit 7")
+        let report = run(cmd, RetryPolicy { attempts: 3 })?
+        assert report.attempts == 1
+        assert !success(report.output.status)
+        assert report.output.stdout == "hello"
+        let again = run(cmd, RetryPolicy { attempts: 3, initial_ns: 0, ceiling_ns: 0, safe_to_repeat: true })?
+        assert again.attempts == 3
+    }
+}
+
+test "stop reaps a running child" {
+    provide { std.sys.SystemProcess } {
+        let cmd = std.sys.command("/bin/sleep")
+        std.sys.arg(mut cmd, "10")
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true })?
+        let report = stop(move child, 1000000000)?
+        assert !report.escalated
+    }
+}
+
+test "stop escalates when a child ignores termination" {
+    provide { std.sys.SystemProcess } {
+        let cmd = std.sys.command("/bin/sh")
+        std.sys.arg(mut cmd, "-c")
+        std.sys.arg(mut cmd, "trap '' TERM; printf ready; exec /bin/sleep 10")
+        let child = spawn(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true })?
+        let bytes = std.bytes.Bytes.new()
+        let _ = try { std.sys.IoChild.read_stdout_within(mut child, mut bytes, 1000000000)? } catch { e => { std.sys.IoChild.abort(move child); fail e } }
+        let ready = bytes.len()
+        let report = stop(move child, 10000000)?
+        assert ready > 0 && report.escalated
+    }
+}
+
+test "signal watcher opens and closes" {
+    provide { std.sys.SystemProcess, std.sys.Signals.Live } {
+        let signals = [std.sys.Signal.Usr1].to_vec()
+        let watcher = watch(signals)?
+        std.sys.SignalWatcher.close(move watcher)?
+    }
+}

@@ -1,0 +1,72 @@
+namespace count
+
+priv fn number(n: u64) -> bool needs { linux_rt.Raw } {
+    let div: u64 = 1
+    while n / div >= 10 { div = div.wrapping_mul(10) }
+    while div > 0 {
+        if linux_rt.put(1, ((n / div % 10) + 48).to_u8()) != 1 { return false }
+        div = div / 10
+    }
+    true
+}
+
+@c_fn("bf_entry", signal_safe: true)
+pub fn entry(stack: u64) -> u8 needs { linux_rt.Raw } {
+    let argc = linux_rt.argc(stack)
+    if argc > 2 { return 2 }
+    let fd: i32 = 0
+    if argc == 2 {
+        let opened = linux_rt.open_ro(linux_rt.arg(stack,1))
+        if opened < 0 { return 1 }
+        fd = opened.to_i32()
+    }
+    let records: u64 = 0
+    let bytes: u64 = 0
+    let longest: u64 = 0
+    let length: u64 = 0
+    let nonblank = false
+    let buf = linux_rt.map(0,65536,3,0x22,0xffffffffffffffff,0)
+    if buf < 0 { return 1 }
+    let pos: u64 = 0
+    let used: u64 = 0
+    while true {
+        if pos == used {
+            let n = linux_rt.syscall(0,fd.to_u64(),buf.to_u64(),65536,0,0,0)
+            if n == -4 { continue }
+            if n < 0 { return 1 }
+            if n == 0 { break }
+            pos = 0
+            used = n.to_u64()
+        }
+        let b = linux_rt.load(buf.to_u64().wrapping_add(pos))
+        pos = pos.wrapping_add(1)
+        bytes = bytes.wrapping_add(1)
+        if b == 10 {
+            if nonblank { records = records.wrapping_add(1) }
+            if length > longest { longest = length }
+            length = 0
+            nonblank = false
+        } else {
+            length = length.wrapping_add(1)
+            if b != 32 && b != 9 && b != 13 { nonblank = true }
+        }
+    }
+    if nonblank { records = records.wrapping_add(1) }
+    if length > longest { longest = length }
+    let _ = linux_rt.unmap(buf.to_u64(),65536)
+    if !number(records) { return 1 }
+    if linux_rt.put(1, 9) != 1 { return 1 }
+    if !number(bytes) { return 1 }
+    if linux_rt.put(1, 9) != 1 { return 1 }
+    if !number(longest) { return 1 }
+    if linux_rt.put(1, 10) != 1 { return 1 }
+    if fd != 0 {
+        if linux_rt.close(fd) != 0 { return 1 }
+    }
+    0
+}
+
+// Keep the platform entry reachable when building this freestanding program.
+pub fn main() -> u8 {
+    provide { linux_rt.Root } { linux_rt.Root.entry().raw().to_u8() }
+}

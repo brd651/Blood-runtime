@@ -1,0 +1,6 @@
+Package {
+    name: "math_probe"
+    entry: "math_probe.main"
+    caps: [.Stdio]
+    ffi: Ffi { symbols: ["brt_probe_ceil", "brt_probe_floor", "brt_probe_trunc", "brt_probe_fmod"] }
+}

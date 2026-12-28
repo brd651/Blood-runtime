@@ -1,0 +1,56 @@
+# brt_memory 0.1.0
+
+Keep a record and its bytes at stable addresses while an operation owns them. Move the handles between queues, hold them through cancellation, and recover them when the operation finishes. The [library](../packages/memory/) uses Blood's standard library only. The [example](../examples/memory/main.blood) pairs a boxed record with a pooled buffer.
+
+**One rule governs reuse.** The adapter must observe the original operation's terminal result before it finishes a request. A cancellation request, a timeout or a matching key alone cannot establish that the operating system has stopped accessing the data.
+
+## Run it
+
+Use Linux x86-64, Blood 0.0.25 or 0.0.24, Clang 21 and Python 3.10+. Run the commands from the workspace root with `blood` on the path. Set `BLOOD_CC` to the Clang executable if needed. The external test uses Linux development headers and POSIX AIO from libc or librt.
+
+~~~sh
+blood build memory_demo.main --release -o memory_demo
+./memory_demo
+blood test brt_memory memory_native --engine native
+python3 tests/memory_rejections.py
+blood build memory_native.main --release -o memory_native_check
+./memory_native_check
+~~~
+
+The demo reports five payload bytes, one live buffer after asking to cancel, and zero after release. The native check exits silently on success. In the full blood-runtime tree, `make memory` runs these checks with one and four scheduler threads and builds the native check in both development and release modes.
+
+## Add it to a project
+
+Copy `packages/memory` into the project and include it and the app in `workspace.blood`. The [example manifest](../examples/memory/package.blood) uses the following dependency relative to `examples/memory`.
+
+~~~blood
+Dep { name: "brt_memory", source: .Path { path: "../../packages/memory" }, caps: [] }
+~~~
+
+The application can use the library without granting FFI access. Keep any foreign interface in the adapter that submits and reaps the operation.
+
+## Pick an owner
+
+| Type | Use | How to finish |
+| --- | --- | --- |
+| `PinnedBox<T>` | Put one value into a private `std.Box<T>` with `PinnedBox.new(move value)`. Borrow it with `view()` or a one-element slice with `view_of()`. | `PinnedBox.release(move box)` drops the value in its allocation. |
+| `PinnedBuffer` | Get initialized bytes using `PinnedBuffer.new(size)` or `pool.acquire()`. Both return an option. Use `len()`, `view_of()`, checked `write(offset, src)` and the synchronous `with_mut` callback. | `PinnedBuffer.release(move buf)` frees standalone storage or clears the pooled bytes and returns the slot. |
+| `BufferPool` | Preallocate with `BufferPool.new(slots, size, budget)`. `live()` counts checked-out buffers. `share()` creates another owner for a worker. | Call `BufferPool.release(move pool)` once per reference. A checked-out buffer holds its own reference. |
+| `PendingRequest<T>` | `PendingRequest.start(move resource)` returns a request and one linear `CompletionKey`. The resource can itself own multiple linear handles. | Give the matching pair to `finish` or `finish_matched` after terminal completion. Then release or reuse the recovered resource. |
+
+Sizes range from 1 through 2,147,483,647 bytes. Pools accept 1 through 1,048,576 slots and check the total payload against the byte budget before allocation. The budget excludes metadata and allocator overhead. Invalid sizes return `None`. Allocation still depends on available memory. Exhaustion returns `None` immediately. A write past the end returns `false` and leaves the contents intact.
+
+## Completion and cancellation
+
+1. Initialize the record and buffer before publishing their addresses. Keep any file or socket needed by the operation open. On a definite submission refusal, keep or release the original owners.
+2. For an accepted operation, move the owners into a request. Have the submitting adapter retain the key. `request_cancel()` records intent and `cancel_requested()` reads it. The adapter separately requests cancellation from the backend.
+3. Wait for the original operation to finish. If the result is uncertain, retain the request and key and continue draining. A successful late write can win the cancellation race.
+4. Use `request.matches(key)` to correlate out-of-order results. `PendingRequest.finish(move request, move key)` returns `Ok(resource)` or `Err((request, key))` so a mistaken pairing loses neither owner. `finish_matched` returns the resource directly and traps on a mismatched key.
+
+The [native consumer](../tests/memory_native/check.blood) passes the original data address into [a real POSIX write](../tests/memory_native/write.c). The test keeps one C control block, waits for the result and collects it once. It verifies the bytes in an anonymous file or confirms cancellation. A separate check moves 1,024 paired allocations through a growing vector. [Compiler checks](../tests/memory_rejections.py) exercise private fields, invalid borrows, forgotten owners, forged keys and repeated use.
+
+## Guarantee and limits
+
+The handle can move while its private allocation stays in place. The library exposes no way to take the boxed value, resize the bytes or reopen a pending resource without its key. This is a library contract tested on these Blood builds. It covers the outer allocation. It does not freeze nested handles, make arbitrary stack variables immovable, lock physical pages or extend the lifetime of foreign pointers automatically. `PendingRequest<T>` holds `T` by value, so wrap address-sensitive data first.
+
+Blood's `std.Pinned` controls thread affinity. For `std.sys.Uring.push_send`, continue transferring the `Bytes` allocation directly to the ring and reclaim it at terminal completion. The package provides no zero-copy conversion of a pooled buffer into that API. The POSIX test is a single-operation consumer example. Production adapters must also handle submission errors, partial progress, shutdown and retries.

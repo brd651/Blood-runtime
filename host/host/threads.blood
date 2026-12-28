@@ -1,0 +1,106 @@
+namespace bfhost
+
+// Anomaly's work-stealing scheduler and task logic remain intact. This layer
+// supplies the x86-64 Linux thread and TLS operations those workers require.
+// The 16 KiB thread record follows the aligned static TLS block. Record
+// offsets are self 0, kernel-cleared tid 8, errno 16, mapping 24/32,
+// detach state 40, result 48, worker 56, argument 64, initial SP 72.
+pub fn thread_map(stack: u64, guard: u64) -> u64 needs { K } {
+    let global = K.state().raw()
+    let tls = K.load(global + 24)
+    let reserve = (tls + 4095) & 0xfffffffffffff000
+    let bytes = guard + stack + reserve + 16384
+    let r = K.call(9,0,bytes,3,34,0xffffffffffffffff,0)
+    if r < 0 { return 0 }
+    let base = r.to_u64()
+    if guard != 0 && K.call(10,base,guard,0,0,0,0) != 0 {
+        let _ = K.call(11,base,bytes,0,0,0,0)
+        return 0
+    }
+    let top = base + guard + stack
+    let t = top + reserve
+    let _ = abi_memcpy(t - tls,K.load(global + 8),K.load(global + 16))
+    K.store(t,t)
+    K.store(t + 24,base)
+    K.store(t + 32,bytes)
+    K.store(t + 72,top)
+    t
+}
+pub fn abi_pthread_self() -> u64 needs { K } { K.selfptr() }
+pub fn abi_pthread_attr_init(p: u64) -> u64 needs { K } {
+    K.store(p,8388608)
+    K.store(p + 8,4096)
+    0
+}
+pub fn abi_pthread_attr_destroy(p: u64) -> u64 needs { K } { 0 }
+pub fn abi_pthread_attr_setstacksize(p: u64, n: u64) -> u64 needs { K } {
+    if n < 16384 || n > 0x10000000000 { return 22 }
+    K.store(p,(n + 4095) & 0xfffffffffffff000)
+    0
+}
+pub fn abi_pthread_attr_setguardsize(p: u64, n: u64) -> u64 needs { K } {
+    if n > 0x10000000000 { return 22 }
+    K.store(p + 8,(n + 4095) & 0xfffffffffffff000)
+    0
+}
+pub fn abi_pthread_create(out: u64, attr: u64, worker: u64, arg: u64) -> u64 needs { K } {
+    let stack = if attr == 0 { 8388608u64 } else { K.load(attr) }
+    let guard = if attr == 0 { 4096u64 } else { K.load(attr + 8) }
+    let t = thread_map(stack,guard)
+    if t == 0 { return 11 }
+    K.store(t + 56,worker)
+    K.store(t + 64,arg)
+    // Share memory, files, fs, signals, thread group and semaphore state.
+    // Install FS and publish the kernel tid, clearing it with a wake on exit.
+    let r = K.spawn(0x3d0f00,K.load(t + 72),t + 8,t + 8,t)
+    if r < 0 {
+        let _ = K.call(11,K.load(t + 24),K.load(t + 32),0,0,0,0)
+        return (-r).to_u64()
+    }
+    K.store(out,t)
+    0
+}
+pub fn abi_bf_worker() -> u64 needs { K } {
+    let t = K.selfptr()
+    let result = K.invoke(K.load(t + 56),K.load(t + 64))
+    let _ = thread_keys_finish()
+    K.release(t + 48,result)
+    if K.cas(t + 40,0,2) == 1 {
+        // Detached self-cleanup cannot touch the stack after unmapping it.
+        let _ = K.call(218,0,0,0,0,0,0)
+        K.reap(K.load(t + 24),K.load(t + 32))
+    }
+    0
+}
+priv fn thread_wait(t: u64, ret: u64) -> u64 needs { K } {
+    let ptr = t + 8
+    while true {
+        let tid = K.tid(ptr)
+        if tid == 0 { break }
+        // Kernel exit notifies via the shared futex namespace.
+        let r = K.call(202,ptr,0,tid,0,0,0)
+        if r < 0 && r != -4 && r != -11 { return (-r).to_u64() }
+    }
+    if ret != 0 { K.store(ret,K.acquire(t + 48)) }
+    let _ = K.call(11,K.load(t + 24),K.load(t + 32),0,0,0,0)
+    0
+}
+pub fn abi_pthread_join(t: u64, ret: u64) -> u64 needs { K } {
+    if t == K.selfptr() { return 35 }
+    if t == 0 || K.acquire(t + 40) == 1 { return 22 }
+    thread_wait(t,ret)
+}
+pub fn abi_pthread_detach(t: u64) -> u64 needs { K } {
+    if t == 0 { return 22 }
+    let prev = K.cas(t + 40,0,1)
+    if prev == 0 { return 0 }
+    if prev == 2 { return thread_wait(t,0) }
+    22
+}
+pub fn abi_pthread_getcpuclockid(t: u64, out: u64) -> u64 needs { K } {
+    if t == 0 { return 3 }
+    let tid = K.tid(t + 8)
+    if tid == 0 { return 3 }
+    writen(out,((tid ^ 0xffffffff) << 3) | 6,4)
+    0
+}

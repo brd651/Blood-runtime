@@ -1,0 +1,99 @@
+namespace pipeline_demo
+
+priv fn produce(q: brt_buffers.Queue, pool: brt_buffers.BufferPool, leases: [brt_buffers.Lease]) -> u64 {
+    let errors = 0u64
+    for i in 0..leases.len() {
+        if !pool.write(leases[i], 0, [i.to_u8()]) { errors += 1 }
+        let (result, lost) = q.push_collect(brt_buffers.Entry { value: i, bytes: 1 }, .DropNewest)
+        if result is .DroppedNewest {
+            if lost.len() != 1 || lost[0].value != i || !pool.return_slot(leases[i]) { errors += 1 }
+        } else if !(result is .Accepted) { errors += 1 }
+    }
+    q.close()
+    errors
+}
+
+priv fn consume(q: brt_buffers.Queue, pool: brt_buffers.BufferPool, leases: [brt_buffers.Lease]) -> (u64, u64)
+    needs { std.tasks.Tasks } {
+    let count = 0u64
+    let errors = 0u64
+    while true {
+        match q.pop() {
+            .Some(entry) => {
+                if entry.value >= leases.len() { errors += 1; continue }
+                match pool.read_bytes(leases[entry.value], 0, 1) {
+                    .Some(bytes) => { if bytes[0] != entry.value.to_u8() { errors += 1 } },
+                    .None => { errors += 1 }
+                }
+                std.tasks.sleep(std.time.nanos(100000)) catch { _ => { errors += 1 } }
+                if !pool.return_slot(leases[entry.value]) { errors += 1 }
+                count += 1
+            },
+            .None => {
+                let state = q.stats()
+                if state.closed && state.items == 0 { break }
+                std.tasks.sleep(std.time.nanos(100000)) catch { _ => { errors += 1; break } }
+            }
+        }
+    }
+    (count, errors)
+}
+
+priv fn run_round(parallel: bool) -> (u64, u64, u64) needs { std.tasks.Tasks } {
+    let pool = match brt_buffers.BufferPool.new(8, 1, 8) { .Some(x) => x, .None => return (0, 0, 1) }
+    defer brt_buffers.BufferPool.release(move pool)
+    let q = match brt_buffers.Queue.new(4, 4) { .Some(x) => x, .None => return (0, 0, 1) }
+    defer brt_buffers.Queue.release(move q)
+    let leases: Vec<brt_buffers.Lease> = []
+    for _ in 0..8 {
+        match pool.acquire() {
+            .Some(lease) => leases.push(lease),
+            .None => { for lease in leases { let _ = pool.return_slot(lease) }; return (0, 0, 1) }
+        }
+    }
+    let written = 0u64
+    let errors = 0u64
+    if parallel {
+        let (p, c) = all {
+            { let a = brt_buffers.Queue.share(q); let b = brt_buffers.BufferPool.share(pool)
+              defer brt_buffers.Queue.release(move a)
+              defer brt_buffers.BufferPool.release(move b)
+              produce(a, b, leases.view_of()) },
+            { let a = brt_buffers.Queue.share(q); let b = brt_buffers.BufferPool.share(pool)
+              defer brt_buffers.Queue.release(move a)
+              defer brt_buffers.BufferPool.release(move b)
+              // Wait for the burst to finish so the overload result is reproducible.
+              while !a.stats().closed { std.tasks.sleep(std.time.nanos(100000)) catch { _ => break } }
+              consume(a, b, leases.view_of()) }
+        }
+        written = c.0
+        errors = p + c.1
+    } else {
+        errors = produce(q, pool, leases.view_of())
+        let c = consume(q, pool, leases.view_of())
+        written = c.0
+        errors += c.1
+    }
+    let dropped = q.stats().dropped
+    if pool.live() != 0 || q.stats().items != 0 { errors += 1 }
+    (written, dropped, errors)
+}
+
+pub fn main() -> u8 {
+    provide { std.tasks.PoolTasks } {
+        let parallel = std.tasks.Tasks.width() >= 2
+        let written = 0u64
+        let dropped = 0u64
+        let errors = 0u64
+        for _ in 0..4 {
+            let (w, d, e) = run_round(parallel)
+            written += w
+            dropped += d
+            errors += e
+        }
+        let valid = written == 16 && dropped == 16 && errors == 0
+        let output = "{\"inputs\":32,\"written\":$written,\"dropped\":$dropped,\"errors\":$errors,\"valid\":${if valid { "true" } else { "false" }}}\n"
+        provide { std.sys.SystemStdio } { std.sys.Stdio.write_out(std.bytes.of_str(output)) catch { _ => return 2 } }
+        if valid { 0 } else { 1 }
+    }
+}

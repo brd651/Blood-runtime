@@ -1,0 +1,21 @@
+namespace bfhost
+
+pub extern service TestRefs {
+    @c_symbol("bf_parallel_worker") fn parallel() -> std.ffi.CFn<u64>
+    @c_symbol("bf_threadtest") fn worker() -> std.ffi.CFn<u64>
+    @c_symbol("bf_testdtor") fn destructor() -> std.ffi.CFn<u64>
+}
+
+pub fn abi_bf_testmain(argc: u64, argv: u64, env: u64) -> u64 needs { K, TestRefs, ActionSys } {
+    if argc != 1 || argv == 0 || K.load(argv) == 0 || K.load(argv+8) != 0 { return 194 }
+    if env != argv+16 || K.load(K.environment().raw()) != env { return 195 }
+    let a = check_cells()
+    if a != 0 { return a }
+    a = check_linux_extra()
+    if a != 0 { return a }
+    a = check_actions()
+    if a != 0 { return a }
+    let r = abi_bf_tests(TestRefs.worker().raw(),TestRefs.destructor().raw())
+    if r != 0 { return r }
+    abi_bf_concurrent(TestRefs.parallel().raw())
+}

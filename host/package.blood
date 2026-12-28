@@ -1,0 +1,7 @@
+Package {
+    name: "count"
+    version: "1.4.0"
+    entry: "count.main"
+    caps: []
+    ffi: Ffi { symbols: ["bf_*"] }
+}

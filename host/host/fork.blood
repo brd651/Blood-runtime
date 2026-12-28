@@ -1,0 +1,58 @@
+namespace bfhost;
+
+priv fn af_base() -> u64 needs { K } { K.state().raw() + 4096 }
+
+pub fn abi___register_atfork(pre: u64, par: u64, chi: u64, dso: u64) -> u64 needs { K } {
+    let b = af_base()
+    while K.cas(b, 0, 1) != 0 {}
+    let n = K.load(b + 8)
+    if n >= 169 {
+        K.release(b, 0)
+        return 12
+    }
+    let p = b + 16 + n * 24
+    K.store(p, pre)
+    K.store(p + 8, par)
+    K.store(p + 16, chi)
+    K.store(b + 8, n + 1)
+    K.release(b, 0)
+    0
+}
+
+pub fn abi_pthread_atfork(pre: u64, par: u64, chi: u64) -> u64 needs { K } {
+    abi___register_atfork(pre, par, chi, 0)
+}
+
+priv fn af_run(b: u64, n: u64, slot: u64) -> u64 needs { K } {
+    let i = 0u64
+    while i < n {
+        let f = K.load(b + 16 + i * 24 + slot)
+        if f != 0 { K.hook(f) }
+        i = i + 1
+    }
+    0
+}
+
+pub fn abi_fork() -> u64 needs { K } {
+    let b = af_base()
+    while K.cas(b, 0, 1) != 0 {}
+    let n = K.load(b + 8)
+    K.release(b, 0)
+    let i = n
+    while i > 0 {
+        i = i - 1
+        let f = K.load(b + 16 + i * 24)
+        if f != 0 { K.hook(f) }
+    }
+    let r = K.call(57, 0, 0, 0, 0, 0, 0)
+    if r == 0 {
+        let tcb = K.selfptr()
+        writen(tcb + 8, K.call(186, 0, 0, 0, 0, 0, 0).to_u64(), 4)
+        K.call(218, 0, 0, 0, 0, 0, 0)
+        K.release(b, 0)
+        af_run(b, n, 16)
+    } else {
+        af_run(b, n, 8)
+    }
+    checked(r)
+}

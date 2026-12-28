@@ -1,0 +1,7 @@
+Package {
+    name: "mmsg_demo"
+    entry: "mmsg_demo.main"
+    caps: [.Env, .Net]
+    ffi: Ffi {}
+    deps: [Dep { name: "brt_io", source: .Path { path: "../../packages/io" }, allow_ffi: true }]
+}

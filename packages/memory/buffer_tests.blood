@@ -1,0 +1,83 @@
+namespace brt_memory
+
+priv fn absent_buffer(move o: Option<PinnedBuffer>) -> bool {
+    match move o {
+        .Some { value: b } => { PinnedBuffer.release(move b); false },
+        .None => true,
+    }
+}
+priv fn absent_pool(move o: Option<BufferPool>) -> bool {
+    match move o {
+        .Some { value: p } => { BufferPool.release(move p); false },
+        .None => true,
+    }
+}
+
+test "fixed buffer validates bounds and preserves its size" {
+    assert absent_buffer(PinnedBuffer.new(0))
+    assert absent_buffer(PinnedBuffer.new(std.u64.MAX))
+    let .Some { value: b } = PinnedBuffer.new(4) else { assert false; return }
+    assert b.len() == 4
+    assert b.write(1, b"ab")
+    assert b.write(4, b"")
+    assert !b.write(5, b"")
+    assert !b.write(3, b"ab")
+    assert !b.write(std.u64.MAX, b"x")
+    assert std.bytes.eq(b.view_of(), b"\x00ab\x00")
+    PinnedBuffer.release(move b)
+}
+
+test "a synchronous writer borrows exactly the initialized bytes" {
+    let b = PinnedBuffer.new(5) ?? fail std.NotFound {}
+    defer PinnedBuffer.release(move b)
+    let n: u64 = b.with_mut { mut dst =>
+        dst[0] = 7u8
+        dst[4] = 9u8
+        dst.len()
+    }
+    assert n == 5 && b.view_of()[0] == 7u8 && b.view_of()[4] == 9u8
+}
+
+test "pool enforces budget and returns zeroed buffers" {
+    assert absent_pool(BufferPool.new(2, 4, 7))
+    assert absent_pool(BufferPool.new(0, 4, 8))
+    assert absent_pool(BufferPool.new(8, 0, 8))
+    assert absent_pool(BufferPool.new(std.u64.MAX, 8, std.u64.MAX))
+    assert absent_pool(BufferPool.new(2, std.u64.MAX, std.u64.MAX))
+    let .Some { value: p } = BufferPool.new(1, 4, 4) else { assert false; return }
+    let .Some { value: b } = p.acquire() else { assert false; return }
+    assert p.live() == 1
+    assert absent_buffer(p.acquire())
+    assert b.write(0, b"test")
+    PinnedBuffer.release(move b)
+    assert p.live() == 0
+    let .Some { value: c } = p.acquire() else { assert false; return }
+    assert std.bytes.eq(c.view_of(), b"\x00\x00\x00\x00")
+    BufferPool.release(move p)
+    PinnedBuffer.release(move c)
+}
+
+priv fn cycle(p: BufferPool, marker: u8) -> u64 {
+    let owner = p.share()
+    defer BufferPool.release(move owner)
+    let count = 0u64
+    for _ in 0..1000 {
+        // Two workers and two slots. Neither worker holds more than one.
+        let .Some(b) = owner.acquire() else { return count }
+        assert b.view_of()[0] == 0u8
+        assert b.write(0, [marker])
+        assert b.view_of()[0] == marker
+        PinnedBuffer.release(move b)
+        count += 1
+    }
+    count
+}
+
+test "pool returns exclusive storage across concurrent task handles" {
+    provide { std.tasks.PoolTasks } {
+        let p = BufferPool.new(2, 64, 128) ?? fail std.NotFound {}
+        defer BufferPool.release(move p)
+        let (a, b) = all { { cycle(p, 1u8) }, { cycle(p, 2u8) } }
+        assert a == 1000 && b == 1000 && p.live() == 0
+    }
+}

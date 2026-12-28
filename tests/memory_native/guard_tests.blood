@@ -1,0 +1,13 @@
+namespace memory_native
+
+// The child-process trap harness needs FFI. Keep it out of the library.
+test "an adapter cannot force completion with an unrelated key" {
+    provide { std.test.TrapChild } {
+        std.test.expect_trap_msg("assertion_failed", || {
+            let (a, ka) = brt_memory.PendingRequest.start(1u64)
+            let (b, kb) = brt_memory.PendingRequest.start(2u64)
+            let _ = brt_memory.PendingRequest.finish_matched(move a, move kb)
+            let _ = brt_memory.PendingRequest.finish_matched(move b, move ka)
+        })
+    }
+}

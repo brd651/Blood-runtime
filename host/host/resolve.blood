@@ -1,0 +1,356 @@
+namespace bfhost
+
+priv fn rv_zero(p: u64, n: u64) needs { K } {
+    let i: u64 = 0
+    while i < n {
+        K.put(p.wrapping_add(i), 0)
+        i = i.wrapping_add(1)
+    }
+}
+
+priv fn rv_digit(c: u64) -> u64 {
+    if c >= 48 && c <= 57 { return c - 48 }
+    if c >= 65 && c <= 70 { return c - 55 }
+    if c >= 97 && c <= 102 { return c - 87 }
+    255
+}
+
+// Write network-order address bytes. Return the address family or zero.
+pub fn rv_ip(s: u64, dst: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    let colon: u64 = 0
+    while i < 256 && K.get(s.wrapping_add(i)) != 0 {
+        if K.get(s.wrapping_add(i)) == 58 { colon = 1 }
+        i = i.wrapping_add(1)
+    }
+    if i == 0 || i == 256 { return 0 }
+    if colon == 0 {
+        let pos: u64 = 0
+        let k: u64 = 0
+        while k < 4 {
+            let v: u64 = 0
+            let digits: u64 = 0
+            while pos < i && K.get(s.wrapping_add(pos)) >= 48 && K.get(s.wrapping_add(pos)) <= 57 {
+                v = v.wrapping_mul(10).wrapping_add(K.get(s.wrapping_add(pos)) - 48)
+                digits = digits.wrapping_add(1)
+                pos = pos.wrapping_add(1)
+                if v > 255 || digits > 3 { return 0 }
+            }
+            if digits == 0 { return 0 }
+            K.put(dst.wrapping_add(k), v)
+            k = k.wrapping_add(1)
+            if k < 4 {
+                if pos >= i || K.get(s.wrapping_add(pos)) != 46 { return 0 }
+                pos = pos.wrapping_add(1)
+            }
+        }
+        if pos != i { return 0 }
+        return 2
+    }
+    rv_zero(dst, 16)
+    let pos: u64 = 0
+    let out: u64 = 0
+    let gap: u64 = 32
+    if K.get(s) == 58 {
+        if i < 2 || K.get(s.wrapping_add(1)) != 58 { return 0 }
+        gap = 0
+        pos = 2
+    }
+    while pos < i {
+        if out >= 16 { return 0 }
+        let v: u64 = 0
+        let digits: u64 = 0
+        while pos < i && rv_digit(K.get(s.wrapping_add(pos))) < 16 {
+            v = v.wrapping_mul(16).wrapping_add(rv_digit(K.get(s.wrapping_add(pos))))
+            digits = digits.wrapping_add(1)
+            pos = pos.wrapping_add(1)
+            if digits > 4 { return 0 }
+        }
+        if digits == 0 { return 0 }
+        if pos < i && K.get(s.wrapping_add(pos)) == 46 {
+            if out > 12 || digits > 3 { return 0 }
+            let start = pos - digits
+            let part: u64 = 0
+            while part < 4 {
+                let octet: u64 = 0
+                let nd: u64 = 0
+                while start < i && K.get(s.wrapping_add(start)) >= 48 && K.get(s.wrapping_add(start)) <= 57 {
+                    octet = octet.wrapping_mul(10).wrapping_add(K.get(s.wrapping_add(start)) - 48)
+                    nd = nd.wrapping_add(1)
+                    start = start.wrapping_add(1)
+                    if octet > 255 || nd > 3 { return 0 }
+                }
+                if nd == 0 { return 0 }
+                K.put(dst.wrapping_add(out), octet)
+                out = out.wrapping_add(1)
+                part = part.wrapping_add(1)
+                if part < 4 {
+                    if start >= i || K.get(s.wrapping_add(start)) != 46 { return 0 }
+                    start = start.wrapping_add(1)
+                }
+            }
+            if start != i { return 0 }
+            pos = i
+        } else {
+        K.put(dst.wrapping_add(out), v >> 8)
+        K.put(dst.wrapping_add(out).wrapping_add(1), v)
+        out = out.wrapping_add(2)
+        }
+        if pos < i {
+            if K.get(s.wrapping_add(pos)) != 58 { return 0 }
+            pos = pos.wrapping_add(1)
+            if pos < i && K.get(s.wrapping_add(pos)) == 58 {
+                if gap != 32 { return 0 }
+                gap = out
+                pos = pos.wrapping_add(1)
+            } else {
+                if pos == i { return 0 }
+            }
+        }
+    }
+    if gap == 32 {
+        if out != 16 { return 0 }
+    } else {
+        if out >= 16 { return 0 }
+        let j = out
+        while j > gap {
+            j = j - 1
+            K.put(dst.wrapping_add(j).wrapping_add(16 - out), K.get(dst.wrapping_add(j)))
+        }
+        let z = gap
+        while z < gap.wrapping_add(16 - out) {
+            K.put(dst.wrapping_add(z), 0)
+            z = z.wrapping_add(1)
+        }
+    }
+    10
+}
+
+priv fn rv_equal(a: u64, b: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    while i < 256 {
+        let x = K.get(a.wrapping_add(i))
+        let y = K.get(b.wrapping_add(i))
+        if x >= 65 && x <= 90 { x = x + 32 }
+        if y >= 65 && y <= 90 { y = y + 32 }
+        if x != y { return 0 }
+        if x == 0 { return 1 }
+        i = i.wrapping_add(1)
+    }
+    0
+}
+
+// A single allocation holds addrinfo and sockaddr. Each node is individually freed.
+priv fn rv_node(ip: u64, family: u64, port: u64, typ: u64, proto: u64, head: u64) -> u64 needs { K } {
+    let p = abi_malloc(80)
+    if p == 0 { return 0 }
+    rv_zero(p, 80)
+    let sa = p.wrapping_add(48)
+    writen(p.wrapping_add(4), family, 4)
+    writen(p.wrapping_add(8), typ, 4)
+    writen(p.wrapping_add(12), proto, 4)
+    let len: u64 = 16
+    let off: u64 = 4
+    let count: u64 = 4
+    if family == 10 {
+        len = 28
+        off = 8
+        count = 16
+    }
+    writen(p.wrapping_add(16), len, 4)
+    K.store(p.wrapping_add(24), sa)
+    K.store(p.wrapping_add(40), head)
+    writen(sa, family, 2)
+    K.put(sa.wrapping_add(2), port >> 8)
+    K.put(sa.wrapping_add(3), port)
+    let i: u64 = 0
+    while i < count {
+        K.put(sa.wrapping_add(off).wrapping_add(i), K.get(ip.wrapping_add(i)))
+        i = i.wrapping_add(1)
+    }
+    p
+}
+
+pub fn abi_freeaddrinfo(head: u64) -> u64 needs { K } {
+    let p = head
+    while p != 0 {
+        let next = K.load(p.wrapping_add(40))
+        let _ = abi_free(p)
+        p = next
+    }
+    0
+}
+
+priv fn rv_copy(dst: u64, src: u64, n: u64) needs { K } {
+    let i: u64 = 0
+    while i < n {
+        K.put(dst.wrapping_add(i), K.get(src.wrapping_add(i)))
+        i = i.wrapping_add(1)
+    }
+    K.put(dst.wrapping_add(n), 0)
+}
+
+priv fn rv_port(s: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    let v: u64 = 0
+    while K.get(s.wrapping_add(i)) != 0 {
+        let c = K.get(s.wrapping_add(i))
+        if c < 48 || c > 57 || i >= 5 { return 65536 }
+        v = v.wrapping_mul(10).wrapping_add(c - 48)
+        if v > 65535 { return 65536 }
+        i = i.wrapping_add(1)
+    }
+    if i == 0 { return 65536 }
+    v
+}
+
+priv fn rv_hosts(name: u64, port: u64, typ: u64, proto: u64, family: u64) -> u64 needs { K } {
+    let p = abi_malloc(8192)
+    if p == 0 { return 0 }
+    K.put(p.wrapping_add(0), 47)
+    K.put(p.wrapping_add(1), 101)
+    K.put(p.wrapping_add(2), 116)
+    K.put(p.wrapping_add(3), 99)
+    K.put(p.wrapping_add(4), 47)
+    K.put(p.wrapping_add(5), 104)
+    K.put(p.wrapping_add(6), 111)
+    K.put(p.wrapping_add(7), 115)
+    K.put(p.wrapping_add(8), 116)
+    K.put(p.wrapping_add(9), 115)
+    K.put(p.wrapping_add(10), 0)
+    let fd = K.call(2, p, 0, 0, 0, 0, 0)
+    if fd < 0 { let _ = abi_free(p); return 0 }
+    let r = K.call(0, fd.to_u64(), p, 8191, 0, 0, 0)
+    let _ = K.call(3, fd.to_u64(), 0, 0, 0, 0, 0)
+    if r <= 0 { let _ = abi_free(p); return 0 }
+    let n = r.to_u64()
+    K.put(p.wrapping_add(n), 0)
+    let tmp = abi_malloc(288)
+    if tmp == 0 { let _ = abi_free(p); return 0 }
+    let head: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        while i < n && (K.get(p.wrapping_add(i)) == 32 || K.get(p.wrapping_add(i)) == 9) { i = i.wrapping_add(1) }
+        let start = i
+        while i < n && K.get(p.wrapping_add(i)) > 32 && K.get(p.wrapping_add(i)) != 35 { i = i.wrapping_add(1) }
+        if i > start && i - start < 256 {
+            rv_copy(tmp, p.wrapping_add(start), i - start)
+            let af = rv_ip(tmp, tmp.wrapping_add(256))
+            while i < n && K.get(p.wrapping_add(i)) != 10 && K.get(p.wrapping_add(i)) != 35 {
+                if K.get(p.wrapping_add(i)) <= 32 { i = i.wrapping_add(1) } else {
+                    let a = i
+                    while i < n && K.get(p.wrapping_add(i)) > 32 && K.get(p.wrapping_add(i)) != 35 { i = i.wrapping_add(1) }
+                    if i > a && i - a < 256 && af != 0 && (family == 0 || family == af) {
+                        rv_copy(tmp, p.wrapping_add(a), i - a)
+                        if rv_equal(tmp, name) == 1 {
+                            let node = rv_node(tmp.wrapping_add(256), af, port, typ, proto, head)
+                            if node != 0 { head = node }
+                            while i < n && K.get(p.wrapping_add(i)) != 10 { i = i.wrapping_add(1) }
+                        }
+                    }
+                }
+            }
+        }
+        while i < n && K.get(p.wrapping_add(i)) != 10 { i = i.wrapping_add(1) }
+        if i < n { i = i.wrapping_add(1) }
+    }
+    let _ = abi_free(tmp)
+    let _ = abi_free(p)
+    head
+}
+
+pub fn abi_getaddrinfo(node: u64, service: u64, hints: u64, result: u64) -> u64 needs { K } {
+    if result == 0 { return 0xfffffffffffffffe }
+    K.store(result, 0)
+    let family: u64 = 0
+    let typ: u64 = 0
+    let proto: u64 = 0
+    let flags: u64 = 0
+    if hints != 0 {
+        flags = readn(hints, 4)
+        family = readn(hints.wrapping_add(4), 4)
+        typ = readn(hints.wrapping_add(8), 4)
+        proto = readn(hints.wrapping_add(12), 4)
+    }
+    if family != 0 && family != 2 && family != 10 { return 0xfffffffffffffffa }
+    if typ != 0 && typ != 1 && typ != 2 { return 0xfffffffffffffff9 }
+    let port: u64 = 0
+    if service != 0 {
+        port = rv_port(service)
+        if port > 65535 { return 0xfffffffffffffff8 }
+    }
+    if typ == 0 && proto == 0 { typ = 1; proto = 6 }
+    if typ == 1 && proto == 0 { proto = 6 }
+    if typ == 2 && proto == 0 { proto = 17 }
+    let tmp = abi_malloc(128)
+    if tmp == 0 { return 0xfffffffffffffff6 }
+    let head: u64 = 0
+    if node == 0 {
+        if family == 0 || family == 10 {
+            rv_zero(tmp, 16)
+            if (flags & 1) == 0 { K.put(tmp.wrapping_add(15), 1) }
+            head = rv_node(tmp, 10, port, typ, proto, head)
+        }
+        if family == 0 || family == 2 {
+            rv_zero(tmp, 16)
+            if (flags & 1) == 0 { K.put(tmp, 127); K.put(tmp.wrapping_add(3), 1) }
+            head = rv_node(tmp, 2, port, typ, proto, head)
+        }
+    } else {
+        let af = rv_ip(node, tmp)
+        if af != 0 {
+            if family == 0 || family == af { head = rv_node(tmp, af, port, typ, proto, 0) }
+        } else {
+            if (flags & 4) == 0 {
+                head = rv_hosts(node, port, typ, proto, family)
+                if head == 0 {
+                    K.put(tmp.wrapping_add(0), 108)
+                    K.put(tmp.wrapping_add(1), 111)
+                    K.put(tmp.wrapping_add(2), 99)
+                    K.put(tmp.wrapping_add(3), 97)
+                    K.put(tmp.wrapping_add(4), 108)
+                    K.put(tmp.wrapping_add(5), 104)
+                    K.put(tmp.wrapping_add(6), 111)
+                    K.put(tmp.wrapping_add(7), 115)
+                    K.put(tmp.wrapping_add(8), 116)
+                    K.put(tmp.wrapping_add(9), 0)
+                    if rv_equal(node, tmp) == 1 {
+                        rv_zero(tmp, 16)
+                        if family == 0 || family == 10 {
+                            K.put(tmp.wrapping_add(15), 1)
+                            head = rv_node(tmp, 10, port, typ, proto, head)
+                        }
+                        if family == 0 || family == 2 {
+                            K.put(tmp, 127)
+                            K.put(tmp.wrapping_add(3), 1)
+                            head = rv_node(tmp, 2, port, typ, proto, head)
+                        }
+                    } else {
+                        if family == 0 || family == 10 {
+                            let count6 = dns_lookup(node, 10, tmp)
+                            let mut6: u64 = 0
+                            while mut6 < count6 && mut6 < 8 {
+                                let entry6 = rv_node(tmp.wrapping_add(mut6.wrapping_mul(16)), 10, port, typ, proto, head)
+                                if entry6 != 0 { head = entry6 }
+                                mut6 = mut6.wrapping_add(1)
+                            }
+                        }
+                        if family == 0 || family == 2 {
+                            let count4 = dns_lookup(node, 2, tmp)
+                            let mut4: u64 = 0
+                            while mut4 < count4 && mut4 < 8 {
+                                let entry4 = rv_node(tmp.wrapping_add(mut4.wrapping_mul(16)), 2, port, typ, proto, head)
+                                if entry4 != 0 { head = entry4 }
+                                mut4 = mut4.wrapping_add(1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let _ = abi_free(tmp)
+    if head == 0 { return 0xfffffffffffffffe }
+    K.store(result, head)
+    0
+}

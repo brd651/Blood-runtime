@@ -1,0 +1,70 @@
+namespace bfhost
+
+// Binary64 operations used by the recorder. Keep integer significands
+// throughout to avoid a libm dependency in the implementation itself.
+priv const SIGN64: u64 = 0x8000000000000000
+priv const INF64: u64 = 0x7ff0000000000000
+priv const QUIET64: u64 = 0x0008000000000000
+priv const UNIT64: u64 = 0x0010000000000000
+
+priv fn rounded(value: f64, positive: bool, negative: bool) -> f64 {
+    let raw = value.to_bits()
+    let sign = raw & SIGN64
+    let magnitude = raw ^ sign
+    if magnitude > INF64 { return std.f64.from_bits(raw | QUIET64) }
+    let exponent = magnitude >> 52
+    if magnitude == 0 || exponent >= 1075 { return value }
+    let away = if sign == 0 { positive } else { negative }
+    if exponent < 1023 {
+        if away { return std.f64.from_bits(sign | 0x3ff0000000000000) }
+        return std.f64.from_bits(sign)
+    }
+    let quantum = 1u64 << (1075 - exponent)
+    let tail = raw & (quantum - 1)
+    if tail == 0 { return value }
+    let integral = raw - tail
+    std.f64.from_bits(if away { integral + quantum } else { integral })
+}
+
+pub fn abi_ceil(x: f64) -> f64 needs { K } { rounded(x, true, false) }
+pub fn abi_floor(x: f64) -> f64 needs { K } { rounded(x, false, true) }
+pub fn abi_trunc(x: f64) -> f64 needs { K } { rounded(x, false, false) }
+
+// Nonzero finite magnitude. Bias by 52 extra positions to include every
+// subnormal without negative exponents. UNIT64 is the implicit leading bit.
+priv fn significand(mag: u64) -> (u64, u64) {
+    let exponent = mag >> 52
+    let x = mag & (UNIT64 - 1)
+    if exponent != 0 { return (x | UNIT64, exponent + 52) }
+    let scale = 53u64
+    while x < UNIT64 { x <<= 1; scale -= 1 }
+    (x, scale)
+}
+
+pub fn abi_fmod(x: f64, y: f64) -> f64 needs { K } {
+    let sign = x.to_bits() & SIGN64
+    let a = x.to_bits() ^ sign
+    let b = y.to_bits() & (SIGN64 - 1)
+    if a > INF64 { return std.f64.from_bits(x.to_bits() | QUIET64) }
+    if b > INF64 { return std.f64.from_bits(y.to_bits() | QUIET64) }
+    if a == INF64 || b == 0 {
+        seterr(33)
+        return std.f64.from_bits(INF64 | QUIET64)
+    }
+    if a < b { return x }
+    if a == b { return std.f64.from_bits(sign) }
+    let (r, scale) = significand(a)
+    let (divisor, target) = significand(b)
+    // At each step the remainder is strictly less than twice the divisor.
+    while scale > target {
+        if r >= divisor { r -= divisor }
+        if r == 0 { return std.f64.from_bits(sign) }
+        r <<= 1
+        scale -= 1
+    }
+    if r >= divisor { r -= divisor }
+    if r == 0 { return std.f64.from_bits(sign) }
+    while r < UNIT64 && scale > 53 { r <<= 1; scale -= 1 }
+    if scale < 53 { return std.f64.from_bits(sign | (r >> (53 - scale))) }
+    std.f64.from_bits(sign | (r + ((scale - 53) << 52)))
+}

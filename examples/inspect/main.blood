@@ -1,0 +1,21 @@
+namespace inspect_runtime
+
+priv fn number(n: Option<u64>) -> str {
+    if n is .Some(value) { "$value" } else { "null" }
+}
+
+pub fn main() -> u8 {
+    let limits = provide { std.sys.SystemFs } { brt_system.resource_limits() }
+    let mask = provide { brt_system.Affinity } { try brt_system.allowed() }
+    let cpus: Option<u64> = match move mask { .Ok(m) => .Some(m.count()), .Err(_) => .None }
+    let cap = provide { std.tasks.PoolTasks } { brt_workers.capacity() }
+    cap.allowed_cpus = cpus
+    let plan = brt_workers.plan(cap, 4, 1, 1, false)
+    let room = brt_system.headroom(limits, 0, 0)
+    let features = provide { std.os.Libc } { provide { std.sys.Caps.Live } { brt_system.probe() } }
+    let uring = brt_system.availability(.Some(features), .IoUring).label()
+    let epoll = brt_system.availability(.Some(features), .Epoll).label()
+    let output = "{\"io_uring\":\"$uring\",\"epoll\":\"$epoll\",\"estimated_fds\":${number(room.descriptors)},\"estimated_bytes\":${number(room.bytes)},\"allowed_cpus\":${number(cpus)},\"runnable\":${cap.runnable},\"carriers\":${cap.carriers},\"requested_workers\":4,\"reserved\":1,\"planned_workers\":${plan.workers},\"open_fds\":${number(limits.open_fds)},\"fd_soft\":${number(limits.fd_soft)},\"fd_hard\":${number(limits.fd_hard)},\"physical_bytes\":${number(limits.physical_bytes)},\"available_bytes\":${number(limits.available_bytes)},\"cgroup_current\":${number(limits.cgroup_current)},\"cgroup_max\":${number(limits.cgroup_max)}}\n"
+    provide { std.sys.SystemStdio } { std.sys.Stdio.write_out(std.bytes.of_str(output)) catch { _ => return 1 } }
+    0
+}

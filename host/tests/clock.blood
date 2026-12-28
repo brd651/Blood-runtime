@@ -1,0 +1,20 @@
+namespace clock_test
+
+@c_fn("bf_entry", signal_safe: true)
+pub fn entry(stack: u64) -> u8 needs { linux_rt.Raw } {
+    let p = linux_rt.map(0,4096,3,34,0xffffffffffffffff,0)
+    if p <= 0 { return 1 }
+    let a = p.to_u64()
+    linux_rt.store(a,173)
+    let v = linux_rt.load(a)
+    let time = linux_rt.clock_ns(1)
+    let bad = linux_rt.clock_ns(-1)
+    let freed = linux_rt.unmap(a,4096)
+    if v != 173 || freed != 0 || time <= 0 || bad >= 0 { return 1 }
+    0
+}
+
+// Keep the platform entry reachable when building this freestanding program.
+pub fn main() -> u8 {
+    provide { linux_rt.Root } { linux_rt.Root.entry().raw().to_u8() }
+}

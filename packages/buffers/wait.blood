@@ -1,0 +1,50 @@
+namespace brt_buffers
+
+@derive(Copy)
+pub enum WaitPush { Accepted, Closed, TooLarge, Timeout, Cancelled }
+
+@derive(Copy)
+pub enum WaitPop { Item { entry: Entry }, Closed, Timeout, Cancelled }
+
+pub fn Queue.pop_until(q: Queue, deadline: u64, token: std.tasks.CancelToken) -> WaitPop
+    needs { std.sys.Clock, std.tasks.Tasks } {
+    while true {
+        if token.is_cancelled() { return WaitPop.Cancelled }
+        match q.pop() {
+            .Some(e) => return WaitPop.Item { entry: e },
+            .None => {}
+        }
+        // A producer may publish its final entry and close between pop
+        // and this snapshot. Drain it before reporting the closed state.
+        let snapshot = q.stats()
+        if snapshot.closed {
+            if snapshot.items == 0 { return WaitPop.Closed }
+            continue
+        }
+        let now = std.sys.Clock.now()
+        if now >= deadline { return WaitPop.Timeout }
+        std.tasks.sleep(std.time.nanos(std.num.min(deadline - now, 1000000))) catch {
+            _ => return WaitPop.Cancelled
+        }
+    }
+    WaitPop.Cancelled
+}
+
+// Uses the caller's clock and task cancellation. The mutex is never held while sleeping.
+pub fn Queue.push_until(q: Queue, e: Entry, deadline: u64, token: std.tasks.CancelToken) -> WaitPush
+    needs { std.sys.Clock, std.tasks.Tasks } {
+    while true {
+        if token.is_cancelled() { return WaitPush.Cancelled }
+        match q.try_push(e) {
+            .Accepted => return WaitPush.Accepted,
+            .Closed => return WaitPush.Closed,
+            .TooLarge => return WaitPush.TooLarge,
+            _ => {}
+        }
+        let now = std.sys.Clock.now()
+        if now >= deadline { return WaitPush.Timeout }
+        let delay = std.num.min(deadline - now, 1000000)
+        std.tasks.sleep(std.time.nanos(delay)) catch { _ => return WaitPush.Cancelled }
+    }
+    WaitPush.Cancelled
+}

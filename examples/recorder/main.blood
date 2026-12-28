@@ -1,0 +1,68 @@
+namespace recorder_demo
+
+// One synthetic segment per input. A controlled sequence of acknowledgments
+// lets the same deadline race run on every machine without capture hardware.
+priv fn produce(slot: u64) -> u8 { (slot + 10).to_u8() }
+
+priv fn record() -> u8 needs { std.tasks.Tasks, std.sys.Stdio } {
+    let plan = brt_workers.plan(brt_workers.capacity(), 4, 1, 1, true)
+    if plan.workers == 0 {
+        let skip = "{\"requested_workers\":4,\"workers\":0,\"phase\":\"refused\",\"reason\":\"insufficient capacity\"}\n"
+        std.sys.Stdio.write_out(std.bytes.of_str(skip)) catch { _ => return 1 }
+        return 0
+    }
+    let config = blood_runtime.Config { run_id: 22, requested: 4, workers: plan.workers,
+        max_jobs: 4, max_bytes: 256, grace_ns: 5 }
+    let service = blood_runtime.start(config, "fixed ownership") ?? return 2
+    let pool = brt_buffers.BufferPool.new(4, 64, 256) ?? return 3
+    defer brt_buffers.BufferPool.release(move pool)
+    let q = brt_buffers.Queue.new(4, 192) ?? return 4
+    defer brt_buffers.Queue.release(move q)
+    let source = std.tasks.CancelSource.new()
+    defer std.tasks.CancelSource.close(move source)
+    let leases: Vec<brt_buffers.Lease> = []
+    let tickets: Vec<blood_runtime.Ticket> = []
+    for _ in 0..4 {
+        let t = service.admit(64, false) catch { _ => return 5 }
+        tickets.push(t)
+        let lease = pool.acquire() ?? return 6
+        leases.push(lease)
+    }
+    let data = brt_workers.ordered<u8>(4, plan.workers, produce) ?? return 7
+    for i in 0..4 {
+        if !pool.write(leases[i], 0, [data[i]]) { return 8 }
+        let (result, lost) = q.push_collect(brt_buffers.Entry { value: i, bytes: 64 }, .DropNewest)
+        if result is .DroppedNewest {
+            if lost.len() != 1 || lost[0].value != i { return 9 }
+            if !pool.return_slot(leases[i]) || !service.finish(tickets[i], .Cancelled) { return 10 }
+        } else if !(result is .Accepted) { return 11 }
+    }
+
+    q.close()
+    let queued = q.stats()
+    if !service.observe_queue(queued.items, queued.bytes, queued.dropped) { return 12 }
+    if !(service.stop(100) is .Draining) { return 13 }
+    // The first write finishes during the grace period.
+    let first = q.pop() ?? return 14
+    if !pool.return_slot(leases[first.value]) || !service.finish(tickets[first.value], .Completed) { return 15 }
+    let writing = q.pop() ?? return 16
+    if !service.observe_queue(q.stats().items, q.stats().bytes, queued.dropped) { return 17 }
+    if !(service.poll_shutdown(104, source) is .Draining) || source.token().is_cancelled() { return 18 }
+    if !(service.poll_shutdown(105, source) is .Cancelling) || !source.token().is_cancelled() { return 19 }
+    // Cancel only the waiting entry. The current writer still owns its lease.
+    let waiting = q.pop() ?? return 20
+    if !pool.return_slot(leases[waiting.value]) || !service.finish(tickets[waiting.value], .Cancelled) { return 21 }
+    if !service.observe_queue(0, 0, queued.dropped) || pool.live() != 1 { return 22 }
+    let payload = pool.read_bytes(leases[writing.value], 0, 1) ?? return 23
+    if payload[0] != produce(writing.value) || service.snapshot().active != 1 { return 24 }
+    if !pool.return_slot(leases[writing.value]) || !service.finish(tickets[writing.value], .Completed) { return 25 }
+    if service.finish(tickets[writing.value], .Completed) || pool.live() != 0 { return 26 }
+    if !(service.phase() is .Stopped) || q.stats().items != 0 { return 27 }
+    let report = std.json.encode(service.report())
+    std.sys.Stdio.write_out(std.bytes.of_str("$report\n")) catch { _ => return 28 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.tasks.PoolTasks, std.sys.SystemStdio } { record() }
+}

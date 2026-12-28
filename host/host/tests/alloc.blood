@@ -1,0 +1,118 @@
+namespace bfhost;
+
+pub fn abi_bf_alloccheck() -> u64 needs { K } {
+    let stress = abi_bf_allocstress()
+    if stress != 0 { return stress }
+    let table = abi_malloc(320 * 8)
+    if table == 0 { return 120 }
+    let i = 0u64
+    while i < 320 {
+        let p = abi_malloc(24)
+        if p == 0 || (p & 15) != 0 { return 121 }
+        K.store(table + i * 8, p)
+        let j = 0u64
+        while j < 24 {
+            K.put(p + j, (i + j) & 255)
+            j = j + 1
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < 320 {
+        let p = K.load(table + i * 8)
+        let j = 0u64
+        while j < 24 {
+            if K.get(p + j) != ((i + j) & 255) { return 122 }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < 320 {
+        let _ = abi_free(K.load(table + i * 8))
+        i = i + 1
+    }
+    let dirty = abi_malloc(24)
+    if dirty == 0 { return 123 }
+    let _ = abi_memset(dirty, 171, 24)
+    let _ = abi_free(dirty)
+    let clean = abi_calloc(3, 8)
+    if clean == 0 { return 124 }
+    i = 0
+    while i < 24 {
+        if K.get(clean + i) != 0 { return 125 }
+        i = i + 1
+    }
+    let _ = abi_free(clean)
+    if abi_calloc(0xffffffffffffffff, 2) != 0 { return 126 }
+    if readn(abi___errno_location(), 4) != 12 { return 127 }
+    K.store(table, 123)
+    if abi_posix_memalign(table, 3, 32) != 22 { return 128 }
+    if K.load(table) != 123 { return 129 }
+    if abi_posix_memalign(table, 8, 32) != 0 { return 130 }
+    let aligned = K.load(table)
+    if aligned == 0 || (aligned & 7) != 0 { return 131 }
+    let _ = abi_free(aligned)
+    if abi_pthread_attr_init(table) != 0 { return 132 }
+    if K.load(table) != 8388608 || K.load(table + 8) != 4096 { return 133 }
+    if abi_pthread_attr_setstacksize(table, 1) != 22 { return 134 }
+    if abi_pthread_attr_setguardsize(table, 0x10000000001) != 22 { return 135 }
+    if abi_pthread_attr_setstacksize(table, 32768) != 0 { return 136 }
+    if abi_pthread_attr_setguardsize(table, 1) != 0 { return 137 }
+    if K.load(table) != 32768 || K.load(table + 8) != 4096 { return 138 }
+    if abi_pthread_attr_destroy(table) != 0 { return 139 }
+    K.put(table, 0)
+    if abi_getenv(table) != 0 { return 140 }
+    if abi_getauxval(6) != 4096 { return 141 }
+    if abi_getauxval(0xffffffffffffffff) != 0 { return 142 }
+    if readn(abi___errno_location(), 4) != 2 { return 143 }
+    let _ = abi_free(table)
+    0
+}
+
+// Exceed both a single arena and the bounded chain. Check that live blocks
+// remain distinct across growth and that freed slots can be reused.
+pub fn abi_bf_allocstress() -> u64 needs { K } {
+    let table = abi_malloc(2304 * 8)
+    if table == 0 { return 200 }
+    let i = 0u64
+    while i < 2304 {
+        let p = abi_malloc(24)
+        if p == 0 || (p & 15) != 0 { return 201 }
+        K.store(table+i*8,p)
+        K.store(p,i+1)
+        K.store(p+8,0xabcdef00+i)
+        i += 1
+    }
+    i = 0
+    while i < 2304 {
+        let p = K.load(table+i*8)
+        if K.load(p) != i+1 || K.load(p+8) != 0xabcdef00+i { return 202 }
+        i += 1
+    }
+    i = 0
+    while i < 2304 {
+        let p = K.load(table+i*8)
+        let tag = K.load(p-24)
+        let mask = K.load(p-16)
+        let _ = abi_free(p)
+        if (tag & 1) != 0 && (K.acquire(tag ^ 1) & mask) != 0 { return 203 }
+        i += 1
+    }
+    let first = abi_malloc(24)
+    if first == 0 || (K.load(first-24) & 1) == 0 { return 204 }
+    let _ = abi_free(first)
+    let again = abi_malloc(24)
+    if again != first { return 205 }
+    let _ = abi_free(again)
+    let align = 8u64
+    while align <= 65536 {
+        if abi_posix_memalign(table,align,73) != 0 { return 206 }
+        let p = K.load(table)
+        if p == 0 || (p & (align-1)) != 0 { return 207 }
+        let _ = abi_free(p)
+        align *= 2
+    }
+    let _ = abi_free(table)
+    0
+}

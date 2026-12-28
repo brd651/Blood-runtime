@@ -1,0 +1,142 @@
+namespace bfhost
+
+// Large and over-aligned allocations use dedicated mappings. Words before the
+// aligned result record the mapping base, requested mapping length and size.
+priv fn heap_map(n: u64, alignment: u64) -> u64 needs { K } {
+    let size = n
+    if alignment > 0x7ffffffffffff000 { return 0 }
+    let overhead = alignment.wrapping_add(23)
+    if size > 0x7fffffffffffffff - overhead { return 0 }
+    let length = size.wrapping_add(overhead)
+    let r = K.call(9, 0, length, 3, 34, 0xffffffffffffffff, 0)
+    if r < 0 { return 0 }
+    let base = r.to_u64()
+    let p = base.wrapping_add(24).wrapping_add(alignment - 1) & (0xffffffffffffffff ^ (alignment - 1))
+    K.store(p - 24, base)
+    K.store(p - 16, length)
+    K.store(p - 8, n)
+    p
+}
+
+// Each size class has a bounded chain of arenas. Published arenas are never
+// unmapped, so free can safely clear a slot even while another thread grows
+// the chain. The head and slot bitmaps use atomic operations and survive fork.
+priv fn heap_small(n: u64) -> u64 needs { K } {
+    if n > 4096 { return 0 }
+    let stride: u64 = 64
+    let index: u64 = 0
+    while stride < n.wrapping_add(32) {
+        stride = stride.wrapping_mul(2)
+        index = index.wrapping_add(1)
+    }
+    let cell = K.state().raw().wrapping_add(16384).wrapping_add(index.wrapping_mul(8))
+    let head = K.acquire(cell)
+    let arena = head
+    let depth: u64 = 0
+    while arena != 0 && depth < 8 {
+        let word: u64 = 0
+        while word < 4 {
+            let bitmap = arena.wrapping_add(word.wrapping_mul(8))
+            let bits = K.acquire(bitmap)
+            // Anomaly's integer intrinsic skips a whole occupied prefix.
+            // On contention retry with the value returned by the failed CAS.
+            while bits != 0xffffffffffffffff {
+                let bit = (bits ^ 0xffffffffffffffff).trailing_zeros()
+                let mask = 1u64 << bit
+                let prior = K.cas(bitmap, bits, bits | mask)
+                if prior == bits {
+                    let slot = word.wrapping_mul(64).wrapping_add(bit)
+                    let p = arena.wrapping_add(64).wrapping_add(slot.wrapping_mul(stride)).wrapping_add(32)
+                    K.store(p - 24, bitmap | 1)
+                    K.store(p - 16, mask)
+                    K.store(p - 8, n)
+                    return p
+                }
+                bits = prior
+            }
+            word = word.wrapping_add(1)
+        }
+        depth = depth.wrapping_add(1)
+        arena = K.acquire(arena.wrapping_add(32))
+    }
+    if depth >= 8 { return 0 }
+    let length = 64u64.wrapping_add(stride.wrapping_mul(256))
+    let r = K.call(9, 0, length, 3, 34, 0xffffffffffffffff, 0)
+    if r < 0 { return 0 }
+    let candidate = r.to_u64()
+    K.store(candidate, 1)
+    K.store(candidate.wrapping_add(32), head)
+    let prior = K.cas(cell, head, candidate)
+    if prior != head {
+        let _ = K.call(11, candidate, length, 0, 0, 0, 0)
+        return 0
+    }
+    let bitmap = candidate
+    let p = candidate.wrapping_add(96)
+    K.store(p - 24, bitmap | 1)
+    K.store(p - 16, 1)
+    K.store(p - 8, n)
+    p
+}
+
+pub fn abi_malloc(n: u64) -> u64 needs { K } {
+    let p = heap_small(n)
+    if p == 0 { p = heap_map(n, 16) }
+    if p == 0 { seterr(12) }
+    p
+}
+
+pub fn abi_free(p: u64) -> u64 needs { K } {
+    if p != 0 {
+        let base = K.load(p - 24)
+        let length = K.load(p - 16)
+        if (base & 1) != 0 {
+            let bitmap = base ^ 1
+            let bits = K.acquire(bitmap)
+            while K.cas(bitmap, bits, bits & (0xffffffffffffffff ^ length)) != bits {
+                bits = K.acquire(bitmap)
+            }
+        } else {
+            let _ = K.call(11, base, length, 0, 0, 0, 0)
+        }
+    }
+    0
+}
+
+pub fn abi_calloc(count: u64, size: u64) -> u64 needs { K } {
+    if size != 0 && count > 0x7fffffffffffffff / size {
+        seterr(12)
+        return 0
+    }
+    let n = count.wrapping_mul(size)
+    let p = abi_malloc(n)
+    // Fresh anonymous mappings are already zero. Clear reused slab slots.
+    if p != 0 && (K.load(p - 24) & 1) != 0 {
+        let _ = abi_memset(p,0,n)
+    }
+    p
+}
+
+pub fn abi_realloc(p: u64, n: u64) -> u64 needs { K } {
+    if p == 0 { return abi_malloc(n) }
+    if n == 0 {
+        let _ = abi_free(p)
+        return 0
+    }
+    let oldsize = K.load(p - 8)
+    let q = abi_malloc(n)
+    if q == 0 { return 0 }
+    let limit = oldsize
+    if n < limit { limit = n }
+    let _ = abi_memcpy(q,p,limit)
+    let _ = abi_free(p)
+    q
+}
+
+pub fn abi_posix_memalign(out: u64, alignment: u64, n: u64) -> u64 needs { K } {
+    if alignment < 8 || (alignment & (alignment - 1)) != 0 { return 22 }
+    let p = heap_map(n, alignment)
+    if p == 0 { return 12 }
+    K.store(out, p)
+    0
+}

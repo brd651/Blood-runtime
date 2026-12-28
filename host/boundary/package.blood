@@ -1,0 +1,7 @@
+Package {
+    name: "boundary"
+    version: "1.4.0"
+    entry: "boundary.main"
+    caps: []
+    ffi: Ffi { symbols: ["bf_*","@indirect"] }
+}

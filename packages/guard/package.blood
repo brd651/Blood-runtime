@@ -1,0 +1,5 @@
+Package {
+    name: "brt_guard"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["prctl", "getppid", "setsid"] }
+}

@@ -1,0 +1,29 @@
+namespace bfhost;
+
+pub fn abi_tcflush(fd: u64, selector: u64) -> u64 needs { K } {
+    checked(K.call(16,fd,0x540b,selector,0,0,0))
+}
+pub fn abi_tcgetattr(fd: u64, p: u64) -> u64 needs { K } {
+    let r = K.call(16,fd,0x5401,p,0,0,0);
+    if r < 0i64 { return checked(r) };
+    let i = 36u64;
+    while i < 52 { K.put(p + i,0); i = i + 1 };
+    let c = readn(p + 8,4);
+    let os = c & 0x100f;
+    let ins = (c >> 16) & 0x100f;
+    if ins == 0 { ins = os };
+    writen(p + 52,ins,4);
+    writen(p + 56,os,4);
+    0
+}
+pub fn abi_tcsetattr(fd: u64, action: u64, p: u64) -> u64 needs { K } {
+    let a = action & 0xffffffff;
+    if a > 2 { return bad(22) };
+    checked(K.call(16,fd,0x5402 + a,p,0,0,0))
+}
+pub fn abi_cfgetispeed(p: u64) -> u64 needs { K } {
+    readn(p + 52,4)
+}
+pub fn abi_cfgetospeed(p: u64) -> u64 needs { K } {
+    readn(p + 56,4)
+}

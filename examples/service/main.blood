@@ -1,0 +1,32 @@
+namespace runtime_demo
+
+// A finite batch can shrink when capacity is low. Its coordinator participates
+// in the batch, so it needs no permanently reserved thread.
+pub fn main() -> u8 {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, std.sys.SystemStdio } {
+        let plan = brt_workers.plan(brt_workers.capacity(), 4, 0, 1, false)
+        if plan.workers == 0 { return 1 }
+        let reason = if plan.reason is .Ready { "requested" } else { "pool limit" }
+        let config = blood_runtime.Config {
+            run_id: 1, requested: 4, workers: plan.workers, max_jobs: 4,
+            max_bytes: 4096, grace_ns: 500000000, retries: 1,
+        }
+        let cancel = std.tasks.CancelSource.new()
+        defer std.tasks.CancelSource.close(move cancel)
+        let options = blood_runtime.Options {
+            deadline: .Some(blood_runtime.timeout(5000000000)), safe_to_repeat: true,
+        }
+        let costs = [1024u64, 1024, 2048, 4096, 3072, 512]
+        let result = blood_runtime.run_batch(config, move reason, costs, options,
+            cancel.token(), |work: blood_runtime.Work| -> blood_runtime.Step {
+                // Inject one transient failure with no side effects.
+                if work.index == 1 && work.attempt == 1 { .TryAgain } else { .Done }
+            }) ?? return 2
+        let line = "${std.json.encode(result.report)}\n"
+        std.sys.Stdio.write_out(std.bytes.of_str(line)) catch { _ => return 3 }
+        let stats = result.report.stats
+        if stats.completed != costs.len() || stats.active != 0 ||
+            stats.retries != 1 || result.unstarted != 0 { return 4 }
+        0
+    }
+}

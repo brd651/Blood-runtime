@@ -1,0 +1,88 @@
+namespace memory_native
+
+priv extern service Observe {
+    fn word(@ptr data: [u64]) -> u64 = "probe_word"
+    fn byte(@ptr data: [u8]) -> u64 = "probe_byte"
+    fn submit(data: [u8], expected_address: u64) -> i32 = "probe_submit"
+    fn cancel() -> i32 = "probe_cancel"
+    fn reap() -> i32 = "probe_reap"
+}
+
+// The adapter keeps the completion key. Only reap establishes that the
+// original operation has terminated, including if cancellation lost the race.
+priv fn check_write(pool: brt_memory.BufferPool, move buf: brt_memory.PinnedBuffer,
+                    cancel: bool) needs { Observe } {
+    let addr = Observe.byte(buf.view_of())
+    assert addr != 0u64 && pool.live() == 1u64
+    assert buf.write(0u64, b"hello")
+    assert Observe.submit(buf.view_of(), addr) == 0
+    let (request, key) = brt_memory.PendingRequest.start(move buf)
+    if cancel {
+        request.request_cancel()
+        assert Observe.cancel() == 0
+    }
+    match pool.acquire() {
+        .None => (),
+        .Some(unexpected) => { brt_memory.PinnedBuffer.release(move unexpected); assert false },
+    }
+    let result = Observe.reap()
+    assert result == 1 || (cancel && result == 2)
+    let done = brt_memory.PendingRequest.finish_matched(move request, move key)
+    assert Observe.byte(done.view_of()) == addr
+    brt_memory.PinnedBuffer.release(move done)
+    assert pool.live() == 0
+}
+
+linear struct Payload {
+    record: brt_memory.PinnedBox<u64>,
+    bytes: brt_memory.PinnedBuffer
+}
+
+linear struct Slot {
+    request: brt_memory.PendingRequest<Payload>,
+    key: brt_memory.CompletionKey,
+    record_addr: u64,
+    data_addr: u64
+}
+
+// Let the vector grow without reserving capacity. Only the owners may move.
+priv fn check_moves() needs { Observe } {
+    let queue = Vec.new_linear<Slot>()
+    for i in 0u64..1024u64 {
+        let .Some(bytes) = brt_memory.PinnedBuffer.new(64) else { break }
+        let record = brt_memory.PinnedBox.new(i)
+        let record_addr = Observe.word(record.view_of())
+        let data_addr = Observe.byte(bytes.view_of())
+        assert record_addr != 0u64 && data_addr != 0u64
+        let (request, key) = brt_memory.PendingRequest.start(Payload { record, bytes })
+        queue.push_linear(Slot { request, key, record_addr, data_addr })
+    }
+    let index = 0u64
+    Vec.drain_with<Slot>(move queue) { move item =>
+        let Slot { request, key, record_addr, data_addr } = move item
+        let Payload { record, bytes } = brt_memory.PendingRequest.finish_matched(move request, move key)
+        assert Observe.word(record.view_of()) == record_addr
+        assert Observe.byte(bytes.view_of()) == data_addr
+        assert record.view_of()[0] == index
+        index += 1u64
+        brt_memory.PinnedBox.release(move record)
+        brt_memory.PinnedBuffer.release(move bytes)
+    }
+    assert index == 1024u64
+}
+
+pub fn main() -> u8 {
+    provide { Observe } {
+        check_moves()
+        let .Some(pool) = brt_memory.BufferPool.new(1u64, 32u64, 32u64) else { return 1 }
+        let .Some(buf) = pool.acquire() else { brt_memory.BufferPool.release(move pool); return 2 }
+        let addr = Observe.byte(buf.view_of())
+        check_write(pool, move buf, false)
+        let .Some(next) = pool.acquire() else { brt_memory.BufferPool.release(move pool); return 3 }
+        assert Observe.byte(next.view_of()) == addr
+        assert next.view_of()[0] == 0u8
+        check_write(pool, move next, true)
+        brt_memory.BufferPool.release(move pool)
+        0
+    }
+}

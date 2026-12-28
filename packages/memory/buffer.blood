@@ -1,0 +1,98 @@
+namespace brt_memory
+
+priv struct PoolState {
+    free: Vec<std.bytes.Bytes>,
+    live: u64
+}
+
+/// A reference to a preallocated pool. Each checked-out buffer keeps a reference.
+// Shared already requires explicit release. Marking this wrapper linear would
+// also prevent read-only borrowing by scoped worker tasks.
+pub struct BufferPool { priv inner: std.sync.Shared<std.sync.Mutex<PoolState>> }
+
+/// Fixed-length, initialized bytes. The owner can move while the allocation stays put.
+pub linear struct PinnedBuffer {
+    priv data: std.bytes.Bytes,
+    priv pool: Option<BufferPool>
+}
+
+priv const MAX_SIZE: u64 = 0x7fff_ffffu64
+priv const MAX_SLOTS: u64 = 1_048_576u64
+
+/// Allocate a standalone zero-filled buffer. Size must fit a positive signed I/O count.
+pub fn PinnedBuffer.new(size: u64) -> Option<PinnedBuffer> {
+    if size == 0 || size > MAX_SIZE { return .None }
+    .Some(PinnedBuffer { data: std.bytes.Bytes.zeroed(size), pool: .None })
+}
+
+pub fn PinnedBuffer.len(b: PinnedBuffer) -> u64 { b.data.len() }
+
+pub fn PinnedBuffer.view_of(b: PinnedBuffer) -> [u8] from { b } { b.data.view_of() }
+
+/// Copy within the fixed bounds. A rejected write leaves the buffer unchanged.
+pub fn PinnedBuffer.write(mut b: PinnedBuffer, offset: u64, src: [u8]) -> bool {
+    if offset > b.data.len() || src.len() > b.data.len() - offset { return false }
+    b.data.copy_from_slice(offset, src, 0, src.len())
+    true
+}
+
+/// Lend writable bytes for one synchronous operation, without exposing a resize handle.
+pub fn PinnedBuffer.with_mut<R>(mut b: PinnedBuffer, f: |mut [u8]| -> R fails E) -> R fails E {
+    let n = b.data.len()
+    let dst = b.data.slice_mut(0, n)
+    f(mut dst)?
+}
+
+/// The budget covers payload bytes only. Divide first so even extreme inputs cannot wrap.
+pub fn BufferPool.new(slots: u64, size: u64, budget: u64) -> Option<BufferPool> {
+    if slots == 0 || size == 0 || slots > MAX_SLOTS || size > MAX_SIZE || slots > budget / size { return .None }
+    let free: Vec<std.bytes.Bytes> = []
+    free.reserve(slots)
+    for _ in 0..slots { free.push(std.bytes.Bytes.zeroed(size)) }
+    .Some(BufferPool { inner: std.sync.Shared.new_mutex(PoolState { free, live: 0 }) })
+}
+
+pub fn BufferPool.share(p: BufferPool) -> BufferPool {
+    BufferPool { inner: std.sync.Shared.share(p.inner) }
+}
+
+/// Never allocates a fallback buffer when the pool is exhausted.
+pub fn BufferPool.acquire(p: BufferPool) -> Option<PinnedBuffer> {
+    let data: Option<std.bytes.Bytes> = std.sync.Shared.with_mutex(p.inner) { mut s =>
+        let item = s.free.try_pop()
+        if item is .Some { s.live += 1 }
+        move item
+    }
+    match move data {
+        .Some(b) => .Some(PinnedBuffer { data: move b, pool: .Some(p.share()) }),
+        .None => .None,
+    }
+}
+
+pub fn BufferPool.live(p: BufferPool) -> u64 {
+    std.sync.Shared.with_mutex(p.inner) { s => s.live }
+}
+
+pub fn BufferPool.release(move p: BufferPool) {
+    let BufferPool { inner } = move p
+    std.sync.Shared.release_mutex(move inner)
+}
+
+/// Release standalone storage or clear a pooled buffer before publishing it for reuse.
+pub fn PinnedBuffer.release(move b: PinnedBuffer) {
+    let PinnedBuffer { data, pool } = move b
+    match move pool {
+        .Some(p) => {
+            // The lease is still exclusive. Keep the cost of clearing out of the lock.
+            let n = data.len()
+            let dst = data.slice_mut(0, n)
+            std.slice.fill(mut dst, 0u8)
+            std.sync.Shared.with_mutex(p.inner) { mut s =>
+                s.free.push(move data)
+                s.live -= 1
+            }
+            BufferPool.release(move p)
+        },
+        .None => (),
+    }
+}

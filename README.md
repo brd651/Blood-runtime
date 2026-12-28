@@ -1,0 +1,84 @@
+# blood-runtime 0.3.0
+
+A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the nine local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
+
+**New in 0.3.0** — [Batch datagram I/O](docs/io.md#batch-datagrams) sends or receives up to 1,024 messages per Linux call. The static host implements `sendmmsg` and `recvmmsg` directly in Blood. Run `make mmsg` or see the [datagram example](examples/mmsg/main.blood).
+
+[brt_memory](docs/memory.md) keeps records and byte buffers in fixed allocations while requests move through a queue. Run `make memory` for the example, compiler checks, address tests and a real asynchronous file write.
+
+**Start with [the service demo](examples/service/main.blood) for a batch or [the recorder demo](examples/recorder/main.blood) for a long-running service's shutdown path.** The recorder uses synthetic inputs. It needs no capture hardware.
+
+## Run the Linux kit
+
+The Linux archive includes source, the host object and ten static executables. From the extracted directory, run these commands.
+
+~~~sh
+sha256sum -c SHA256SUMS
+./prebuilt/bin/inspect_runtime
+./prebuilt/bin/memory_demo
+./prebuilt/bin/mmsg_demo
+BLOOD_THREADS=1 ./prebuilt/bin/runtime_demo
+BLOOD_THREADS=5 ./prebuilt/bin/recorder_demo
+make smoke
+~~~
+
+The first program prints CPU, memory, file descriptor and optional kernel capability readings. The batch completes six jobs with one retry. The recorder needs four input owners and a coordinator. With fewer than five slots it reports insufficient capacity. With five slots it demonstrates a delayed write that finishes after cancellation. The final report shows two completed jobs, two cancelled jobs and zero active bytes. One of the cancellations was a queue drop.
+
+The executables use 4 KiB pages. The supervisor demo starts a local child using `/bin/true`. The smoke tests also need GNU Make, binutils and Python 3.10+ with Linux pidfd support. No Blood compiler is needed to run the kit.
+
+## Build from source
+
+Use the official Blood 0.0.25 or 0.0.24 distribution with its bundled standard library, Clang 21, GNU binutils with ld.bfd, Bash, awk, GNU Make, coreutils and Python 3.10+. Run in a writable local checkout. If your ZIP extractor discarded Unix file modes, run `chmod +x host/link-cc host/*.sh` first.
+
+~~~sh
+export BLOOD=/absolute/path/to/blood
+export BLOOD_CC=/absolute/path/to/clang-21
+make verify
+~~~
+
+The build defaults to offline mode. Use a writable cache and a temporary directory with room for compiler objects. Keep `TMPDIR` outside the source workspace so temporary single-package builds stay isolated. For a small system temporary disk, set `TMPDIR` to a larger scratch directory before running Make. The tests use local child processes, CPU affinity, procfs, anonymous files, Unix sockets and disposable files. The default tests use local Unix socket pairs and require permission to call `sendmmsg` and `recvmmsg`. The IPv4 and IPv6 loopback checks are opt-in. No external network, privileged capture or installation step is required.
+
+| Command | What it does |
+| --- | --- |
+| `make check` | Type-check the workspace. |
+| `make test` | Check the workspace and run the native tests at scheduler widths one and four. |
+| `make memory` | Exercise the memory package and demo, verify rejected programs and run the native checks in development and release modes. The native checks use Linux POSIX AIO and an anonymous memory file. |
+| `make mmsg` | Run the datagram tests and host checks, then build, audit and run the static example using local Unix socket pairs. |
+| `make examples` | Build and exercise all nine ordinary applications. |
+| `make host` | Build and check the full host and direct entry path, exercise the static applications and audit linker maps. |
+| `make verify` | Run all the above, including both build modes. |
+| `make legacy` | Test the eight-package subset on Blood 0.0.22 in a temporary workspace. |
+| `make package` | Verify and package the source, memory-only workspace and Linux kit with SHA-256 checksums in `.work/dist/`. |
+| `make smoke` | Check and run prebuilt executables in the Linux kit. |
+
+Build results go in `.work/<blood-version>/` under `ordinary/` and `static/`, with `bfhost.o`, `links.json` and `linkmaps/` alongside them. Set `BRT_WORK` to override the build directory or `BRT_DIST` for archives. Use separate build directories per compiler.
+
+## Use the libraries
+
+Copy the selected package directories into a reviewed local workspace. Include them and the application in `workspace.blood`. Add a local path dependency using the package name. Paths are relative to the consumer manifest. The [service manifest](examples/service/package.blood) shows the complete setup. A consumer in `examples/service` can import the coordinator with this entry.
+
+~~~blood
+Dep { name: "blood_runtime", source: .Path { path: "../../packages/runtime" }, caps: [] }
+~~~
+
+Each package can be used on its own. The application provides the clock, scheduler, filesystem or OS services it grants. Native adapters require explicit FFI permission. Review the [IPC manifest](examples/ipc/package.blood) and [providers](examples/ipc/main.blood) before enabling native access. Keep low-level code that uses `std.Unsafe` local.
+
+| Import | Source and guide | Use |
+| --- | --- | --- |
+| `blood_runtime` | [runtime](packages/runtime/) · [guide](docs/runtime.md) | Admission, deadlines, bounded batches, retry policy, shutdown and JSON reports |
+| `brt_workers` | [workers](packages/workers/) · [guide](docs/workers.md) | Capacity plans, partitions, ordered and completion-order collection, padded counters |
+| `brt_buffers` | [buffers](packages/buffers/) · [guide](docs/buffers.md) | Bounded FIFO queues, wait and loss policies, reusable leases and ring layout |
+| `brt_memory` | [memory](packages/memory/) · [guide](docs/memory.md) | Owned records, fixed-length bytes, reusable storage and request completion keys |
+| `brt_threads` | [threads](packages/threads/) · [guide](docs/threads.md) | Named OS threads, ordered joins and cleanup on partial startup |
+| `brt_system` | [system](packages/system/) · [guide](docs/system.md) | CPU masks, resource estimates, capability probes and shared mappings |
+| `brt_io` | [io](packages/io/) · [guide](docs/io.md) | Owned descriptors, memory files, batch datagrams, deadlines, transfers and descriptor passing |
+| `brt_process` | [process](packages/process/) · [guide](docs/process.md) | Child pipes, exit status, bounded retries, signals and escalation |
+| `brt_guard` | [guard](packages/guard/) · [guide](docs/guard.md) | Linux sessions and parent-death signals |
+
+The [host build guide](docs/host.md) describes static linking, direct entry, optional prebuilt object use and dependency checks. The static host uses fixed-address executables, static thread-local storage and a limited resolver. It is an opt-in build for qualified programs. Existing Rewind driver atomics and iPerf crypto remain external.
+
+## Provenance and coverage
+
+BloodFlow supplied the host, direct-entry tools and ABI tests. BloodyiPerf supplied the worker budgeting, counter and affinity patterns. BloodyRewind supplied the file transfer, IPC, process lifecycle and ring ownership requirements. The [validation record](docs/validation.md) separates the tests run here from remaining workload and device checks. [Consumer checks](docs/consumers.md) can repeat the application trials on trusted local copies.
+
+The upstream compiler is a separate dependency. [Blood notices](notices/blood/) accompany the standard library code used in the Linux kit. The original applications, compiler binaries, credentials and captured traffic are excluded from the distribution.

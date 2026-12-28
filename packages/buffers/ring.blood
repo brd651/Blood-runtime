@@ -1,0 +1,118 @@
+namespace brt_buffers
+
+pub fn slot_offset(sequence: u64, slots: u64, stride: u64, header: u64) -> Option<u64> {
+    if slots == 0 || stride == 0 { return .None }
+    let index = sequence % slots
+    if index > (std.u64.MAX - header) / stride { return .None }
+    .Some(header + index * stride)
+}
+
+pub fn ring_bytes(slots: u64, stride: u64, header: u64) -> Option<u64> {
+    if slots == 0 || stride == 0 { return .None }
+    if slots > (std.u64.MAX - header) / stride { return .None }
+    .Some(header + slots * stride)
+}
+
+@derive(Copy)
+pub enum FullPolicy { Refuse, DropNewest, DropOldest }
+
+@derive(Copy)
+pub enum PushResult { Accepted, Full, Closed, TooLarge, DroppedNewest, ReplacedOldest }
+
+@derive(Copy)
+pub struct QueueStats {
+    pub items: u64,
+    pub bytes: u64,
+    pub accepted: u64,
+    pub refused: u64,
+    pub dropped: u64,
+    pub closed: bool
+}
+
+@derive(Copy)
+pub struct Entry { pub value: u64, pub bytes: u64 }
+
+struct State {
+    slots: Vec<Entry>,
+    head: u64,
+    count: u64,
+    bytes: u64,
+    limit: u64,
+    accepted: u64,
+    refused: u64,
+    dropped: u64,
+    closed: bool
+}
+
+pub struct Queue { inner: std.sync.Shared<std.sync.Mutex<State>> }
+
+pub fn Queue.new(items: u64, bytes: u64) -> Option<Queue> {
+    if items == 0 || bytes == 0 || items > 1048576 { return .None }
+    let slots: Vec<Entry> = []
+    for _ in 0..items { slots.push(Entry { value: 0, bytes: 0 }) }
+    .Some(Queue { inner: std.sync.Shared.new_mutex(State {
+        slots, head: 0, count: 0, bytes: 0, limit: bytes,
+        accepted: 0, refused: 0, dropped: 0, closed: false
+    }) })
+}
+
+pub fn Queue.share(q: Queue) -> Queue { Queue { inner: std.sync.Shared.share(q.inner) } }
+pub fn Queue.release(move q: Queue) { std.sync.Shared.release_mutex(move q.inner) }
+
+pub fn Queue.close(q: Queue) {
+    std.sync.Shared.with_mutex(q.inner) { mut s => s.closed = true }
+}
+
+pub fn Queue.stats(q: Queue) -> QueueStats {
+    std.sync.Shared.with_mutex(q.inner) { s => QueueStats {
+        items: s.count, bytes: s.bytes, accepted: s.accepted,
+        refused: s.refused, dropped: s.dropped, closed: s.closed
+    } }
+}
+
+priv fn pop_state(mut s: State) -> Option<Entry> {
+    if s.count == 0 { return .None }
+    let e = s.slots[s.head]
+    s.head = (s.head + 1) % s.slots.len()
+    s.count -= 1
+    s.bytes -= e.bytes
+    .Some(e)
+}
+
+pub fn Queue.pop(q: Queue) -> Option<Entry> {
+    std.sync.Shared.with_mutex(q.inner) { mut s => pop_state(mut s) }
+}
+
+// Collect every displaced entry so the caller can release its resources.
+pub fn Queue.push_collect(q: Queue, e: Entry, policy: FullPolicy) -> (PushResult, Vec<Entry>) {
+    std.sync.Shared.with_mutex(q.inner) { mut s =>
+        let displaced: Vec<Entry> = []
+        if s.closed { return (PushResult.Closed, move displaced) }
+        if e.bytes > s.limit { s.refused += 1; return (PushResult.TooLarge, move displaced) }
+        while s.count == s.slots.len() || e.bytes > s.limit - s.bytes {
+            match policy {
+                .Refuse => { s.refused += 1; return (PushResult.Full, move displaced) },
+                .DropNewest => { s.dropped += 1; displaced.push(e); return (PushResult.DroppedNewest, move displaced) },
+                .DropOldest => {
+                    match pop_state(mut s) {
+                        .Some(old) => { displaced.push(old); s.dropped += 1 },
+                        .None => { s.refused += 1; return (PushResult.Full, move displaced) }
+                    }
+                }
+            }
+        }
+        let tail = (s.head + s.count) % s.slots.len()
+        s.slots[tail] = e
+        s.count += 1
+        s.bytes += e.bytes
+        s.accepted += 1
+        if displaced.len() > 0 { (PushResult.ReplacedOldest, move displaced) }
+        else { (PushResult.Accepted, move displaced) }
+    }
+}
+
+// Use push_collect for lossy policies to recover displaced resources.
+pub fn Queue.try_push(q: Queue, e: Entry) -> PushResult {
+    let (result, _) = q.push_collect(e, .Refuse)
+    result
+}

@@ -1,0 +1,305 @@
+namespace bfhost;
+
+priv fn dn_zero(p: u64, n: u64) needs { K } {
+    let i: u64 = 0
+    while i < n {
+        K.put(p.wrapping_add(i), 0)
+        i = i.wrapping_add(1)
+    }
+}
+
+priv fn dn_u16(p: u64) -> u64 needs { K } {
+    K.get(p).wrapping_mul(256).wrapping_add(K.get(p.wrapping_add(1)))
+}
+
+priv fn dn_w16(p: u64, v: u64) needs { K } {
+    K.put(p, v >> 8)
+    K.put(p.wrapping_add(1), v)
+}
+
+priv fn dn_lower(c: u64) -> u64 {
+    if c >= 65 && c <= 90 { return c + 32 }
+    c
+}
+
+// Expand a DNS name into canonical length-prefixed labels. Return the next
+// packet offset, or 65535 on malformed input. Bound pointer traversal.
+priv fn dn_expand(pkt: u64, size: u64, start: u64, dst: u64) -> u64 needs { K } {
+    let pos = start
+    let end: u64 = 65535
+    let used: u64 = 0
+    let steps: u64 = 0
+    while pos < size && steps < 128 {
+        steps = steps.wrapping_add(1)
+        let c = K.get(pkt.wrapping_add(pos))
+        if (c & 192) == 192 {
+            if pos.wrapping_add(1) >= size { return 65535 }
+            if end == 65535 { end = pos.wrapping_add(2) }
+            pos = (c & 63).wrapping_mul(256).wrapping_add(K.get(pkt.wrapping_add(pos).wrapping_add(1)))
+        } else {
+            if c > 63 || used.wrapping_add(c).wrapping_add(1) > 255 { return 65535 }
+            if pos.wrapping_add(c).wrapping_add(1) > size { return 65535 }
+            K.put(dst.wrapping_add(used), c)
+            used = used.wrapping_add(1)
+            pos = pos.wrapping_add(1)
+            if c == 0 {
+                if end != 65535 { return end }
+                return pos
+            }
+            let j: u64 = 0
+            while j < c {
+                K.put(dst.wrapping_add(used), dn_lower(K.get(pkt.wrapping_add(pos))))
+                used = used.wrapping_add(1)
+                pos = pos.wrapping_add(1)
+                j = j.wrapping_add(1)
+            }
+        }
+    }
+    65535
+}
+
+priv fn dn_same(a: u64, b: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    while i < 255 {
+        let c = K.get(a.wrapping_add(i))
+        if c != K.get(b.wrapping_add(i)) { return 0 }
+        i = i.wrapping_add(1)
+        if c == 0 { return 1 }
+        let j: u64 = 0
+        while j < c && i < 255 {
+            if K.get(a.wrapping_add(i)) != K.get(b.wrapping_add(i)) { return 0 }
+            i = i.wrapping_add(1)
+            j = j.wrapping_add(1)
+        }
+    }
+    0
+}
+
+priv fn dn_name(name: u64, dst: u64) -> u64 needs { K } {
+    let i: u64 = 0
+    let out: u64 = 0
+    while i < 254 {
+        let label = out
+        out = out.wrapping_add(1)
+        let mutlen: u64 = 0
+        while i < 254 && K.get(name.wrapping_add(i)) != 0 && K.get(name.wrapping_add(i)) != 46 {
+            let c = K.get(name.wrapping_add(i))
+            if c <= 32 || c >= 127 || mutlen >= 63 || out >= 254 { return 0 }
+            K.put(dst.wrapping_add(out), dn_lower(c))
+            out = out.wrapping_add(1)
+            mutlen = mutlen.wrapping_add(1)
+            i = i.wrapping_add(1)
+        }
+        if mutlen == 0 { return 0 }
+        K.put(dst.wrapping_add(label), mutlen)
+        if K.get(name.wrapping_add(i)) == 0 {
+            K.put(dst.wrapping_add(out), 0)
+            return out.wrapping_add(1)
+        }
+        i = i.wrapping_add(1)
+        if K.get(name.wrapping_add(i)) == 0 {
+            K.put(dst.wrapping_add(out), 0)
+            return out.wrapping_add(1)
+        }
+    }
+    0
+}
+
+priv fn dn_server(buf: u64, sa: u64) -> u64 needs { K } {
+    K.put(buf.wrapping_add(0), 47)
+    K.put(buf.wrapping_add(1), 101)
+    K.put(buf.wrapping_add(2), 116)
+    K.put(buf.wrapping_add(3), 99)
+    K.put(buf.wrapping_add(4), 47)
+    K.put(buf.wrapping_add(5), 114)
+    K.put(buf.wrapping_add(6), 101)
+    K.put(buf.wrapping_add(7), 115)
+    K.put(buf.wrapping_add(8), 111)
+    K.put(buf.wrapping_add(9), 108)
+    K.put(buf.wrapping_add(10), 118)
+    K.put(buf.wrapping_add(11), 46)
+    K.put(buf.wrapping_add(12), 99)
+    K.put(buf.wrapping_add(13), 111)
+    K.put(buf.wrapping_add(14), 110)
+    K.put(buf.wrapping_add(15), 102)
+    K.put(buf.wrapping_add(16), 0)
+    let fd = K.call(2, buf, 0, 0, 0, 0, 0)
+    if fd < 0 { return 0 }
+    let r = K.call(0, fd.to_u64(), buf, 2047, 0, 0, 0)
+    let _ = K.call(3, fd.to_u64(), 0, 0, 0, 0, 0)
+    if r <= 0 { return 0 }
+    let n = r.to_u64()
+    let i: u64 = 0
+    while i < n {
+        while i < n && (K.get(buf.wrapping_add(i)) == 32 || K.get(buf.wrapping_add(i)) == 9) { i = i.wrapping_add(1) }
+        let start = i
+        while i < n && K.get(buf.wrapping_add(i)) > 32 { i = i.wrapping_add(1) }
+        let matchkey: u64 = 0
+        if i - start == 10 {
+            matchkey = 1
+            if K.get(buf.wrapping_add(start).wrapping_add(0)) != 110 { matchkey = 0 }
+            if K.get(buf.wrapping_add(start).wrapping_add(1)) != 97 { matchkey = 0 }
+            if K.get(buf.wrapping_add(start).wrapping_add(2)) != 109 { matchkey = 0 }
+            if K.get(buf.wrapping_add(start).wrapping_add(3)) != 101 { matchkey = 0 }
+            if K.get(buf.wrapping_add(start).wrapping_add(4)) != 115 { matchkey = 0 }
+            if K.get(buf.wrapping_add(start).wrapping_add(5)) != 101 { matchkey = 0 }
+            if K.get(buf.wrapping_add(start).wrapping_add(6)) != 114 { matchkey = 0 }
+            if K.get(buf.wrapping_add(start).wrapping_add(7)) != 118 { matchkey = 0 }
+            if K.get(buf.wrapping_add(start).wrapping_add(8)) != 101 { matchkey = 0 }
+            if K.get(buf.wrapping_add(start).wrapping_add(9)) != 114 { matchkey = 0 }
+        }
+        if matchkey == 1 {
+            while i < n && (K.get(buf.wrapping_add(i)) == 32 || K.get(buf.wrapping_add(i)) == 9) { i = i.wrapping_add(1) }
+            let a = i
+            while i < n && K.get(buf.wrapping_add(i)) > 32 && K.get(buf.wrapping_add(i)) != 35 { i = i.wrapping_add(1) }
+            if i > a && i - a < 256 {
+                let tmp = buf.wrapping_add(2048)
+                let j: u64 = 0
+                while j < i - a {
+                    K.put(tmp.wrapping_add(j), K.get(buf.wrapping_add(a).wrapping_add(j)))
+                    j = j.wrapping_add(1)
+                }
+                K.put(tmp.wrapping_add(j), 0)
+                let af = rv_ip(tmp, tmp.wrapping_add(256))
+                if af != 0 {
+                    dn_zero(sa, 32)
+                    writen(sa, af, 2)
+                    K.put(sa.wrapping_add(2), 0)
+                    K.put(sa.wrapping_add(3), 53)
+                    let off: u64 = 4
+                    let count: u64 = 4
+                    if af == 10 { off = 8; count = 16 }
+                    j = 0
+                    while j < count {
+                        K.put(sa.wrapping_add(off).wrapping_add(j), K.get(tmp.wrapping_add(256).wrapping_add(j)))
+                        j = j.wrapping_add(1)
+                    }
+                    return af
+                }
+            }
+        }
+        while i < n && K.get(buf.wrapping_add(i)) != 10 { i = i.wrapping_add(1) }
+        if i < n { i = i.wrapping_add(1) }
+    }
+    0
+}
+
+// Validate the response and collect up to eight addresses. The target buffer
+// is updated while following CNAMEs. Both name buffers hold 256 bytes.
+priv fn dn_reply(pkt: u64, size: u64, query: u64, target: u64, owner: u64, qt: u64, out: u64) -> u64 needs { K } {
+    if size < 12 { return 0 }
+    let count: u64 = 0
+    let flags = dn_u16(pkt.wrapping_add(2))
+    if dn_u16(pkt) == dn_u16(query) && (flags & 0xfa0f) == 0x8000 && dn_u16(pkt.wrapping_add(4)) == 1 {
+        let off = dn_expand(pkt, size, 12, owner)
+        if off != 65535 && off.wrapping_add(4) <= size && dn_same(owner, target) == 1 && dn_u16(pkt.wrapping_add(off)) == qt && dn_u16(pkt.wrapping_add(off).wrapping_add(2)) == 1 {
+            let first = off.wrapping_add(4)
+            let answers = dn_u16(pkt.wrapping_add(6))
+            let pass: u64 = 0
+            while pass < 8 && count == 0 {
+                let pos = first
+                let idx: u64 = 0
+                let changed: u64 = 0
+                while idx < answers && pos < size {
+                    let next = dn_expand(pkt, size, pos, owner)
+                    if next == 65535 || next.wrapping_add(10) > size { count = 0; break }
+                    let typ = dn_u16(pkt.wrapping_add(next))
+                    let cls = dn_u16(pkt.wrapping_add(next).wrapping_add(2))
+                    let len = dn_u16(pkt.wrapping_add(next).wrapping_add(8))
+                    let data = next.wrapping_add(10)
+                    if data.wrapping_add(len) > size { count = 0; break }
+                    if cls == 1 && dn_same(owner, target) == 1 {
+                        if typ == qt && ((qt == 1 && len == 4) || (qt == 28 && len == 16)) && count < 8 {
+                            dn_zero(out.wrapping_add(count.wrapping_mul(16)), 16)
+                            let j: u64 = 0
+                            while j < len {
+                                K.put(out.wrapping_add(count.wrapping_mul(16)).wrapping_add(j), K.get(pkt.wrapping_add(data).wrapping_add(j)))
+                                j = j.wrapping_add(1)
+                            }
+                            count = count.wrapping_add(1)
+                        }
+                        if typ == 5 && count == 0 {
+                            let ce = dn_expand(pkt, size, data, owner)
+                            if ce == data.wrapping_add(len) && dn_same(owner, target) == 0 {
+                                let j: u64 = 0
+                                while j < 255 {
+                                    let b = K.get(owner.wrapping_add(j))
+                                    K.put(target.wrapping_add(j), b)
+                                    j = j.wrapping_add(1)
+                                    if b == 0 { break }
+                                    let k: u64 = 0
+                                    while k < b {
+                                        K.put(target.wrapping_add(j), K.get(owner.wrapping_add(j)))
+                                        j = j.wrapping_add(1)
+                                        k = k.wrapping_add(1)
+                                    }
+                                }
+                                changed = 1
+                            }
+                        }
+                    }
+                    pos = data.wrapping_add(len)
+                    idx = idx.wrapping_add(1)
+                }
+                if idx != answers { return 0 }
+                if changed == 0 { break }
+                pass = pass.wrapping_add(1)
+            }
+        }
+    }
+    count
+}
+
+pub fn dns_lookup(name: u64, family: u64, out: u64) -> u64 needs { K } {
+    if family != 2 && family != 10 { return 0 }
+    let mem = abi_malloc(8192)
+    if mem == 0 { return 0 }
+    let pkt = mem
+    let query = mem.wrapping_add(2048)
+    let target = mem.wrapping_add(4096)
+    let owner = mem.wrapping_add(4352)
+    let sa = mem.wrapping_add(4608)
+    let af = dn_server(mem.wrapping_add(4864), sa)
+    if af == 0 { let _ = abi_free(mem); return 0 }
+    dn_zero(query, 512)
+    let qlen = dn_name(name, target)
+    if qlen == 0 { let _ = abi_free(mem); return 0 }
+    let rnd = K.call(318, query, 2, 0, 0, 0, 0)
+    if rnd != 2 { let _ = abi_free(mem); return 0 }
+    dn_w16(query.wrapping_add(2), 256)
+    dn_w16(query.wrapping_add(4), 1)
+    let j: u64 = 0
+    while j < qlen {
+        K.put(query.wrapping_add(12).wrapping_add(j), K.get(target.wrapping_add(j)))
+        j = j.wrapping_add(1)
+    }
+    let qt: u64 = 1
+    if family == 10 { qt = 28 }
+    dn_w16(query.wrapping_add(12).wrapping_add(qlen), qt)
+    dn_w16(query.wrapping_add(14).wrapping_add(qlen), 1)
+    let fd = K.call(41, af, 524290, 0, 0, 0, 0)
+    if fd < 0 { let _ = abi_free(mem); return 0 }
+    let count: u64 = 0
+    let slen: u64 = 16
+    if af == 10 { slen = 28 }
+    let conn = K.call(42, fd.to_u64(), sa, slen, 0, 0, 0)
+    if conn == 0 {
+        let sent = K.call(44, fd.to_u64(), query, qlen.wrapping_add(16), 0, 0, 0)
+        if sent == qlen.wrapping_add(16).to_i64() {
+            writen(sa, fd.to_u64(), 4)
+            writen(sa.wrapping_add(4), 1, 2)
+            writen(sa.wrapping_add(6), 0, 2)
+            let ready = K.call(7, sa, 1, 1500, 0, 0, 0)
+            if ready > 0 && (readn(sa.wrapping_add(6), 2) & 1) != 0 {
+                let got = K.call(45, fd.to_u64(), pkt, 2048, 64, 0, 0)
+                if got >= 12 {
+                    let size = got.to_u64()
+                    count = dn_reply(pkt, size, query, target, owner, qt, out)
+                }
+            }
+        }
+    }
+    let _ = K.call(3, fd.to_u64(), 0, 0, 0, 0, 0)
+    let _ = abi_free(mem)
+    count
+}

@@ -1,0 +1,55 @@
+namespace brt_memory
+
+linear struct TestResource { value: u64 }
+
+test "pending request returns a linear resource after matching completion" {
+    let (r, key) = PendingRequest.start(move TestResource { value: 42u64 })
+    assert r.matches(key)
+    assert !r.cancel_requested()
+    match PendingRequest.finish(move r, move key) {
+        .Ok(value) => { let TestResource { value: n } = move value; assert n == 42u64 },
+        .Err(pair) => {
+            let (r, k) = move pair
+            let TestResource { .. } = PendingRequest.finish_matched(move r, move k)
+            assert false
+        },
+    }
+}
+
+test "cancel records intent and wrong key leaves both requests recoverable" {
+    let (a, ka) = PendingRequest.start(11u64)
+    let (b, kb) = PendingRequest.start(22u64)
+    a.request_cancel()
+    assert a.cancel_requested()
+    assert !a.matches(kb)
+    let result = PendingRequest.finish(move a, move kb)
+    match move result {
+        .Ok(_) => { let _ = PendingRequest.finish_matched(move b, move ka); assert false },
+        .Err(pair) => {
+            let (a, kb) = move pair
+            assert a.cancel_requested()
+            assert PendingRequest.finish_matched(move a, move ka) == 11u64
+            assert PendingRequest.finish_matched(move b, move kb) == 22u64
+        },
+    }
+}
+
+test "requesting cancellation twice holds the final slot until completion" {
+    let p = BufferPool.new(1, 32, 32) ?? fail std.NotFound {}
+    defer BufferPool.release(move p)
+    let buf = p.acquire() ?? fail std.NotFound {}
+    assert buf.write(0, b"record")
+    let (request, key) = PendingRequest.start(move buf)
+    request.request_cancel()
+    request.request_cancel()
+    assert request.cancel_requested() && p.live() == 1
+    match p.acquire() {
+        .None => (),
+        .Some(unexpected) => { PinnedBuffer.release(move unexpected); assert false },
+    }
+    let done = PendingRequest.finish_matched(move request, move key)
+    assert done.view_of()[0] == 114u8 && p.live() == 1
+    PinnedBuffer.release(move done)
+    assert p.live() == 0
+}
+

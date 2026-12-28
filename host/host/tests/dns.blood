@@ -1,0 +1,66 @@
+namespace bfhost;
+
+priv fn dnt_packet(p: u64, q: u64, target: u64, typ: u64) needs { K } {
+    dn_zero(p, 128)
+    dn_zero(q, 16)
+    dn_zero(target, 256)
+    dn_w16(p.wrapping_add(2), 0x8180)
+    dn_w16(p.wrapping_add(4), 1)
+    dn_w16(p.wrapping_add(6), 1)
+    K.put(p.wrapping_add(12), 1)
+    K.put(p.wrapping_add(13), 97)
+    dn_w16(p.wrapping_add(15), typ)
+    dn_w16(p.wrapping_add(17), 1)
+    dn_w16(p.wrapping_add(19), 0xc00c)
+    dn_w16(p.wrapping_add(21), typ)
+    dn_w16(p.wrapping_add(23), 1)
+    K.put(target, 1)
+    K.put(target.wrapping_add(1), 97)
+}
+
+pub fn abi_bf_dnscheck() -> u64 needs { K } {
+    let m = abi_malloc(2048)
+    if m == 0 { return 90 }
+    let p = m
+    let q = m.wrapping_add(256)
+    let t = m.wrapping_add(512)
+    let o = m.wrapping_add(768)
+    let out = m.wrapping_add(1024)
+    let result: u64 = 0
+    dnt_packet(p, q, t, 1)
+    dn_w16(p.wrapping_add(29), 4)
+    K.put(p.wrapping_add(31), 127)
+    K.put(p.wrapping_add(34), 1)
+    if dn_reply(p, 35, q, t, o, 1, out) != 1 || K.get(out) != 127 || K.get(out.wrapping_add(3)) != 1 { result = 91 }
+    if result == 0 && dn_reply(p, 34, q, t, o, 1, out) != 0 { result = 92 }
+    K.put(p.wrapping_add(13), 65)
+    if result == 0 && dn_reply(p, 35, q, t, o, 1, out) != 1 { result = 93 }
+    K.put(p.wrapping_add(13), 98)
+    if result == 0 && dn_reply(p, 35, q, t, o, 1, out) != 0 { result = 94 }
+    dnt_packet(p, q, t, 28)
+    dn_w16(p.wrapping_add(29), 16)
+    K.put(p.wrapping_add(46), 1)
+    if result == 0 && (dn_reply(p, 47, q, t, o, 28, out) != 1 || K.get(out.wrapping_add(15)) != 1) { result = 95 }
+    dnt_packet(p, q, t, 1)
+    dn_w16(p.wrapping_add(6), 2)
+    dn_w16(p.wrapping_add(21), 5)
+    dn_w16(p.wrapping_add(29), 3)
+    K.put(p.wrapping_add(31), 1)
+    K.put(p.wrapping_add(32), 98)
+    dn_w16(p.wrapping_add(34), 0xc01f)
+    dn_w16(p.wrapping_add(36), 1)
+    dn_w16(p.wrapping_add(38), 1)
+    dn_w16(p.wrapping_add(44), 4)
+    K.put(p.wrapping_add(46), 42)
+    if result == 0 && (dn_reply(p, 50, q, t, o, 1, out) != 1 || K.get(out) != 42) { result = 96 }
+    dnt_packet(p, q, t, 1)
+    dn_w16(p.wrapping_add(29), 4)
+    dn_w16(p.wrapping_add(19), 0xc013)
+    if result == 0 && dn_reply(p, 35, q, t, o, 1, out) != 0 { result = 97 }
+    dnt_packet(p, q, t, 1)
+    dn_w16(p.wrapping_add(29), 4)
+    dn_w16(p, 1)
+    if result == 0 && dn_reply(p, 35, q, t, o, 1, out) != 0 { result = 98 }
+    let _ = abi_free(m)
+    result
+}

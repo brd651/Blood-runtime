@@ -1,0 +1,40 @@
+namespace brt_memory
+
+/// Correlation token for a single request. The submitting adapter must retain
+/// it until it has independently observed terminal completion from the OS.
+pub linear struct CompletionKey { priv id: u64 }
+
+/// Owns a resource while an external operation may still be using it. Put
+/// address-sensitive data in a PinnedBox or PinnedBuffer before calling start.
+pub linear struct PendingRequest<T> {
+    priv id: u64,
+    priv resource: T,
+    priv cancelled: bool
+}
+
+/// Seal a resource and issue the adapter its matching correlation token.
+pub fn PendingRequest.start<T: ?Discard>(move resource: T) -> (PendingRequest<T>, CompletionKey) {
+    let id = std.sync.next_unique_id()
+    (PendingRequest<T> { id, resource: move resource, cancelled: false }, CompletionKey { id })
+}
+
+/// Records intent only. The operation may still be using the resource.
+pub fn PendingRequest.request_cancel<T: ?Discard>(mut r: PendingRequest<T>) { r.cancelled = true }
+pub fn PendingRequest.cancel_requested<T: ?Discard>(r: PendingRequest<T>) -> bool { r.cancelled }
+pub fn PendingRequest.matches<T: ?Discard>(r: PendingRequest<T>, key: CompletionKey) -> bool { r.id == key.id }
+
+/// For adapters that keep each key with its request. Traps on a mismatched key.
+/// The adapter must observe terminal completion before calling this function.
+pub fn PendingRequest.finish_matched<T: ?Discard>(move r: PendingRequest<T>, move key: CompletionKey) -> T {
+    assert r.matches(key)
+    let PendingRequest { resource, .. } = move r
+    let CompletionKey { .. } = move key
+    move resource
+}
+
+/// Recover the resource after the adapter has observed terminal completion.
+/// A key proves correlation only. On mismatch both owners are returned.
+pub fn PendingRequest.finish<T: ?Discard>(move r: PendingRequest<T>, move key: CompletionKey) -> Result<T, (PendingRequest<T>, CompletionKey)> {
+    if !r.matches(key) { return .Err((move r, move key)) }
+    .Ok(PendingRequest.finish_matched(move r, move key))
+}

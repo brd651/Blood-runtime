@@ -1,0 +1,4 @@
+namespace bfhost
+
+// Build an IR library without initializing the hosted entry point.
+pub fn main() -> u8 { 0 }

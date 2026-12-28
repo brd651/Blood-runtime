@@ -1,0 +1,59 @@
+namespace boundary
+
+// Atomic<u64> is an eight-byte interior-mutable cell. Only the bridge
+// defined in boundary.sh can supply an aligned borrowed cell from host storage.
+pub fn bf_cas(cell: Atomic<u64>, expected: u64, desired: u64) -> u64 {
+    let (before, won) = cell.compare_exchange(expected,desired,.SeqCst,.SeqCst)
+    before
+}
+pub fn bf_acquire(cell: Atomic<u64>) -> u64 {
+    cell.load(.Acquire)
+}
+pub fn bf_release(cell: Atomic<u64>, value: u64) -> u64 {
+    cell.store(value,.Release)
+    0
+}
+pub fn bf_tid(cell: Atomic<u32>) -> u64 {
+    cell.load(.Acquire).to_u64()
+}
+
+// Callback signatures used by the Linux process and worker adapters.
+pub extern service Foreign {
+    @indirect fn worker(address: u64, arg: u64) -> u64
+    @indirect fn destroy(address: u64, arg: u64)
+    @indirect fn hook(address: u64)
+}
+pub fn bf_invoke(address: u64, arg: u64) -> u64 needs { Foreign } {
+    Foreign.worker(address,arg)
+}
+pub fn bf_destroy(address: u64, arg: u64) -> u64 needs { Foreign } {
+    Foreign.destroy(address,arg)
+    0
+}
+pub fn bf_hook(address: u64) -> u64 needs { Foreign } {
+    Foreign.hook(address)
+    0
+}
+
+// Keep the specialized functions reachable when emitting compiler IR.
+// This root and its unimplemented probe symbol are never linked.
+pub extern service Roots { fn pick() -> u64 = "bf_pick" }
+pub fn main() -> u8 {
+    provide { Roots } {
+        let n = Roots.pick()
+        let cell = Atomic.new(n)
+        let tid = Atomic.new(n.to_u32())
+        if n == 1 { return bf_cas(cell,n,n).to_u8() }
+        if n == 2 { return bf_acquire(cell).to_u8() }
+        if n == 3 { return bf_release(cell,n).to_u8() }
+        if n == 4 { return bf_tid(tid).to_u8() }
+        provide { std.Unsafe } {
+            provide { Foreign } {
+                if n == 5 { return bf_invoke(n,n).to_u8() }
+                if n == 6 { return bf_destroy(n,n).to_u8() }
+                if n == 7 { return bf_hook(n).to_u8() }
+                0
+            }
+        }
+    }
+}

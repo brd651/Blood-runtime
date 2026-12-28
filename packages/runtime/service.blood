@@ -1,0 +1,200 @@
+namespace blood_runtime
+
+// One coordinator owns this ledger. Workers receive a Ticket with their
+// input and return it with the disposition of the operation.
+@derive(Copy)
+pub struct Config {
+    pub run_id: u64,
+    pub requested: u64,
+    pub workers: u64,
+    pub max_jobs: u64,
+    pub max_bytes: u64,
+    pub grace_ns: u64,
+    pub retries: u64 = 0,
+}
+
+@derive(Copy, std.Eq)
+pub enum Phase { Running, Draining, Cancelling, Stopped }
+
+@derive(Copy, std.Eq)
+pub enum Refusal { Closed, JobLimit, ByteLimit, TooLarge, Exhausted }
+
+@derive(Copy, std.Eq)
+pub enum Outcome { Completed, Failed, Cancelled, Unknown }
+
+@derive(Copy)
+pub struct Ticket {
+    priv run_id: u64,
+    priv slot: u64,
+    priv serial: u64,
+}
+
+@derive(Copy)
+priv struct Job {
+    serial: u64,
+    bytes: u64,
+    retries_left: u64,
+}
+
+@derive(Copy, std.Json)
+pub struct Stats {
+    pub accepted: u64 = 0,
+    pub rejected: u64 = 0,
+    pub dropped: u64 = 0,
+    pub retries: u64 = 0,
+    pub completed: u64 = 0,
+    pub failed: u64 = 0,
+    pub cancelled: u64 = 0,
+    pub unknown: u64 = 0,
+    pub active: u64 = 0,
+    pub active_bytes: u64 = 0,
+    pub peak_jobs: u64 = 0,
+    pub peak_bytes: u64 = 0,
+    pub queued: u64 = 0,
+    pub queued_bytes: u64 = 0,
+    pub peak_queued: u64 = 0,
+    pub peak_queued_bytes: u64 = 0,
+    pub timed_out: bool = false,
+}
+
+pub struct Service {
+    priv config: Config,
+    priv reason: str,
+    priv state: Phase = .Running,
+    priv stop_at: Deadline = Deadline { at_ns: 0 },
+    priv jobs: Vec<Job> = [],
+    priv free: Vec<u64> = [],
+    priv serial: u64 = 0,
+    priv stats: Stats = Stats {},
+}
+
+// The caller assigns unique run IDs and decides whether a reduced plan
+// is acceptable. A zero-worker plan must be handled before startup.
+pub fn start(config: Config, move reason: str) -> Option<Service> {
+    if config.workers == 0 || config.workers > config.requested ||
+        config.max_jobs == 0 || config.max_bytes == 0 { return .None }
+    .Some(Service { config, reason: move reason })
+}
+
+pub fn Service.phase(s: Service) -> Phase { s.state }
+pub fn Service.snapshot(s: Service) -> Stats { s.stats }
+
+pub fn Service.admit(mut s: Service, bytes: u64, safe_to_repeat: bool) -> Ticket fails { Refusal } {
+    let refused: Option<Refusal> = if !(s.state is .Running) { .Some(.Closed) }
+        else if bytes > s.config.max_bytes { .Some(.TooLarge) }
+        else if s.stats.active >= s.config.max_jobs { .Some(.JobLimit) }
+        else if bytes > s.config.max_bytes - s.stats.active_bytes { .Some(.ByteLimit) }
+        else if s.serial == std.u64.MAX { .Some(.Exhausted) }
+        else { .None }
+    if refused is .Some(why) {
+        s.stats.rejected = saturating_sum(s.stats.rejected, 1)
+        fail why
+    }
+    s.serial += 1
+    let job = Job { serial: s.serial, bytes, retries_left: if safe_to_repeat { s.config.retries } else { 0 } }
+    let index = s.jobs.len()
+    if (try s.free.pop()) is .Ok(slot) {
+        index = slot
+        s.jobs[slot] = job
+    } else { s.jobs.push(job) }
+    s.stats.accepted += 1
+    s.stats.active += 1
+    s.stats.active_bytes += bytes
+    s.stats.peak_jobs = std.num.max(s.stats.peak_jobs, s.stats.active)
+    s.stats.peak_bytes = std.num.max(s.stats.peak_bytes, s.stats.active_bytes)
+    Ticket { run_id: s.config.run_id, slot: index, serial: s.serial }
+}
+
+priv fn live(s: Service, t: Ticket) -> bool {
+    t.run_id == s.config.run_id && t.slot < s.jobs.len() &&
+        t.serial != 0 && s.jobs[t.slot].serial == t.serial
+}
+
+// Only retry a confirmed unsuccessful attempt. Rotate the serial so its
+// delayed duplicate completion can never finish a later attempt.
+pub fn Service.retry(mut s: Service, t: Ticket) -> Option<Ticket> {
+    if !(s.state is .Running) || !live(s,t) || s.serial == std.u64.MAX ||
+        s.jobs[t.slot].retries_left == 0 { return .None }
+    s.serial += 1
+    s.jobs[t.slot].serial = s.serial
+    s.jobs[t.slot].retries_left -= 1
+    s.stats.retries += 1
+    .Some(Ticket { run_id: s.config.run_id, slot: t.slot, serial: s.serial })
+}
+
+pub fn Service.finish(mut s: Service, t: Ticket, result: Outcome) -> bool {
+    if !live(s,t) { return false }
+    s.stats.active_bytes -= s.jobs[t.slot].bytes
+    s.stats.active -= 1
+    s.jobs[t.slot].serial = 0
+    s.free.push(t.slot)
+    match result {
+        .Completed => { s.stats.completed += 1 },
+        .Failed => { s.stats.failed += 1 },
+        .Cancelled => { s.stats.cancelled += 1 },
+        .Unknown => { s.stats.unknown += 1 },
+    }
+    // A reader may ask for a report before the coordinator samples
+    // its queue again. Never show more waiting jobs than live tickets.
+    s.stats.queued = std.num.min(s.stats.queued, s.stats.active)
+    s.stats.queued_bytes = std.num.min(s.stats.queued_bytes, s.stats.active_bytes)
+    if s.stats.active == 0 && !(s.state is .Running) { s.state = .Stopped }
+    true
+}
+
+// An admitted queued job remains active until explicitly finished.
+pub fn Service.observe_queue(mut s: Service, count: u64, bytes: u64, drops_total: u64) -> bool {
+    if count > s.stats.active || bytes > s.stats.active_bytes ||
+        (count == 0 && bytes != 0) || drops_total < s.stats.dropped { return false }
+    s.stats.queued = count
+    s.stats.queued_bytes = bytes
+    s.stats.peak_queued = std.num.max(s.stats.peak_queued, count)
+    s.stats.peak_queued_bytes = std.num.max(s.stats.peak_queued_bytes, bytes)
+    s.stats.dropped = drops_total
+    true
+}
+
+// The coordinator closes producers, then polls and forwards a cancellation
+// request. No timeout frees live resources or pretends an operation ended.
+pub fn Service.tick(mut s: Service, now_ns: u64) -> Phase {
+    if s.state is .Draining && s.stop_at.remaining(now_ns) == 0 {
+        s.state = .Cancelling
+        s.stats.timed_out = true
+    }
+    s.state
+}
+
+pub fn Service.stop(mut s: Service, now_ns: u64) -> Phase {
+    if s.state is .Running {
+        s.stop_at = after(now_ns, s.config.grace_ns)
+        s.state = if s.stats.active == 0 { .Stopped } else { .Draining }
+    }
+    s.tick(now_ns)
+}
+
+@derive(std.Json)
+pub struct Report {
+    pub run_id: u64,
+    pub requested_workers: u64,
+    pub workers: u64,
+    pub reason: str,
+    pub phase: str,
+    pub stats: Stats,
+}
+
+pub fn Service.report(s: Service) -> Report {
+    let phase = match s.state {
+        .Running => "running", .Draining => "draining",
+        .Cancelling => "cancelling", .Stopped => "stopped",
+    }
+    Report { run_id: s.config.run_id, requested_workers: s.config.requested,
+        workers: s.config.workers, reason: s.reason.clone(), phase, stats: s.stats }
+}
+
+// Use this instead of tick when the coordinator owns a shared cancellation
+// source. The phase remains Cancelling until all outcomes are accounted for.
+pub fn Service.poll_shutdown(mut s: Service, now_ns: u64, source: std.tasks.CancelSource) -> Phase {
+    let state = s.tick(now_ns)
+    if state is .Cancelling { source.cancel() }
+    state
+}

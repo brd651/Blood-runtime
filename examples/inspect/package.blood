@@ -1,0 +1,11 @@
+Package {
+    name: "inspect_runtime"
+    version: "0.1.0"
+    entry: "inspect_runtime.main"
+    caps: [.Stdio, .Fs, .Scheduler]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "brt_system", source: .Path { path: "../../packages/system" }, caps: [.Fs], allow_ffi: true },
+        Dep { name: "brt_workers", source: .Path { path: "../../packages/workers" }, caps: [.Scheduler] }
+    ]
+}

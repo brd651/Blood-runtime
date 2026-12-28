@@ -1,0 +1,47 @@
+namespace bfhost
+
+pub fn abi_bf_testdtor(p: u64) -> u64 needs { K } {
+    if abi_pthread_getspecific(readn(p,4)) == 0 {
+        K.store(p+32,123)
+    }
+    0
+}
+
+pub fn abi_bf_threadtest(p: u64) -> u64 needs { K } {
+    let key = readn(p,4)
+    if K.selfptr() == K.load(p+8) || readn(abi___errno_location(),4) != 0 { return 1 }
+    if abi_pthread_getspecific(key) != 0 { return 2 }
+    if abi_pthread_setspecific(key,p) != 0 { return 3 }
+    seterr(17)
+    p+99
+}
+
+pub fn abi_bf_tests(worker: u64, dtor: u64) -> u64 needs { K } {
+    let r = abi_bf_conformance()
+    if r != 0 { return r }
+    r = abi_bf_resolution()
+    if r != 0 { return r }
+    r = abi_bf_dnscheck()
+    if r != 0 { return r }
+    r = abi_bf_alloccheck()
+    if r != 0 { return r }
+    let p = abi_calloc(1,128)
+    if p == 0 { return 150 }
+    if abi_pthread_key_create(p,dtor) != 0 { return 151 }
+    let key = readn(p,4)
+    K.store(p+8,K.selfptr())
+    if abi_pthread_setspecific(key,19) != 0 { return 152 }
+    if abi_pthread_attr_init(p+48) != 0 { return 153 }
+    if abi_pthread_attr_setstacksize(p+48,8192) != 22 { return 154 }
+    if abi_pthread_attr_setstacksize(p+48,262144) != 0 { return 155 }
+    if abi_pthread_attr_setguardsize(p+48,8192) != 0 { return 156 }
+    seterr(29)
+    if abi_pthread_create(p+16,p+48,worker,p) != 0 { return 157 }
+    if abi_pthread_join(K.load(p+16),p+24) != 0 { return 158 }
+    if K.load(p+24) != p+99 || K.load(p+32) != 123 { return 159 }
+    if abi_pthread_getspecific(key) != 19 || readn(abi___errno_location(),4) != 29 { return 160 }
+    let _ = abi_pthread_setspecific(key,0)
+    let _ = abi_pthread_attr_destroy(p+48)
+    let _ = abi_free(p)
+    0
+}

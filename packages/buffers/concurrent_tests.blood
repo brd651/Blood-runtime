@@ -1,0 +1,59 @@
+namespace brt_buffers
+
+test "concurrent producers drain a bounded queue" {
+    provide { std.tasks.PoolTasks } {
+        let q = match Queue.new(4, 8) { .Some(x) => x, .None => fail std.NotFound {} }
+        defer Queue.release(move q)
+        let (_, total) = all {
+            {
+                let producer = Queue.share(q)
+                defer Queue.release(move producer)
+                for i in 0..500 {
+                    while producer.try_push(Entry { value: i, bytes: 2 }) is .Full {
+                        std.tasks.sleep(std.time.nanos(100000)) catch { _ => {} }
+                    }
+                }
+                producer.close()
+                0u64
+            },
+            {
+                let consumer = Queue.share(q)
+                defer Queue.release(move consumer)
+                let sum = 0u64
+                while true {
+                    match consumer.pop() {
+                        .Some(e) => { sum += e.value },
+                        .None => {
+                            let state = consumer.stats()
+                            if state.closed && state.items == 0 { break }
+                            std.tasks.sleep(std.time.nanos(100000)) catch { _ => {} }
+                        }
+                    }
+                }
+                sum
+            }
+        }
+        assert total == 124750
+    }
+}
+
+test "wait operations preserve ownership on timeout, close and cancellation" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live } {
+        let q = Queue.new(1, 4) ?? fail std.NotFound {}
+        defer Queue.release(move q)
+        let source = std.tasks.CancelSource.new()
+        defer std.tasks.CancelSource.close(move source)
+        let token = source.token()
+        let e = Entry { value: 42, bytes: 4 }
+        assert q.pop_until(0, token) is .Timeout
+        assert q.push_until(e, 0, token) is .Accepted
+        assert q.push_until(e, std.sys.Clock.now() + 1000000, token) is .Timeout
+        q.close()
+        assert q.push_until(e, std.u64.MAX, token) is .Closed
+        assert q.pop_until(0, token) is .Item { entry: Entry { value: 42, bytes: 4 } }
+        assert q.pop_until(std.u64.MAX, token) is .Closed
+        source.cancel()
+        assert q.pop_until(std.u64.MAX, token) is .Cancelled
+        assert q.push_until(e, std.u64.MAX, token) is .Cancelled
+    }
+}

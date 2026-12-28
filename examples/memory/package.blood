@@ -1,0 +1,7 @@
+Package {
+    name: "memory_demo"
+    version: "0.1.0"
+    entry: "memory_demo.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "brt_memory", source: .Path { path: "../../packages/memory" }, caps: [] }]
+}
