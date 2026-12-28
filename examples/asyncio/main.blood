@@ -1,0 +1,104 @@
+namespace asyncio_demo
+
+priv fn exercise(mut q: brt_asyncio.Queue, fd: i32) -> bool
+    needs { brt_asyncio.Linux, std.Unsafe } {
+    let a = q.write(fd,0,b"hello") catch { _ => return false }
+    let b = q.write(fd,5,b"world") catch { _ => return false }
+    let got_a = false
+    let got_b = false
+    while q.pending() > 0 {
+        let c = q.poll(true) catch { _ => return false }
+        if c is .Some(done) {
+            if done.result != 5 { return false }
+            if done.id == a && !got_a { got_a = true }
+            else if done.id == b && !got_b { got_b = true }
+            else { return false }
+        } else { return false }
+    }
+    let r = q.read(fd,0,10) catch { _ => return false }
+    let c = q.poll(true) catch { _ => return false }
+    if c is .Some(done) {
+        return got_a && got_b && done.id == r && done.result == 10 && std.bytes.eq(done.data.view_of(),b"helloworld")
+    }
+    false
+}
+
+priv fn stress(mut q: brt_asyncio.Queue, fd: i32) -> bool
+    needs { brt_asyncio.Linux, std.Unsafe } {
+    for round in 0u64..32u64 {
+        let ids = [0u64; 32]
+        let seen = [false; 32]
+        for i in 0u64..32u64 {
+            let payload = [i.to_u8(), round.to_u8()]
+            ids[i] = q.write(fd,i*2,payload) catch { _ => return false }
+            // Submission must own a copy after the caller changes its buffer.
+            payload[0] = 255
+        }
+        for _ in 0u64..32u64 {
+            let c = q.poll(true) catch { _ => return false }
+            if c is .Some(done) {
+                let found = false
+                for i in 0u64..32u64 {
+                    if ids[i] == done.id {
+                        if seen[i] || done.result != 2 || !std.bytes.eq(done.data.view_of(),[i.to_u8(),round.to_u8()]) { return false }
+                        seen[i] = true
+                        found = true
+                        break
+                    }
+                }
+                if !found { return false }
+            } else { return false }
+        }
+        let read_id = q.read(fd,0,64) catch { _ => return false }
+        let c = q.poll(true) catch { _ => return false }
+        if c is .Some(done) {
+            if done.id != read_id || done.result != 64 { return false }
+            let bytes = done.data.view_of()
+            for i in 0u64..32u64 {
+                if bytes[i*2] != i.to_u8() || bytes[i*2+1] != round.to_u8() { return false }
+            }
+        } else { return false }
+        let cancel = q.write(fd,4096,[round.to_u8()]) catch { _ => return false }
+        let _ = q.cancel(cancel)
+        let c = q.poll(true) catch { _ => return false }
+        if c is .Some(done) {
+            if done.id != cancel || (done.result != 1 && done.result != -125) { return false }
+        } else { return false }
+    }
+    // The anonymous file has a hole before the final cancellation write.
+    let eof = q.read(fd,8192,16) catch { _ => return false }
+    let c = q.poll(true) catch { _ => return false }
+    if c is .Some(done) {
+        if done.id != eof || done.result != 0 || done.data.len() != 0 { return false }
+    } else { return false }
+    let bad = q.write(2147483647,0,b"x") catch { _ => return false }
+    let c = q.poll(true) catch { _ => return false }
+    if c is .Some(done) { return done.id == bad && done.result == -9 }
+    false
+}
+
+pub fn main() -> u8 {
+    provide { brt_asyncio.Linux, std.Unsafe, std.sys.Env.Snapshot } {
+        let args = std.os.args()
+        let strict = false
+        let heavy = false
+        for arg in args {
+            if arg == "--ring" || arg == "--ring-strict" { strict = true }
+            else if arg == "--stress" { heavy = true }
+            else { return 2 }
+        }
+        let fd = brt_asyncio.Linux.call(319,c"brt-async-demo".as_ptr(),1,0,0,0,0)
+        if fd < 0 { return 3 }
+        let q = brt_asyncio.Queue.open(if heavy { 32 } else { 4 },!strict) catch {
+            e => {
+                let _ = brt_asyncio.Linux.call(3,fd.to_u64(),0,0,0,0,0)
+                if e is .Os { code: 1 } || e is .Os { code: 13 } || e is .Os { code: 38 } || e is .Os { code: 95 } { return 77 }
+                return 4
+            }
+        }
+        let valid = if heavy { stress(mut q,fd.to_i32()) } else { exercise(mut q,fd.to_i32()) }
+        let closed = (try q.close()).is_ok()
+        let _ = brt_asyncio.Linux.call(3,fd.to_u64(),0,0,0,0,0)
+        if valid && closed { 0 } else { 5 }
+    }
+}

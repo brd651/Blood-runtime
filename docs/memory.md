@@ -47,10 +47,26 @@ Sizes range from 1 through 2,147,483,647 bytes. Pools accept 1 through 1,048,576
 3. Wait for the original operation to finish. If the result is uncertain, retain the request and key and continue draining. A successful late write can win the cancellation race.
 4. Use `request.matches(key)` to correlate out-of-order results. `PendingRequest.finish(move request, move key)` returns `Ok(resource)` or `Err((request, key))` so a mistaken pairing loses neither owner. `finish_matched` returns the resource directly and traps on a mismatched key.
 
-The [native consumer](../tests/memory_native/check.blood) passes the original data address into [a real POSIX write](../tests/memory_native/write.c). The test keeps one C control block, waits for the result and collects it once. It verifies the bytes in an anonymous file or confirms cancellation. A separate check moves 1,024 paired allocations through a growing vector. [Compiler checks](../tests/memory_rejections.py) exercise private fields, invalid borrows, forgotten owners, forged keys and repeated use.
+The [native consumer](../tests/memory_native/check.blood) runs a Blood worker
+thread that waits on a pipe before writing the original buffer to an anonymous
+file. The submitting thread retains the sealed request and completion key until
+the worker joins. Tests verify completed writes, cancellation before the write,
+and a write that completes after cancellation was requested. They verify the
+file contents, pool exhaustion while the request is pending, and address
+stability after completion. A separate check moves 1,024 paired allocations
+through a growing vector. The address probe uses the standard memset ABI with
+a zero byte count. The harness uses Blood code and existing Linux ABI functions
+without C sources or additional libraries. [Compiler checks](../tests/memory_rejections.py)
+exercise private fields, invalid borrows, forgotten owners, forged keys and
+repeated use.
+
+The worker implements asynchronous submission with a dedicated thread and a
+gate. The cancellation test exercises the adapter's cooperative cancellation
+decision. It does not qualify POSIX AIO or kernel cancellation behavior.
+
 
 ## Guarantee and limits
 
 The handle can move while its private allocation stays in place. The library exposes no way to take the boxed value, resize the bytes or reopen a pending resource without its key. This is a library contract tested on these Blood builds. It covers the outer allocation. It does not freeze nested handles, make arbitrary stack variables immovable, lock physical pages or extend the lifetime of foreign pointers automatically. `PendingRequest<T>` holds `T` by value, so wrap address-sensitive data first.
 
-Blood's `std.Pinned` controls thread affinity. For `std.sys.Uring.push_send`, continue transferring the `Bytes` allocation directly to the ring and reclaim it at terminal completion. The package provides no zero-copy conversion of a pooled buffer into that API. The POSIX test is a single-operation consumer example. Production adapters must also handle submission errors, partial progress, shutdown and retries.
+Blood's `std.Pinned` controls thread affinity. For `std.sys.Uring.push_send`, continue transferring the `Bytes` allocation directly to the ring and reclaim it at terminal completion. The package provides no zero-copy conversion of a pooled buffer into that API. The threaded test is a single-operation consumer example. Production adapters must also handle submission errors, partial progress, shutdown and retries.

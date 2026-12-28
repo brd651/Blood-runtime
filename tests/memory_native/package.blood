@@ -1,10 +1,9 @@
 Package {
     name: "memory_native",
     entry: "memory_native.main",
-    caps: [],
+    caps: [.Scheduler],
     ffi: Ffi {
-        symbols: ["probe_word", "probe_byte", "probe_submit", "probe_cancel", "probe_reap"]
-        linux: Link { c_sources: ["observe.c", "write.c"], libs: ["rt"] }
+        symbols: ["memset", "memfd_create", "pwrite", "pread", "close", "pipe2", "read", "write"]
     },
     deps: [Dep { name: "brt_memory", source: .Path { path: "../../packages/memory" } }]
 }

@@ -1,0 +1,7 @@
+Package {
+    name: "asyncio_demo"
+    entry: "asyncio_demo.main"
+    caps: [.Env]
+    ffi: Ffi {}
+    deps: [Dep { name: "brt_asyncio", source: .Path { path: "../../packages/asyncio" }, allow_ffi: true }]
+}

@@ -1,0 +1,324 @@
+namespace brt_asyncio
+
+pub extern service Linux {
+    fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall"
+    fn alloc(n: u64, size: u64) -> u64 = "calloc"
+    fn free(p: u64) = "free"
+    fn errno() -> u64 = "__errno_location"
+}
+
+pub enum Error { Invalid, Busy, Os { code: i32 }, Protocol, Closed }
+priv fn err() -> Error needs { Linux, std.Unsafe } {
+    Error.Os { code: std.ffi.Ptr.from_raw<i32>(Linux.errno()).read() }
+}
+priv fn word(p: u64) -> u32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u32>(p).read() }
+// Linux x86-64 only. Naturally aligned 32-bit accesses are single-copy
+// atomic on this target. SeqCst fences constrain compiler reordering and
+// provide hardware ordering around these shared mapping accesses.
+priv fn acquire(p: u64) -> u32 needs { std.Unsafe } { let v = word(p); std.sync.fence(.SeqCst); v }
+priv fn release(p: u64, v: u32) needs { std.Unsafe } { std.sync.fence(.SeqCst); put(p,v) }
+priv fn put(p: u64, v: u32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(p).write(v) }
+priv fn wide(p: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(p).write(v) }
+priv fn addrmap(fd: u64, size: u64, offset: u64) -> u64 needs { Linux } {
+    Linux.call(9,0,size,3,1,fd,offset).to_u64()
+}
+priv fn unmap(p: u64, size: u64) needs { Linux } { let _ = Linux.call(11,p,size,0,0,0,0) }
+priv fn closefd(fd: u64) needs { Linux } { let _ = Linux.call(3,fd,0,0,0,0,0) }
+
+pub enum Backend { Ring, Blocking }
+pub struct Completion { pub id: u64, pub result: i64, pub data: std.bytes.Bytes }
+/// Single-owner ring. Requests retain their own copied payload until the
+/// original completion is consumed. No SQPOLL thread is enabled.
+pub linear struct Queue {
+    priv fd: u64, priv sq: u64, priv cq: u64, priv sqes: u64,
+    priv sqsize: u64, priv cqsize: u64, priv esize: u64,
+    priv sqhead: u64, priv sqtail: u64, priv sqmask: u64, priv array: u64,
+    priv cqhead: u64, priv cqtail: u64, priv cqmask: u64, priv cqes: u64,
+    priv entries: u32, priv next: u64, priv slots: u64, priv capacity: u32,
+    priv active: u32, priv controls: u32, priv ring: bool,
+}
+
+priv fn empty_queue(slots: u64, depth: u32) -> Queue {
+    Queue { fd: 0, sq: 0, cq: 0, sqes: 0, sqsize: 0, cqsize: 0, esize: 0,
+        sqhead: 0, sqtail: 0, sqmask: 0, array: 0, cqhead: 0, cqtail: 0, cqmask: 0, cqes: 0,
+        entries: 0, next: 1, slots, capacity: depth, active: 0, controls: 0, ring: false }
+}
+
+pub fn Queue.open(depth: u32, fallback: bool) -> Queue needs { Linux, std.Unsafe } fails { Error } {
+    if depth == 0 || depth > 256 { fail Error.Invalid }
+    let slots = Linux.alloc(depth.to_u64(),40)
+    if slots == 0 { fail err() }
+    let params = Linux.alloc(1,120)
+    if params == 0 { let e = err(); Linux.free(slots); fail e }
+    defer Linux.free(params)
+    let fd = Linux.call(425,depth.to_u64(),params,0,0,0,0)
+    if fd < 0 {
+        let e = err()
+        if fallback && (e is .Os { code: 1 } || e is .Os { code: 13 } || e is .Os { code: 38 } || e is .Os { code: 95 }) { return empty_queue(slots,depth) }
+        Linux.free(slots)
+        fail e
+    }
+    let sqn = word(params)
+    let cqn = word(params+4)
+    let ss = word(params+64).to_u64() + sqn.to_u64()*4
+    let cs = word(params+100).to_u64() + cqn.to_u64()*16
+    let single = (word(params+20) & 1) != 0
+    if single { ss = std.num.max(ss,cs); cs = ss }
+    let sq = addrmap(fd.to_u64(),ss,0)
+    let cq = sq
+    let es = sqn.to_u64()*64
+    let se = 0u64
+    if sq < 0xfffffffffffff001 {
+        if !single { cq = addrmap(fd.to_u64(),cs,0x8000000) }
+        if cq < 0xfffffffffffff001 { se = addrmap(fd.to_u64(),es,0x10000000) }
+    }
+    if sq >= 0xfffffffffffff001 || cq >= 0xfffffffffffff001 || se == 0 || se >= 0xfffffffffffff001 {
+        let e = err()
+        if sq < 0xfffffffffffff001 { unmap(sq,ss) }
+        if !single && cq < 0xfffffffffffff001 && cq != sq { unmap(cq,cs) }
+        closefd(fd.to_u64())
+        Linux.free(slots)
+        fail e
+    }
+    let q = empty_queue(slots,depth)
+    q.fd = fd.to_u64()
+    q.sq = sq
+    q.cq = cq
+    q.sqes = se
+    q.sqsize = ss
+    q.cqsize = if single { 0 } else { cs }
+    q.esize = es
+    q.sqhead = sq + word(params+40).to_u64()
+    q.sqtail = sq + word(params+44).to_u64()
+    q.sqmask = sq + word(params+48).to_u64()
+    q.array = sq + word(params+64).to_u64()
+    q.cqhead = cq + word(params+80).to_u64()
+    q.cqtail = cq + word(params+84).to_u64()
+    q.cqmask = cq + word(params+88).to_u64()
+    q.cqes = cq + word(params+100).to_u64()
+    q.entries = sqn
+    q.ring = true
+    move q
+}
+
+pub fn Queue.backend(q: Queue) -> Backend { if q.ring { .Ring } else { .Blocking } }
+pub fn Queue.pending(q: Queue) -> u32 { q.active }
+
+// Slot layout: id, owned payload pointer, result, state (1 pending, 2 done).
+priv fn slot(q: Queue, i: u32) -> u64 { q.slots + i.to_u64()*40 }
+priv fn get64(p: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(p).read() }
+
+// No SQPOLL is enabled and the queue has a single owner. If enter fails
+// before advancing SQ head, the just-published entry can be withdrawn.
+priv fn submit_one(q: Queue, previous: u32) needs { Linux, std.Unsafe } fails { Error } {
+    loop {
+        if acquire(q.sqhead) != previous { return }
+        let r = Linux.call(426,q.fd,1,0,0,0,0)
+        if acquire(q.sqhead) != previous { return }
+        if r < 0 {
+            let e = err()
+            if e is .Os { code: 4 } { continue }
+            release(q.sqtail,previous)
+            fail e
+        }
+        release(q.sqtail,previous)
+        fail Error.Protocol
+    }
+}
+
+/// Copies the payload. Caller may immediately reuse its input. File descriptor
+/// must remain open until completion. Offset is explicit for regular files.
+pub fn Queue.write(mut q: Queue, fd: i32, offset: u64, data: [u8]) -> u64 needs { Linux, std.Unsafe } fails { Error } {
+    q.submit(fd,offset,data,data.len(),false)?
+}
+/// Read at an explicit offset. Returned bytes are available in Completion.data.
+pub fn Queue.read(mut q: Queue, fd: i32, offset: u64, size: u64) -> u64 needs { Linux, std.Unsafe } fails { Error } {
+    q.submit(fd,offset,[],size,true)?
+}
+priv fn Queue.submit(mut q: Queue, fd: i32, offset: u64, data: [u8], size: u64, reading: bool) -> u64 needs { Linux, std.Unsafe } fails { Error } {
+    if fd < 0 || size > 1048576 || offset > 0x7fffffffffffffff || size > 0x7fffffffffffffff - offset { fail Error.Invalid }
+    if q.active >= q.capacity || q.next >= 0x7fffffffffffffff { fail Error.Busy }
+    let i = 0u32
+    while i < q.capacity && word(slot(q,i)+24) != 0 { i += 1 }
+    if i == q.capacity { fail Error.Busy }
+    let buf = Linux.alloc(1,std.num.max(1,size))
+    if buf == 0 { fail err() }
+    if !reading { for j in 0..data.len() { std.ffi.MutPtr.from_raw<u8>(buf+j).write(data[j]) } }
+    let id = q.next
+    q.next += 1
+    let s = slot(q,i)
+    wide(s,id)
+    wide(s+16,0)
+    wide(s+8,buf)
+    wide(s+32,size)
+    put(s+24,1)
+    q.active += 1
+    if !q.ring {
+        let r = Linux.call(if reading { 17 } else { 18 },fd.to_i64().to_u64(),buf,size,offset,0,0) // pwrite64
+        let result = if r < 0 { -std.ffi.Ptr.from_raw<i32>(Linux.errno()).read().to_i64() } else { r }
+        wide(s+16,result.to_u64())
+        put(s+24,2)
+        return id
+    }
+    let tail = acquire(q.sqtail)
+    if tail.wrapping_sub(acquire(q.sqhead)) >= q.entries {
+        Linux.free(buf)
+        put(s+24,0)
+        q.active -= 1
+        fail Error.Busy
+    }
+    let index = tail & word(q.sqmask)
+    let sqe = q.sqes + index.to_u64()*64
+    for j in 0u64..8u64 { wide(sqe+j*8,0) }
+    put(sqe,if reading { 22 } else { 23 }) // IORING_OP_READ / WRITE
+    put(sqe+4,fd.to_u32())
+    wide(sqe+8,offset)
+    wide(sqe+16,buf)
+    put(sqe+24,size.to_u32())
+    wide(sqe+32,id)
+    put(q.array+index.to_u64()*4,index)
+    release(q.sqtail,tail.wrapping_add(1))
+    // Submission can be interrupted. The published SQE remains owned by
+    // the ring and wait() retries submission before consuming completions.
+    match try submit_one(q,tail) {
+        .Ok(_) => (),
+        .Err(e) => {
+            Linux.free(buf)
+            put(s+24,0)
+            wide(s+16,0)
+            q.active -= 1
+            fail e
+        },
+    }
+    id
+}
+
+/// Request cancellation. A true result means the request was queued for
+/// cancellation, not that the original operation stopped. Always collect it.
+pub fn Queue.cancel(mut q: Queue, id: u64) -> bool needs { Linux, std.Unsafe } {
+    if id == 0 || q.controls >= q.capacity { return false }
+    let found = false
+    for i in 0u32..q.capacity {
+        let s = slot(q,i)
+        if word(s+24) == 1 && get64(s) == id && get64(s+16) == 0 { found = true }
+    }
+    if !found || !q.ring { return false }
+    let tail = acquire(q.sqtail)
+    if tail.wrapping_sub(acquire(q.sqhead)) >= q.entries { return false }
+    let index = tail & word(q.sqmask)
+    let sqe = q.sqes + index.to_u64()*64
+    for j in 0u64..8u64 { wide(sqe+j*8,0) }
+    put(sqe,14) // IORING_OP_ASYNC_CANCEL
+    wide(sqe+16,id)
+    // user_data zero identifies the cancellation control completion.
+    put(q.array+index.to_u64()*4,index)
+    release(q.sqtail,tail.wrapping_add(1))
+    for i in 0u32..q.capacity {
+        let s = slot(q,i)
+        if word(s+24) == 1 && get64(s) == id { wide(s+16,1) }
+    }
+    q.controls += 1
+    match try submit_one(q,tail) {
+        .Ok(_) => true,
+        .Err(_) => {
+            q.controls -= 1
+            for i in 0u32..q.capacity {
+                let s = slot(q,i)
+                if word(s+24) == 1 && get64(s) == id { wide(s+16,0) }
+            }
+            false
+        },
+    }
+}
+
+/// Poll or wait for one completion. Buffer ownership ends only here.
+pub fn Queue.poll(mut q: Queue, wait: bool) -> Option<Completion> needs { Linux, std.Unsafe } fails { Error } {
+    if q.active == 0 && q.controls == 0 { return .None }
+    while q.ring {
+        let head = acquire(q.cqhead)
+        while head == acquire(q.cqtail) {
+            let pending = acquire(q.sqtail).wrapping_sub(acquire(q.sqhead))
+            let r = Linux.call(426,q.fd,pending.to_u64(),if wait { 1u64 } else { 0u64 },if wait { 1u64 } else { 0u64 },0,0)
+            if r < 0 {
+                let e = err()
+                if e is .Os { code: 4 } { continue }
+                fail e
+            }
+            if !wait && head == acquire(q.cqtail) { return .None }
+        }
+        let c = q.cqes + (head & word(q.cqmask)).to_u64()*16
+        let id = get64(c)
+        let result = std.ffi.Ptr.from_raw<i32>(c+8).read().to_i64()
+        release(q.cqhead,head.wrapping_add(1))
+        if id == 0 {
+            if q.controls == 0 { fail Error.Protocol }
+            q.controls -= 1
+            if q.active == 0 && q.controls == 0 { return .None }
+            continue
+        }
+        let i = 0u32
+        while i < q.capacity {
+            let s = slot(q,i)
+            if word(s+24) == 1 && get64(s) == id {
+                wide(s+16,result.to_u64())
+                put(s+24,2)
+                break
+            }
+            i += 1
+        }
+        if i == q.capacity { fail Error.Protocol }
+        break
+    }
+    for i in 0u32..q.capacity {
+        let s = slot(q,i)
+        if word(s+24) == 2 {
+            let result = get64(s+16).to_i64()
+            let len = if result > 0 { std.num.min(result.to_u64(),get64(s+32)) } else { 0u64 }
+            let data = std.bytes.Bytes.zeroed(len)
+            for j in 0..len { data.set(j,std.ffi.Ptr.from_raw<u8>(get64(s+8)+j).read()) }
+            let completion = Completion { id: get64(s), result, data }
+            Linux.free(get64(s+8))
+            wide(s+16,0)
+            put(s+24,0)
+            q.active -= 1
+            return .Some(completion)
+        }
+    }
+    .None
+}
+
+/// Drain all original completions before unmapping or freeing payloads.
+pub fn Queue.close(move q: Queue) needs { Linux, std.Unsafe } fails { Error } {
+    let failure: Option<Error> = .None
+    while q.active != 0 || q.controls != 0 {
+        match try q.poll(true) {
+            .Ok(_) => (),
+            .Err(e) => { failure = .Some(e); break },
+        }
+    }
+    if q.ring {
+        unmap(q.sqes,q.esize)
+        if q.cqsize != 0 { unmap(q.cq,q.cqsize) }
+        unmap(q.sq,q.sqsize)
+        closefd(q.fd)
+    }
+    let Queue { slots, capacity, .. } = move q
+    // On an unexpected ring failure keep buffers alive until kernel teardown.
+    // Their allocation is intentionally retained if completion is uncertain.
+    if failure is .None {
+        for i in 0u32..capacity {
+            let s = slots + i.to_u64()*40
+            if word(s+24) != 0 { Linux.free(get64(s+8)) }
+        }
+        Linux.free(slots)
+    }
+    if failure is .Some(e) { fail e }
+}
+
+/// Explicit synchronous backend for testing or deployments without io_uring.
+pub fn Queue.blocking(depth: u32) -> Queue needs { Linux, std.Unsafe } fails { Error } {
+    if depth == 0 || depth > 256 { fail Error.Invalid }
+    let slots = Linux.alloc(depth.to_u64(),40)
+    if slots == 0 { fail err() }
+    empty_queue(slots,depth)
+}

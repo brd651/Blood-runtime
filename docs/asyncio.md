@@ -1,0 +1,57 @@
+# Asynchronous file I/O
+
+`brt_asyncio` provides a bounded, single-owner Linux x86-64 queue. It submits
+positioned reads and writes through io_uring when available. The optional
+blocking backend uses pread64 and pwrite64 and returns results through the
+same polling interface. Blocking submission can block the calling thread.
+
+## Use
+
+See [the self-checking example](../examples/asyncio/main.blood) and its
+[manifest](../examples/asyncio/package.blood). Provide `brt_asyncio.Linux` and
+`std.Unsafe` at the application boundary and grant the dependency FFI access.
+
+- `Queue.open(depth, allow_fallback)` accepts 1–256 slots. With fallback
+  disabled, setup errors are returned. Inspect `backend()` to identify the
+  selected backend. `Queue.blocking(depth)` explicitly selects blocking I/O.
+- `write(fd, offset, bytes)` copies the supplied bytes. `read(fd, offset, size)`
+  allocates a destination. Both return a unique request ID. Keep the descriptor
+  open and do not reuse its number until the original completion arrives.
+  The caller owns the descriptor throughout.
+- `poll(false)` checks for a completion. `poll(true)` waits when necessary.
+  Each completion contains its ID, signed result and owned data. A negative
+  result is a Linux errno. A positive result can be shorter than requested.
+  Data contains the completed bytes for either operation.
+- `cancel(id)` requests kernel cancellation where supported. False means no
+  control was queued. True means a cancellation was requested. The original
+  completion remains authoritative, and may report success even after a
+  cancellation request. The blocking backend cannot cancel completed writes.
+- `close(move queue)` drains original and cancellation completions before
+  releasing storage. It may wait indefinitely for a stuck operation. Keep
+  descriptors open until close returns. On unexpected ring errors the queue
+  retains uncertain allocations to avoid freeing memory still in use.
+
+The queue is intended for one owning thread. It supports positioned file I/O,
+not socket send/receive semantics. Each submission copies its input and each
+completion copies returned bytes. Each request is limited to 1 MiB. Memory use depends on the sizes of requests
+and outstanding completions. Bound application request sizes as well as depth.
+
+## Validation
+
+Run the native tests in `packages/asyncio`. The example performs two positioned
+writes and a read against an anonymous file. Run `asyncio_demo --ring` to
+require a real ring. Exit 0 means the real ring completed the exercise, 77 means
+the kernel or sandbox denied or lacks the facility, and other statuses indicate
+failure. A successful default run can use the blocking fallback.
+
+The implementation uses Linux ring layouts and sequentially consistent fences
+around naturally aligned 32-bit shared indices, with no SQPOLL mode. This
+relies on x86-64 single-copy aligned loads and stores. Clang 21 output
+contains 32-bit mov instructions and lock-or/mfence ordering instructions.
+The strict stress run passed on a host permitting io_uring. Cancellation
+races and error recovery still need sustained workload qualification.
+
+Run `asyncio_demo --stress` for 32 rounds of 32 concurrent requests, ID-based
+completion matching, copied-buffer lifetime checks, cancellation races, partial
+reads, EOF and a bad descriptor. Use `--ring --stress` or `--ring-strict --stress`
+to require the real kernel backend. Exit 77 indicates unavailable io_uring.

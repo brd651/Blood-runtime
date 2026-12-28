@@ -43,6 +43,8 @@ def inspect_elf(path, minimal):
             required += ['epoll_create1', 'epoll_ctl', 'epoll_wait', 'timerfd_create', 'timerfd_settime', 'eventfd']
         if name == 'offload_demo':
             required += ['sendmsg', 'recvmsg', 'setsockopt']
+        if name == 'asyncio_demo':
+            required += ['syscall']
         for method in required:
             require(re.search(r' [Tt] ' + method + '$', symbols, re.M), f'{name}: missing host {method}')
     require(re.search(r' [Tt] bf_syscall6$', symbols, re.M), f'{name}: missing Linux entry')

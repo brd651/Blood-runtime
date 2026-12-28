@@ -1,34 +1,68 @@
 namespace memory_native
 
-priv extern service Observe {
-    fn word(@ptr data: [u64]) -> u64 = "probe_word"
-    fn byte(@ptr data: [u8]) -> u64 = "probe_byte"
-    fn submit(data: [u8], expected_address: u64) -> i32 = "probe_submit"
-    fn cancel() -> i32 = "probe_cancel"
-    fn reap() -> i32 = "probe_reap"
+shareable extern service Observe {
+    fn word(@ptr data: [u64], value: i32, n: u64) -> u64 = "memset"
+    fn byte(@ptr data: [u8], value: i32, n: u64) -> u64 = "memset"
+    fn memfd(name: std.ffi.CStr, flags: u32) -> i32 = "memfd_create"
+    fn pwrite(fd: i32, data: u64, n: u64, offset: i64) -> i64 = "pwrite"
+    fn pread(fd: i32, @ptr mut data: [u8], n: u64, offset: i64) -> i64 = "pread"
+    fn close(fd: i32) -> i32 = "close"
+    fn pipe(@ptr mut data: [u8], flags: i32) -> i32 = "pipe2"
+    fn read(fd: i32, @ptr mut data: [u8], n: u64) -> i64 = "read"
+    fn write(fd: i32, @ptr data: [u8], n: u64) -> i64 = "write"
 }
 
-// The adapter keeps the completion key. Only reap establishes that the
-// original operation has terminated, including if cancellation lost the race.
+// The worker waits on a pipe before touching the borrowed address. The
+// submitting thread retains the sealed owner until join confirms completion.
+priv struct Job { fd: i32, gate: i32, address: u64, size: u64 }
+priv fn worker(move job: Job) -> i32 needs { Observe } {
+    let cmd = [0u8]
+    if Observe.read(job.gate, mut cmd, 1) != 1 { return -1 }
+    if cmd[0] == 0 { return 2 }
+    if Observe.pwrite(job.fd, job.address, job.size, 0) != job.size.to_i64() { return -1 }
+    1
+}
+
 priv fn check_write(pool: brt_memory.BufferPool, move buf: brt_memory.PinnedBuffer,
-                    cancel: bool) needs { Observe } {
-    let addr = Observe.byte(buf.view_of())
+                    cancel: bool, late_write: bool) needs { Observe, std.sys.Threads } {
+    let addr = Observe.byte(buf.view_of(), 0, 0)
     assert addr != 0u64 && pool.live() == 1u64
     assert buf.write(0u64, b"hello")
-    assert Observe.submit(buf.view_of(), addr) == 0
-    let (request, key) = brt_memory.PendingRequest.start(move buf)
-    if cancel {
-        request.request_cancel()
-        assert Observe.cancel() == 0
+    let fd = Observe.memfd(c"brt-memory-test", 1)
+    assert fd >= 0
+    let pipes = [0u8; 8]
+    assert Observe.pipe(mut pipes, 0x80000) == 0
+    let rd = std.bytes.load_u32_le(pipes, 0).to_i32()
+    let wr = std.bytes.load_u32_le(pipes, 4).to_i32()
+    let started = std.sys.Thread.spawn(Job { fd, gate: rd, address: addr, size: 32 },
+        std.sys.Thread.Options { name: .Some("memory-write"), stack_bytes: .None }, worker)
+    let thread = match move started {
+        .Ok(h) => move h,
+        .Err(_) => { brt_memory.PinnedBuffer.release(move buf); assert false; return },
     }
+    let (request, key) = brt_memory.PendingRequest.start(move buf)
+    if cancel { request.request_cancel() }
     match pool.acquire() {
         .None => (),
         .Some(unexpected) => { brt_memory.PinnedBuffer.release(move unexpected); assert false },
     }
-    let result = Observe.reap()
-    assert result == 1 || (cancel && result == 2)
+    let command = [if cancel && !late_write { 0u8 } else { 1u8 }]
+    assert Observe.write(wr, command, 1) == 1
+    let result = std.sys.Thread.join(move thread)
+    assert result == (if cancel && !late_write { 2 } else { 1 })
+    if result == 1 {
+        let actual = [0u8; 32]
+        let expected = [0u8; 32]
+        expected[0] = 104
+        expected[1] = 101
+        expected[2] = 108
+        expected[3] = 108
+        expected[4] = 111
+        assert Observe.pread(fd, mut actual, 32, 0) == 32 && actual == expected
+    }
+    assert Observe.close(rd) == 0 && Observe.close(wr) == 0 && Observe.close(fd) == 0
     let done = brt_memory.PendingRequest.finish_matched(move request, move key)
-    assert Observe.byte(done.view_of()) == addr
+    assert Observe.byte(done.view_of(), 0, 0) == addr
     brt_memory.PinnedBuffer.release(move done)
     assert pool.live() == 0
 }
@@ -51,8 +85,8 @@ priv fn check_moves() needs { Observe } {
     for i in 0u64..1024u64 {
         let .Some(bytes) = brt_memory.PinnedBuffer.new(64) else { break }
         let record = brt_memory.PinnedBox.new(i)
-        let record_addr = Observe.word(record.view_of())
-        let data_addr = Observe.byte(bytes.view_of())
+        let record_addr = Observe.word(record.view_of(), 0, 0)
+        let data_addr = Observe.byte(bytes.view_of(), 0, 0)
         assert record_addr != 0u64 && data_addr != 0u64
         let (request, key) = brt_memory.PendingRequest.start(Payload { record, bytes })
         queue.push_linear(Slot { request, key, record_addr, data_addr })
@@ -61,8 +95,8 @@ priv fn check_moves() needs { Observe } {
     Vec.drain_with<Slot>(move queue) { move item =>
         let Slot { request, key, record_addr, data_addr } = move item
         let Payload { record, bytes } = brt_memory.PendingRequest.finish_matched(move request, move key)
-        assert Observe.word(record.view_of()) == record_addr
-        assert Observe.byte(bytes.view_of()) == data_addr
+        assert Observe.word(record.view_of(), 0, 0) == record_addr
+        assert Observe.byte(bytes.view_of(), 0, 0) == data_addr
         assert record.view_of()[0] == index
         index += 1u64
         brt_memory.PinnedBox.release(move record)
@@ -72,16 +106,18 @@ priv fn check_moves() needs { Observe } {
 }
 
 pub fn main() -> u8 {
-    provide { Observe } {
+    provide { Observe, std.sys.Threads.Live } {
         check_moves()
         let .Some(pool) = brt_memory.BufferPool.new(1u64, 32u64, 32u64) else { return 1 }
         let .Some(buf) = pool.acquire() else { brt_memory.BufferPool.release(move pool); return 2 }
-        let addr = Observe.byte(buf.view_of())
-        check_write(pool, move buf, false)
+        let addr = Observe.byte(buf.view_of(), 0, 0)
+        check_write(pool, move buf, false, true)
         let .Some(next) = pool.acquire() else { brt_memory.BufferPool.release(move pool); return 3 }
-        assert Observe.byte(next.view_of()) == addr
+        assert Observe.byte(next.view_of(), 0, 0) == addr
         assert next.view_of()[0] == 0u8
-        check_write(pool, move next, true)
+        check_write(pool, move next, true, false)
+        let .Some(last) = pool.acquire() else { brt_memory.BufferPool.release(move pool); return 4 }
+        check_write(pool, move last, true, true)
         brt_memory.BufferPool.release(move pool)
         0
     }

@@ -1,0 +1,5 @@
+Package {
+    name: "brt_asyncio"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["syscall","calloc","free","__errno_location"] }
+}

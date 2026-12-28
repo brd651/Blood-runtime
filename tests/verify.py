@@ -14,7 +14,7 @@ from audit_link import audit, inspect_elf, inspect_map, require
 ROOT = Path(__file__).resolve().parents[1]
 DEMOS = ("inspect_runtime", "runtime_demo", "pipeline_demo", "threads_demo",
          "ipc_demo", "supervisor_demo", "recorder_demo", "memory_demo", "mmsg_demo")
-SELF_CHECKS = ("offload_demo", "events_demo",)
+SELF_CHECKS = ("asyncio_demo", "offload_demo", "events_demo",)
 DEMOS += SELF_CHECKS
 WIDTHS = (1, 4)
 
@@ -154,7 +154,7 @@ def memory_checks(blood, work):
         exe = work / ("memory_native_" + mode)
         run(blood, "build", "--" + mode, "memory_native.main", "-o", exe)
         run(exe, timeout=20)
-        print(f"PASS memory addresses, POSIX AIO write and cancellation ({mode})", flush=True)
+        print(f"PASS memory addresses, threaded writes and cooperative cancellation ({mode})", flush=True)
 
 
 def legacy():
