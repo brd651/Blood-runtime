@@ -14,7 +14,7 @@ from audit_link import audit, inspect_elf, inspect_map, require
 ROOT = Path(__file__).resolve().parents[1]
 DEMOS = ("inspect_runtime", "runtime_demo", "pipeline_demo", "threads_demo",
          "ipc_demo", "supervisor_demo", "recorder_demo", "memory_demo", "mmsg_demo")
-SELF_CHECKS = ("topology_demo", "atomic_demo", "asyncio_demo", "offload_demo", "events_demo",)
+SELF_CHECKS = ("scale_demo", "relay_demo", "profile_demo", "topology_demo", "atomic_demo", "asyncio_demo", "offload_demo", "events_demo",)
 DEMOS += SELF_CHECKS
 WIDTHS = (1, 4)
 

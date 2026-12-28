@@ -43,6 +43,10 @@ def inspect_elf(path, minimal):
             required += ['epoll_create1', 'epoll_ctl', 'epoll_wait', 'timerfd_create', 'timerfd_settime', 'eventfd']
         if name == 'offload_demo':
             required += ['sendmsg', 'recvmsg', 'setsockopt']
+        if name in ('relay_demo', 'scale_demo'):
+            required += ['epoll_create1', 'epoll_ctl', 'epoll_wait', 'eventfd']
+        if name == 'relay_demo':
+            required += ['sendmmsg', 'recvmmsg']
         if name == 'asyncio_demo':
             required += ['syscall']
         for method in required:

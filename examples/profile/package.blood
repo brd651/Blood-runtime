@@ -1,0 +1,7 @@
+Package {
+    name: "profile_demo"
+    entry: "profile_demo.main"
+    caps: [.Stdio, .Env, .Clock, .Scheduler]
+    ffi: Ffi {}
+    deps: [Dep { name: "brt_buffers", source: .Path { path: "../../packages/buffers" } }, Dep { name: "brt_metrics", source: .Path { path: "../../packages/metrics" } }]
+}

@@ -1,0 +1,90 @@
+namespace scale_demo
+
+priv fn exercise(mut poller: brt_events.Poller, wakes: [brt_events.Wake], rounds: u64, verbose: bool) -> u8
+    needs { brt_events.Native, std.Unsafe, std.os.Libc } {
+    let regs: Vec<brt_events.Registration> = []
+    for i in 0..wakes.len() {
+        let r = poller.add(wakes[i].fd(), brt_events.READ | brt_events.ONESHOT) catch { _ => return 1 }
+        regs.push(r)
+    }
+    let events: Vec<brt_events.Event> = []
+    let seen: Vec<u64> = []
+    seen.reserve(wakes.len())
+    for _ in 0..wakes.len() { seen.push(0) }
+    let hist = brt_metrics.Histogram.new()
+    let signals = 0u64
+    let delivered = 0u64
+    let errors = 0u64
+    let start = std.perf.now_ns()
+    if (poller.poll(0, mut events) catch { _ => return 1 }) != 0 { return 1 }
+    for round in 0..rounds {
+        for i in 0..wakes.len() {
+            wakes[i].signal() catch { _ => return 1 }
+            signals += 1
+        }
+        let stamp = std.perf.now_ns()
+        let count = 0u64
+        while count < wakes.len() {
+            let n = poller.poll(1000, mut events) catch { _ => return 1 }
+            if n == 0 { return 1 }
+            for j in 0..n {
+                let found = false
+                for i in 0..regs.len() {
+                    if regs[i] == events[j].registration {
+                        found = true
+                        if seen[i] == round + 1 || (events[j].flags & brt_events.READ) == 0 { errors += 1 }
+                        seen[i] = round + 1
+                        let value = wakes[i].drain() catch { _ => return 1 }
+                        if value != 1 { errors += 1 }
+                        poller.modify(regs[i], brt_events.READ | brt_events.ONESHOT) catch { _ => return 1 }
+                        count += 1
+                        delivered += 1
+                        break
+                    }
+                }
+                if !found { errors += 1; return 1 }
+            }
+        }
+        hist.record(std.perf.now_ns() - stamp)
+        if (poller.poll(0, mut events) catch { _ => return 1 }) != 0 { return 1 }
+    }
+    // Remove and reuse slots. Old registrations must stay invalid.
+    for i in 0..regs.len() {
+        poller.remove(regs[i]) catch { _ => return 1 }
+        if poller.current(regs[i]) { errors += 1 }
+    }
+    for i in 0..regs.len() {
+        let fresh = poller.add(wakes[i].fd(), brt_events.READ) catch { _ => return 1 }
+        if poller.current(regs[i]) || !poller.current(fresh) { errors += 1 }
+        poller.remove(fresh) catch { _ => return 1 }
+    }
+    let valid = errors == 0 && signals == delivered && delivered == wakes.len() * rounds
+    if verbose {
+        let elapsed = std.perf.now_ns() - start
+        let p95 = hist.percentile(95).unwrap_or(0)
+        std.os.print("{\"registered\":${wakes.len()},\"rounds\":${rounds},\"signals\":${signals},\"delivered\":${delivered},\"errors\":${errors},\"elapsed_ns\":${elapsed},\"round_p95_ns\":${p95},\"valid\":${if valid { "true" } else { "false" }}}\n") catch { _ => return 1 }
+    }
+    if valid { 0 } else { 1 }
+}
+
+pub fn main() -> u8 {
+ provide { brt_events.Native, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc } {
+    let args = std.os.args()
+    let stress = args.len() == 1 && args[0] == "--stress"
+    if args.len() != 0 && !stress { return 2 }
+    let target = if stress { 1024u64 } else { 16u64 }
+    let poller = brt_events.Poller.new(target) catch { _ => return 1 }
+    defer brt_events.Poller.close(move poller)
+    let wakes = Vec.new_linear<brt_events.Wake>()
+    for _ in 0..target {
+        match try brt_events.Wake.new() {
+            .Ok(w) => wakes.push_linear(move w),
+            .Err(_) => break,
+        }
+    }
+    let result = if wakes.len() < (if stress { 8 } else { 1 }) { 1u8 }
+        else { exercise(mut poller, wakes.view_linear(), if stress { 8 } else { 2 }, stress) }
+    Vec.drain_with<brt_events.Wake>(move wakes) { move w => brt_events.Wake.close(move w) }
+    result
+ }
+}

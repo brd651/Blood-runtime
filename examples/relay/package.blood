@@ -1,0 +1,11 @@
+Package {
+ name: "relay_demo"
+ entry: "relay_demo.main"
+ caps: [.Env, .Stdio]
+ ffi: Ffi {}
+ deps: [
+  Dep { name: "brt_events", source: .Path { path: "../../packages/events" }, allow_ffi: true },
+  Dep { name: "brt_io", source: .Path { path: "../../packages/io" }, allow_ffi: true },
+  Dep { name: "brt_metrics", source: .Path { path: "../../packages/metrics" } }
+ ]
+}
