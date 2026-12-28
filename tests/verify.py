@@ -14,7 +14,7 @@ from audit_link import audit, inspect_elf, inspect_map, require
 ROOT = Path(__file__).resolve().parents[1]
 DEMOS = ("inspect_runtime", "runtime_demo", "pipeline_demo", "threads_demo",
          "ipc_demo", "supervisor_demo", "recorder_demo", "memory_demo", "mmsg_demo")
-SELF_CHECKS = ("asyncio_demo", "offload_demo", "events_demo",)
+SELF_CHECKS = ("atomic_demo", "asyncio_demo", "offload_demo", "events_demo",)
 DEMOS += SELF_CHECKS
 WIDTHS = (1, 4)
 
@@ -187,6 +187,7 @@ def smoke():
         require(digest == evidence["sha256"], f"Digest mismatch for {name}")
     os.environ["BRT_WORK"] = str(kit)
     run(sys.executable, "host/tests/test_host_abi.py")
+    run(sys.executable, "host/tests/test_atomics.py")
     run(sys.executable, "host/test.py", kit / "bin/flowcount")
     exercise(kit / "bin")
 
@@ -201,6 +202,7 @@ def main(stage):
         run(blood, "test", "brt_io", "-k", "mmsg", "--engine", "native", threads=4)
         run("bash", "host/host.sh", work / "bfhost.o")
         run(sys.executable, "host/tests/test_host_abi.py")
+        run(sys.executable, "host/tests/test_atomics.py")
         run("bash", "host/test-host.sh")
         demo = work / "static" / "mmsg_demo"
         demo.parent.mkdir(exist_ok=True)
@@ -228,6 +230,7 @@ def main(stage):
         directory.mkdir(parents=True, exist_ok=True)
         run("bash", "host/host.sh", work / "bfhost.o")
         run(sys.executable, "host/tests/test_host_abi.py")
+        run(sys.executable, "host/tests/test_atomics.py")
         run(sys.executable, "host/tests/test_bootstrap.py")
         run("bash", "host/test-host.sh")
         run(sys.executable, "tests/test_math.py")

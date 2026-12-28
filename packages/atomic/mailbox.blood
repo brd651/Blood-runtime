@@ -1,0 +1,32 @@
+namespace brt_atomic
+
+// Shared mapping layout: aligned state word followed by an aligned payload.
+// Exactly one producer and one consumer may use a mailbox at a time.
+pub struct Mailbox { priv offset: u64 }
+
+pub fn Mailbox.at(pin: std.SharedRwPin, offset: u64) -> Option<Mailbox> {
+    if offset % 8 != 0 || offset > pin.len() || 16 > pin.len() - offset { return .None }
+    .Some(Mailbox { offset })
+}
+
+priv fn fits(m: Mailbox, pin: std.SharedRwPin) -> bool {
+    m.offset % 8 == 0 && m.offset <= pin.len() && 16 <= pin.len() - m.offset
+}
+// Initialize only before publishing the mapping to other participants.
+pub fn Mailbox.initialize(m: Mailbox, pin: std.SharedRwPin) -> bool {
+    if !fits(m, pin) { return false }
+    pin.store_u64_le(m.offset + 8, 0) && pin.store_u64_le(m.offset, 0)
+}
+pub fn Mailbox.try_send(m: Mailbox, pin: std.SharedRwPin, value: u64) -> bool {
+    if !fits(m, pin) { return false }
+    if pin.load_u64_le(m.offset) != 0 { return false }
+    if !pin.store_u64_le(m.offset + 8, value) { return false }
+    pin.store_u64_le(m.offset, 1)
+}
+pub fn Mailbox.try_receive(m: Mailbox, pin: std.SharedRwPin) -> Option<u64> {
+    if !fits(m, pin) { return .None }
+    if pin.load_u64_le(m.offset) != 1 { return .None }
+    let value = pin.load_u64_le(m.offset + 8)
+    if !pin.store_u64_le(m.offset, 0) { return .None }
+    .Some(value)
+}

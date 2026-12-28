@@ -1,0 +1,225 @@
+namespace brt_atomic
+
+test "queue capacity FIFO and wrap" {
+    let .Some(q) = Queue.new(2) else { assert false; return }
+    assert q.try_pop().is_none()
+    assert q.try_push(0) && q.try_push(42) && !q.try_push(7)
+    assert q.try_pop() is .Some(0)
+    assert q.try_push(7)
+    assert q.try_pop() is .Some(42)
+    assert q.try_pop() is .Some(7)
+    assert q.try_pop().is_none()
+    Queue.release(move q)
+}
+
+test "word operations return prior values" {
+    let w = Word.new(3)
+    assert w.add(4, .AcqRel) == 3
+    assert w.and(6, .SeqCst) == 7
+    assert w.or(1, .Release) == 6
+    let (old, won) = w.compare_exchange(7, 9, .AcqRel, .Acquire)
+    assert old == 7 && won
+    let (other, failed) = w.compare_exchange(7, 0, .AcqRel, .Acquire)
+    assert other == 9 && !failed
+    w.store(12, .Release)
+    assert w.load(.Acquire) == 12
+}
+
+test "concurrent producers publish every value" {
+    provide { std.tasks.PoolTasks } {
+        if std.tasks.Tasks.width() < 2 { return }
+        let .Some(q) = Queue.new(8) else { assert false; return }
+        scope {
+            let producer = fork {
+                for i in 0u64..2000u64 { while !q.try_push(i) {} }
+            }
+            for i in 0u64..2000u64 {
+                let value: Option<u64> = .None
+                while value.is_none() { value = q.try_pop() }
+                if value is .Some(v) { assert v == i } else { assert false }
+            }
+            std.tasks.Task.join_ok(move producer)
+        }
+        Queue.release(move q)
+    }
+}
+
+test "shared mailbox validates bounds and publishes" {
+    provide { std.os.Libc, std.sys.SystemFs } {
+        let dir = std.os.temp_dir("/tmp", "brt-mailbox")?
+        defer { let _ = (try std.os.remove_all(dir)).ok() }
+        let fd = std.sys.Fs.open(std.path.join(dir, "map"), std.sys.OpenHow.ReadWriteCreate)?
+        defer std.sys.close_quiet(move fd)
+        assert std.sys.Fs.write_at(fd, 0, [0u8; 32])? == 32
+        let a = std.sys.mmap_shm_rw_fd(fd)?
+        defer { let _ = (try std.SharedReadWriteMap.close(move a)).ok() }
+        let b = std.sys.mmap_shm_rw_fd(fd)?
+        defer { let _ = (try std.SharedReadWriteMap.close(move b)).ok() }
+        let .Some(p) = a.handle().try_pin() else { assert false; return }
+        defer std.SharedRwPin.release(move p)
+        let .Some(q) = b.handle().try_pin() else { assert false; return }
+        defer std.SharedRwPin.release(move q)
+        assert Mailbox.at(p, 1).is_none() && Mailbox.at(p, 24).is_none()
+        let .Some(m) = Mailbox.at(p, 16) else { assert false; return }
+        assert m.initialize(p)
+        assert m.try_receive(q).is_none()
+        assert m.try_send(p, 42) && !m.try_send(p, 99)
+        assert m.try_receive(q) is .Some(42)
+        assert m.try_receive(q).is_none()
+    }
+}
+
+priv struct Seen { w0: std.sync.Atomic<u64>, w1: std.sync.Atomic<u64>, w2: std.sync.Atomic<u64>, w3: std.sync.Atomic<u64>, w4: std.sync.Atomic<u64>, w5: std.sync.Atomic<u64>, w6: std.sync.Atomic<u64>, w7: std.sync.Atomic<u64>, w8: std.sync.Atomic<u64>, w9: std.sync.Atomic<u64>, w10: std.sync.Atomic<u64>, w11: std.sync.Atomic<u64>, w12: std.sync.Atomic<u64>, w13: std.sync.Atomic<u64>, w14: std.sync.Atomic<u64>, w15: std.sync.Atomic<u64>, w16: std.sync.Atomic<u64>, w17: std.sync.Atomic<u64>, w18: std.sync.Atomic<u64>, w19: std.sync.Atomic<u64>, w20: std.sync.Atomic<u64>, w21: std.sync.Atomic<u64>, w22: std.sync.Atomic<u64>, w23: std.sync.Atomic<u64>, w24: std.sync.Atomic<u64>, w25: std.sync.Atomic<u64>, w26: std.sync.Atomic<u64>, w27: std.sync.Atomic<u64>, w28: std.sync.Atomic<u64>, w29: std.sync.Atomic<u64>, w30: std.sync.Atomic<u64>, w31: std.sync.Atomic<u64> }
+priv fn mark(s: Seen, id: u64) -> bool {
+    if id >= 2000 { return false }
+    let bit = 1u64 << (id & 63)
+    let previous = match id / 64 {
+        0 => s.w0.fetch_or(bit, .Relaxed),
+        1 => s.w1.fetch_or(bit, .Relaxed),
+        2 => s.w2.fetch_or(bit, .Relaxed),
+        3 => s.w3.fetch_or(bit, .Relaxed),
+        4 => s.w4.fetch_or(bit, .Relaxed),
+        5 => s.w5.fetch_or(bit, .Relaxed),
+        6 => s.w6.fetch_or(bit, .Relaxed),
+        7 => s.w7.fetch_or(bit, .Relaxed),
+        8 => s.w8.fetch_or(bit, .Relaxed),
+        9 => s.w9.fetch_or(bit, .Relaxed),
+        10 => s.w10.fetch_or(bit, .Relaxed),
+        11 => s.w11.fetch_or(bit, .Relaxed),
+        12 => s.w12.fetch_or(bit, .Relaxed),
+        13 => s.w13.fetch_or(bit, .Relaxed),
+        14 => s.w14.fetch_or(bit, .Relaxed),
+        15 => s.w15.fetch_or(bit, .Relaxed),
+        16 => s.w16.fetch_or(bit, .Relaxed),
+        17 => s.w17.fetch_or(bit, .Relaxed),
+        18 => s.w18.fetch_or(bit, .Relaxed),
+        19 => s.w19.fetch_or(bit, .Relaxed),
+        20 => s.w20.fetch_or(bit, .Relaxed),
+        21 => s.w21.fetch_or(bit, .Relaxed),
+        22 => s.w22.fetch_or(bit, .Relaxed),
+        23 => s.w23.fetch_or(bit, .Relaxed),
+        24 => s.w24.fetch_or(bit, .Relaxed),
+        25 => s.w25.fetch_or(bit, .Relaxed),
+        26 => s.w26.fetch_or(bit, .Relaxed),
+        27 => s.w27.fetch_or(bit, .Relaxed),
+        28 => s.w28.fetch_or(bit, .Relaxed),
+        29 => s.w29.fetch_or(bit, .Relaxed),
+        30 => s.w30.fetch_or(bit, .Relaxed),
+        31 => s.w31.fetch_or(bit, .Relaxed),
+        _ => return false,
+    }
+    (previous & bit) == 0
+}
+
+test "multiple producers and consumers account for all IDs" {
+    provide { std.tasks.PoolTasks } {
+        if std.tasks.Tasks.width() < 4 { return }
+        let .Some(q) = MultiQueue.new(8) else { assert false; return }
+        let seen = Seen { w0: std.sync.Atomic.new<u64>(0), w1: std.sync.Atomic.new<u64>(0), w2: std.sync.Atomic.new<u64>(0), w3: std.sync.Atomic.new<u64>(0), w4: std.sync.Atomic.new<u64>(0), w5: std.sync.Atomic.new<u64>(0), w6: std.sync.Atomic.new<u64>(0), w7: std.sync.Atomic.new<u64>(0), w8: std.sync.Atomic.new<u64>(0), w9: std.sync.Atomic.new<u64>(0), w10: std.sync.Atomic.new<u64>(0), w11: std.sync.Atomic.new<u64>(0), w12: std.sync.Atomic.new<u64>(0), w13: std.sync.Atomic.new<u64>(0), w14: std.sync.Atomic.new<u64>(0), w15: std.sync.Atomic.new<u64>(0), w16: std.sync.Atomic.new<u64>(0), w17: std.sync.Atomic.new<u64>(0), w18: std.sync.Atomic.new<u64>(0), w19: std.sync.Atomic.new<u64>(0), w20: std.sync.Atomic.new<u64>(0), w21: std.sync.Atomic.new<u64>(0), w22: std.sync.Atomic.new<u64>(0), w23: std.sync.Atomic.new<u64>(0), w24: std.sync.Atomic.new<u64>(0), w25: std.sync.Atomic.new<u64>(0), w26: std.sync.Atomic.new<u64>(0), w27: std.sync.Atomic.new<u64>(0), w28: std.sync.Atomic.new<u64>(0), w29: std.sync.Atomic.new<u64>(0), w30: std.sync.Atomic.new<u64>(0), w31: std.sync.Atomic.new<u64>(0) }
+        let count = std.sync.Atomic.new<u64>(0)
+        let sum = std.sync.Atomic.new<u64>(0)
+        let squares = std.sync.Atomic.new<u64>(0)
+        scope {
+            let p = fork {
+                for i in 0u64..1000u64 { while !q.try_push(i) {} }
+            }
+            let p2 = fork {
+                for i in 1000u64..2000u64 { while !q.try_push(i) {} }
+            }
+            let c = fork {
+                while count.load(.Acquire) < 2000 {
+                    if q.try_pop() is .Some(v) {
+                        assert mark(seen, v)
+                    sum.fetch_add(v, .Relaxed)
+                        squares.fetch_add(v * v, .Relaxed)
+                        count.fetch_add(1, .Release)
+                    }
+                }
+            }
+            while count.load(.Acquire) < 2000 {
+                if q.try_pop() is .Some(v) {
+                    assert mark(seen, v)
+                    sum.fetch_add(v, .Relaxed)
+                    squares.fetch_add(v * v, .Relaxed)
+                    count.fetch_add(1, .Release)
+                }
+            }
+            std.tasks.Task.join_ok(move p)
+            std.tasks.Task.join_ok(move p2)
+            std.tasks.Task.join_ok(move c)
+        }
+        assert count.load(.Acquire) == 2000
+        assert sum.load(.Acquire) == 1999000
+        assert squares.load(.Acquire) == 2664667000
+        MultiQueue.release(move q)
+    }
+}
+
+test "shared queue wraps at 1024 and 4096 slots" {
+    provide { std.os.Libc, std.sys.SystemFs } {
+        let dir = std.os.temp_dir("/tmp", "brt-shared-queue")?
+        defer { let _ = (try std.os.remove_all(dir)).ok() }
+        let fd = std.sys.Fs.open(std.path.join(dir, "map"), std.sys.OpenHow.ReadWriteCreate)?
+        defer std.sys.close_quiet(move fd)
+        assert std.sys.Fs.write_at(fd, 0, [0u8; 32792])? == 32792
+        let a = std.sys.mmap_shm_rw_fd(fd)?
+        defer { let _ = (try std.SharedReadWriteMap.close(move a)).ok() }
+        let b = std.sys.mmap_shm_rw_fd(fd)?
+        defer { let _ = (try std.SharedReadWriteMap.close(move b)).ok() }
+        let .Some(p) = a.handle().try_pin() else { assert false; return }
+        defer std.SharedRwPin.release(move p)
+        let .Some(r) = b.handle().try_pin() else { assert false; return }
+        defer std.SharedRwPin.release(move r)
+        for cap in [1024u64, 4096u64] {
+            let .Some(q) = SharedQueue.at(p, 0, cap) else { assert false; return }
+            assert q.initialize(p)
+            for round in 0u64..3u64 {
+                for i in 0..cap { assert q.try_push(p, round * cap + i) }
+                assert !q.try_push(p, 999)
+                for i in 0..cap {
+                    if q.try_pop(r) is .Some(v) { assert v == round * cap + i } else { assert false }
+                }
+                assert q.try_pop(r).is_none()
+            }
+        }
+    }
+}
+
+test "shared queue publishes across two workers" {
+    provide { std.os.Libc, std.sys.SystemFs, std.tasks.PoolTasks } {
+        if std.tasks.Tasks.width() < 2 { return }
+        let dir = std.os.temp_dir("/tmp", "brt-shared-workers")?
+        defer { let _ = (try std.os.remove_all(dir)).ok() }
+        let fd = std.sys.Fs.open(std.path.join(dir, "map"), std.sys.OpenHow.ReadWriteCreate)?
+        defer std.sys.close_quiet(move fd)
+        assert std.sys.Fs.write_at(fd, 0, [0u8; 8216])? == 8216
+        let a = std.sys.mmap_shm_rw_fd(fd)?
+        defer { let _ = (try std.SharedReadWriteMap.close(move a)).ok() }
+        let b = std.sys.mmap_shm_rw_fd(fd)?
+        defer { let _ = (try std.SharedReadWriteMap.close(move b)).ok() }
+        let .Some(p) = a.handle().try_pin() else { assert false; return }
+        defer std.SharedRwPin.release(move p)
+        let .Some(r) = b.handle().try_pin() else { assert false; return }
+        defer std.SharedRwPin.release(move r)
+        let .Some(q) = SharedQueue.at(p, 0, 1024) else { assert false; return }
+        assert q.initialize(p)
+        let handle = a.handle()
+        scope {
+            let producer = fork {
+                match move handle.try_pin() {
+                    .Some(writer) => {
+                        for i in 0u64..10000u64 { while !q.try_push(writer, i) {} }
+                        std.SharedRwPin.release(move writer)
+                    },
+                    .None => assert false,
+                }
+            }
+            for i in 0u64..10000u64 {
+                let v: Option<u64> = .None
+                while v.is_none() { v = q.try_pop(r) }
+                if v is .Some(value) { assert value == i } else { assert false }
+            }
+            std.tasks.Task.join_ok(move producer)
+        }
+    }
+}

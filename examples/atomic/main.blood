@@ -1,0 +1,11 @@
+namespace atomic_demo
+
+pub fn main() -> u8 {
+    let .Some(q) = brt_atomic.Queue.new(4) else { return 1 }
+    let ok = q.try_push(42) && q.try_push(7)
+    let first = q.try_pop()
+    let second = q.try_pop()
+    let empty = q.try_pop().is_none()
+    brt_atomic.Queue.release(move q)
+    if ok && first is .Some(42) && second is .Some(7) && empty { 0 } else { 2 }
+}

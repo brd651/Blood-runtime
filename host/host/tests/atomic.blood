@@ -1,0 +1,23 @@
+namespace bfhost
+
+pub fn check_atomic() -> u64 needs { K } {
+    let p = abi_calloc(1,32)
+    if p == 0 { return 250 }
+    if abi___atomic_store_1(p,0x1234,0) != 0 || abi___atomic_load_1(p,0) != 52 { return 251 }
+    if abi___atomic_store_1(p,0x56,3) != 0 || abi___atomic_load_1(p,2) != 0x56 { return 252 }
+    if abi___atomic_store_1(p,0x78,5) != 0 || abi___atomic_load_1(p,5) != 0x78 { return 253 }
+    if abi___atomic_store_2(p,0x1234,0) != 0 || abi___atomic_load_2(p,0) != 4660 { return 255 }
+    if abi___atomic_store_2(p,0x56,3) != 0 || abi___atomic_load_2(p,2) != 0x56 { return 254 }
+    if abi___atomic_store_2(p,0x78,5) != 0 || abi___atomic_load_2(p,5) != 0x78 { return 257 }
+    if abi___atomic_load_2(p+1,0) != 0xffffffffffffffff || readn(abi___errno_location(),4) != 22 { return 258 }
+    if abi___atomic_store_4(p,0x1234,0) != 0 || abi___atomic_load_4(p,0) != 4660 { return 259 }
+    if abi___atomic_store_4(p,0x56,3) != 0 || abi___atomic_load_4(p,2) != 0x56 { return 260 }
+    if abi___atomic_store_4(p,0x78,5) != 0 || abi___atomic_load_4(p,5) != 0x78 { return 261 }
+    if abi___atomic_load_4(p+1,0) != 0xffffffffffffffff || readn(abi___errno_location(),4) != 22 { return 262 }
+    if abi___atomic_store_8(p,0x1234,0) != 0 || abi___atomic_load_8(p,0) != 4660 { return 263 }
+    if abi___atomic_store_8(p,0x56,3) != 0 || abi___atomic_load_8(p,2) != 0x56 { return 264 }
+    if abi___atomic_store_8(p,0x78,5) != 0 || abi___atomic_load_8(p,5) != 0x78 { return 265 }
+    if abi___atomic_load_8(p+1,0) != 0xffffffffffffffff || readn(abi___errno_location(),4) != 22 { return 266 }
+    let _ = abi_free(p)
+    0
+}

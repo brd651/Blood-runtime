@@ -17,6 +17,50 @@ pub fn bf_tid(cell: Atomic<u32>) -> u64 {
     cell.load(.Acquire).to_u64()
 }
 
+pub fn bf_load1(cell: Atomic<u8>, order: u64) -> u64 {
+    if order == 0 { return cell.load(.Relaxed).to_u64() }
+    if order == 1 || order == 2 { return cell.load(.Acquire).to_u64() }
+    cell.load(.SeqCst).to_u64()
+}
+pub fn bf_store1(cell: Atomic<u8>, value: u64, order: u64) -> u64 {
+    if order == 0 { cell.store(value.to_u8(),.Relaxed) }
+    else if order == 3 { cell.store(value.to_u8(),.Release) }
+    else { cell.store(value.to_u8(),.SeqCst) }
+    0
+}
+pub fn bf_load2(cell: Atomic<u16>, order: u64) -> u64 {
+    if order == 0 { return cell.load(.Relaxed).to_u64() }
+    if order == 1 || order == 2 { return cell.load(.Acquire).to_u64() }
+    cell.load(.SeqCst).to_u64()
+}
+pub fn bf_store2(cell: Atomic<u16>, value: u64, order: u64) -> u64 {
+    if order == 0 { cell.store(value.to_u16(),.Relaxed) }
+    else if order == 3 { cell.store(value.to_u16(),.Release) }
+    else { cell.store(value.to_u16(),.SeqCst) }
+    0
+}
+pub fn bf_load4(cell: Atomic<u32>, order: u64) -> u64 {
+    if order == 0 { return cell.load(.Relaxed).to_u64() }
+    if order == 1 || order == 2 { return cell.load(.Acquire).to_u64() }
+    cell.load(.SeqCst).to_u64()
+}
+pub fn bf_store4(cell: Atomic<u32>, value: u64, order: u64) -> u64 {
+    if order == 0 { cell.store(value.to_u32(),.Relaxed) }
+    else if order == 3 { cell.store(value.to_u32(),.Release) }
+    else { cell.store(value.to_u32(),.SeqCst) }
+    0
+}
+pub fn bf_load8(cell: Atomic<u64>, order: u64) -> u64 {
+    if order == 0 { return cell.load(.Relaxed) }
+    if order == 1 || order == 2 { return cell.load(.Acquire) }
+    cell.load(.SeqCst)
+}
+pub fn bf_store8(cell: Atomic<u64>, value: u64, order: u64) -> u64 {
+    if order == 0 { cell.store(value,.Relaxed) }
+    else if order == 3 { cell.store(value,.Release) }
+    else { cell.store(value,.SeqCst) }
+    0
+}
 // Callback signatures used by the Linux process and worker adapters.
 pub extern service Foreign {
     @indirect fn worker(address: u64, arg: u64) -> u64
@@ -43,6 +87,18 @@ pub fn main() -> u8 {
         let n = Roots.pick()
         let cell = Atomic.new(n)
         let tid = Atomic.new(n.to_u32())
+        let c1 = Atomic.new(n.to_u8())
+        if n == 11 { return bf_load1(c1,n).to_u8() }
+        if n == 21 { return bf_store1(c1,n,n).to_u8() }
+        let c2 = Atomic.new(n.to_u16())
+        if n == 12 { return bf_load2(c2,n).to_u8() }
+        if n == 22 { return bf_store2(c2,n,n).to_u8() }
+        let c4 = Atomic.new(n.to_u32())
+        if n == 14 { return bf_load4(c4,n).to_u8() }
+        if n == 24 { return bf_store4(c4,n,n).to_u8() }
+        let c8 = Atomic.new(n)
+        if n == 18 { return bf_load8(c8,n).to_u8() }
+        if n == 28 { return bf_store8(c8,n,n).to_u8() }
         if n == 1 { return bf_cas(cell,n,n).to_u8() }
         if n == 2 { return bf_acquire(cell).to_u8() }
         if n == 3 { return bf_release(cell,n).to_u8() }

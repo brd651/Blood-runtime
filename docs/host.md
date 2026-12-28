@@ -14,7 +14,7 @@ cd /path/to/application
 bash /path/to/blood-runtime/host/build-hosted.sh "$PWD/app-static"
 ~~~
 
-The wrapper builds the application in its current directory and writes its linker map to BRT_WORK/linkmaps using the output basename. BRT_WORK defaults to .work beside the host directory. Use distinct work directories for concurrent builds or identical output basenames. The wrapper rejects unexpected -l libraries. It deliberately does not provide libcrypto or libatomic. Keep ordinary builds for applications that require them. The build uses stock compiler output with checked adaptations to seven functions. Compiler upgrades require reviewing the emitted code.
+The wrapper builds the application in its current directory and writes its linker map to BRT_WORK/linkmaps using the output basename. BRT_WORK defaults to .work beside the host directory. Use distinct work directories for concurrent builds or identical output basenames. The wrapper rejects unexpected -l libraries. The audited link uses neither libcrypto nor libatomic. The build uses stock compiler output with checked adaptations to fifteen functions. Compiler upgrades require reviewing the emitted code.
 
 For the minimal path, run host/build.sh with an output filename and optionally a source directory and namespace. The default builds the included line counter. The source directory must include a package manifest and main function. See host/test_runtime.sh and host/test.py for examples.
 
@@ -26,6 +26,10 @@ bash /path/to/blood-runtime/host/test_runtime.sh
 ~~~
 
 Host conformance covers startup, allocation, atomics, thread isolation, destructors, signals, descriptors, networking and DNS. Additional tests cover address formatting, affinity failure and current-thread naming. Link maps and executable checks should also run for each consumer.
+
+## Atomic loads and stores
+
+The host implements the eight Linux ABI symbols for atomic loads and stores at widths 1, 2, 4 and 8 bytes. Blood generates the operations and their memory orderings. The build checks the generated signatures and instructions before adapting the calling convention. Sequentially consistent stores use exchange. The caller must supply a valid, naturally aligned address in ordinary memory. The interface is a subset of the compiler atomic ABI. See [the queue guide](atomic.md) for the higher-level API.
 
 ## Linux batch socket calls
 
@@ -39,7 +43,7 @@ The conformance test sends one datagram split across two vectors, exercises the 
 
 This host implements the subset of the Linux and libc ABI required by supported applications. Dynamic loading is unavailable. DNS supports a limited resolver and does not implement full NSS. Thread-specific keys are bounded to 256. pthread_setname_np supports the calling thread and returns ENOTSUP for another thread. inet_ntop handles IPv4 and compressed IPv6. IPv4-mapped and IPv4-compatible IPv6 addresses use dotted decimal. Invalid families return EAFNOSUPPORT and short buffers return ENOSPC without changing the destination. External ABI callers must supply valid pointers and Linux x86-64 structures. Host functions translate kernel errors to errno where the libc interface requires it. The minimal syscall path returns negative kernel errors directly.
 
-Hardware memory and device atomics require their own aligned access and ordering tests. Keep the existing libatomic implementation until qualified. The host is experimental for additional programs. Test startup, output parity and failure behavior on each target before adopting it.
+Hardware memory and device atomics require their own aligned access and ordering tests. Qualify each driver independently before changing its atomic implementation. The host is experimental for additional programs. Test startup, output parity and failure behavior on each target before adopting it.
 
 The bootstrap regression test requires an existing host object at BRT_WORK/bfhost.o.
 

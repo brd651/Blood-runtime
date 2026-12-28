@@ -1,0 +1,4 @@
+Package {
+    name: "atomic_demo", entry: "atomic_demo.main", caps: [], ffi: Ffi {}
+    deps: [Dep { name: "brt_atomic", source: .Path { path: "../../packages/atomic" }, allow_ffi: true }]
+}

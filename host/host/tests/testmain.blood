@@ -9,6 +9,8 @@ pub extern service TestRefs {
 pub fn abi_bf_testmain(argc: u64, argv: u64, env: u64) -> u64 needs { K, TestRefs, ActionSys } {
     if argc != 1 || argv == 0 || K.load(argv) == 0 || K.load(argv+8) != 0 { return 194 }
     if env != argv+16 || K.load(K.environment().raw()) != env { return 195 }
+    let atomic_status = check_atomic()
+    if atomic_status != 0 { return atomic_status }
     let a = check_cells()
     if a != 0 { return a }
     a = check_linux_extra()

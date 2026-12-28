@@ -1,0 +1,65 @@
+namespace brt_atomic
+
+// Fixed eight-slot storage keeps every atomic in its owning shared allocation.
+priv struct State {
+    head: std.sync.Atomic<u64>, tail: std.sync.Atomic<u64>,
+    a: std.sync.Atomic<u64>, b: std.sync.Atomic<u64>,
+    c: std.sync.Atomic<u64>, d: std.sync.Atomic<u64>,
+    e: std.sync.Atomic<u64>, f: std.sync.Atomic<u64>,
+    g: std.sync.Atomic<u64>, h: std.sync.Atomic<u64>,
+    mask: u64
+}
+pub struct Queue { priv inner: std.sync.Shared<State> }
+pub fn Queue.new(capacity: u64) -> Option<Queue> {
+    if capacity < 2 || capacity > 8 || (capacity & (capacity - 1)) != 0 { return .None }
+    let state = State {
+        head: std.sync.Atomic.new<u64>(0), tail: std.sync.Atomic.new<u64>(0),
+        a: std.sync.Atomic.new<u64>(0), b: std.sync.Atomic.new<u64>(0),
+        c: std.sync.Atomic.new<u64>(0), d: std.sync.Atomic.new<u64>(0),
+        e: std.sync.Atomic.new<u64>(0), f: std.sync.Atomic.new<u64>(0),
+        g: std.sync.Atomic.new<u64>(0), h: std.sync.Atomic.new<u64>(0), mask: capacity - 1
+    }
+    .Some(Queue { inner: std.sync.Shared.new(move state) })
+}
+pub fn Queue.share(q: Queue) -> Queue { Queue { inner: std.sync.Shared.share(q.inner) } }
+pub fn Queue.release(move q: Queue) {
+    let Queue { inner } = move q
+    std.sync.Shared.release(move inner)
+}
+priv fn read_slot(s: State, i: u64) -> u64 {
+    match i {
+        0 => s.a.load(.Relaxed), 1 => s.b.load(.Relaxed),
+        2 => s.c.load(.Relaxed), 3 => s.d.load(.Relaxed),
+        4 => s.e.load(.Relaxed), 5 => s.f.load(.Relaxed),
+        6 => s.g.load(.Relaxed), _ => s.h.load(.Relaxed),
+    }
+}
+priv fn write_slot(s: State, i: u64, v: u64) {
+    match i {
+        0 => s.a.store(v, .Relaxed), 1 => s.b.store(v, .Relaxed),
+        2 => s.c.store(v, .Relaxed), 3 => s.d.store(v, .Relaxed),
+        4 => s.e.store(v, .Relaxed), 5 => s.f.store(v, .Relaxed),
+        6 => s.g.store(v, .Relaxed), _ => s.h.store(v, .Relaxed),
+    }
+}
+// SPSC only. Exactly one producer calls try_push, one consumer calls try_pop.
+pub fn Queue.try_push(q: Queue, value: u64) -> bool {
+    std.sync.Shared.with(q.inner) { s =>
+        let tail = s.tail.load(.Relaxed)
+        let head = s.head.load(.Acquire)
+        if tail.wrapping_sub(head) > s.mask { return false }
+        write_slot(s, tail & s.mask, value)
+        s.tail.store(tail.wrapping_add(1), .Release)
+        true
+    }
+}
+pub fn Queue.try_pop(q: Queue) -> Option<u64> {
+    std.sync.Shared.with(q.inner) { s =>
+        let head = s.head.load(.Relaxed)
+        let tail = s.tail.load(.Acquire)
+        if head == tail { return .None }
+        let value = read_slot(s, head & s.mask)
+        s.head.store(head.wrapping_add(1), .Release)
+        .Some(value)
+    }
+}

@@ -6,7 +6,7 @@ Keep a record and its bytes at stable addresses while an operation owns them. Mo
 
 ## Run it
 
-Use Linux x86-64, Blood 0.0.25 or 0.0.24, Clang 21 and Python 3.10+. Run the commands from the workspace root with `blood` on the path. Set `BLOOD_CC` to the Clang executable if needed. The external test uses Linux development headers and POSIX AIO from libc or librt.
+Use Linux x86-64, Blood 0.0.25 or 0.0.24, Clang 21 and Python 3.10+. Run the commands from the workspace root with `blood` on the path. Set `BLOOD_CC` to the Clang executable if needed. The external test uses a native Blood thread, pipes and an anonymous file.
 
 ~~~sh
 blood build memory_demo.main --release -o memory_demo

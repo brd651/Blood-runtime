@@ -1,0 +1,117 @@
+namespace brt_atomic
+
+priv struct Cell { seq: std.sync.Atomic<u64>, value: std.sync.Atomic<u64> }
+priv struct MultiState { head: std.sync.Atomic<u64>, tail: std.sync.Atomic<u64>,
+a: Cell, b: Cell, c: Cell, d: Cell, e: Cell, f: Cell, g: Cell, h: Cell, mask: u64 }
+pub struct MultiQueue { priv inner: std.sync.Shared<MultiState> }
+priv fn cell(i: u64) -> Cell { Cell { seq: std.sync.Atomic.new(i), value: std.sync.Atomic.new<u64>(0) } }
+pub fn MultiQueue.new(capacity: u64) -> Option<MultiQueue> {
+    if capacity < 2 || capacity > 8 || (capacity & (capacity - 1)) != 0 { return .None }
+    let state = MultiState { head: std.sync.Atomic.new<u64>(0), tail: std.sync.Atomic.new<u64>(0),
+a: cell(0), b: cell(1), c: cell(2), d: cell(3), e: cell(4), f: cell(5), g: cell(6), h: cell(7), mask: capacity - 1 }
+    .Some(MultiQueue { inner: std.sync.Shared.new(move state) })
+}
+pub fn MultiQueue.share(q: MultiQueue) -> MultiQueue { MultiQueue { inner: std.sync.Shared.share(q.inner) } }
+pub fn MultiQueue.release(move q: MultiQueue) {
+    let MultiQueue { inner } = move q
+    std.sync.Shared.release(move inner)
+}
+priv fn m_seq(s: MultiState, i: u64) -> u64 {
+    match i {
+        0 => { s.a.seq.load(.Acquire) },
+        1 => { s.b.seq.load(.Acquire) },
+        2 => { s.c.seq.load(.Acquire) },
+        3 => { s.d.seq.load(.Acquire) },
+        4 => { s.e.seq.load(.Acquire) },
+        5 => { s.f.seq.load(.Acquire) },
+        6 => { s.g.seq.load(.Acquire) },
+        7 => { s.h.seq.load(.Acquire) },
+        _ => 0,
+    }
+}
+priv fn m_read(s: MultiState, i: u64) -> u64 {
+    match i {
+        0 => { s.a.value.load(.Relaxed) },
+        1 => { s.b.value.load(.Relaxed) },
+        2 => { s.c.value.load(.Relaxed) },
+        3 => { s.d.value.load(.Relaxed) },
+        4 => { s.e.value.load(.Relaxed) },
+        5 => { s.f.value.load(.Relaxed) },
+        6 => { s.g.value.load(.Relaxed) },
+        7 => { s.h.value.load(.Relaxed) },
+        _ => 0,
+    }
+}
+priv fn m_publish(s: MultiState, i: u64, value: u64, seq: u64) -> () {
+    match i {
+        0 => { s.a.value.store(value, .Relaxed)
+            s.a.seq.store(seq, .Release) },
+        1 => { s.b.value.store(value, .Relaxed)
+            s.b.seq.store(seq, .Release) },
+        2 => { s.c.value.store(value, .Relaxed)
+            s.c.seq.store(seq, .Release) },
+        3 => { s.d.value.store(value, .Relaxed)
+            s.d.seq.store(seq, .Release) },
+        4 => { s.e.value.store(value, .Relaxed)
+            s.e.seq.store(seq, .Release) },
+        5 => { s.f.value.store(value, .Relaxed)
+            s.f.seq.store(seq, .Release) },
+        6 => { s.g.value.store(value, .Relaxed)
+            s.g.seq.store(seq, .Release) },
+        7 => { s.h.value.store(value, .Relaxed)
+            s.h.seq.store(seq, .Release) },
+        _ => (),
+    }
+}
+priv fn m_recycle(s: MultiState, i: u64, seq: u64) -> () {
+    match i {
+        0 => { s.a.seq.store(seq, .Release) },
+        1 => { s.b.seq.store(seq, .Release) },
+        2 => { s.c.seq.store(seq, .Release) },
+        3 => { s.d.seq.store(seq, .Release) },
+        4 => { s.e.seq.store(seq, .Release) },
+        5 => { s.f.seq.store(seq, .Release) },
+        6 => { s.g.seq.store(seq, .Release) },
+        7 => { s.h.seq.store(seq, .Release) },
+        _ => (),
+    }
+}
+
+// Sequence-number reservation queue. A suspended owner of a reserved slot
+// can delay other participants. See the progress guarantees in the guide.
+pub fn MultiQueue.try_push(q: MultiQueue, value: u64) -> bool {
+    std.sync.Shared.with(q.inner) { s =>
+        let pos = s.tail.load(.Relaxed)
+        loop {
+            let i = pos & s.mask
+            let diff = m_seq(s, i).wrapping_sub(pos).to_i64()
+            if diff < 0 { return false }
+            if diff == 0 {
+                let (actual, won) = s.tail.compare_exchange(pos, pos.wrapping_add(1), .Relaxed, .Relaxed)
+                if won { m_publish(s, i, value, pos.wrapping_add(1)); return true }
+                pos = actual
+            } else { pos = s.tail.load(.Relaxed) }
+        }
+        false
+    }
+}
+pub fn MultiQueue.try_pop(q: MultiQueue) -> Option<u64> {
+    std.sync.Shared.with(q.inner) { s =>
+        let pos = s.head.load(.Relaxed)
+        loop {
+            let i = pos & s.mask
+            let diff = m_seq(s, i).wrapping_sub(pos.wrapping_add(1)).to_i64()
+            if diff < 0 { return .None }
+            if diff == 0 {
+                let (actual, won) = s.head.compare_exchange(pos, pos.wrapping_add(1), .Relaxed, .Relaxed)
+                if won {
+                    let value = m_read(s, i)
+                    m_recycle(s, i, pos.wrapping_add(s.mask).wrapping_add(1))
+                    return .Some(value)
+                }
+                pos = actual
+            } else { pos = s.head.load(.Relaxed) }
+        }
+        .None
+    }
+}

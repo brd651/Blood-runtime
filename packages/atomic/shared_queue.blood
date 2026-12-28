@@ -1,0 +1,38 @@
+namespace brt_atomic
+
+/// SPSC queue stored in a shared mapping. Each operation receives a live pin
+/// on the same region. The region consists of head, tail and capacity words
+/// followed by capacity payload words. Initialize with exclusive access.
+pub struct SharedQueue { priv offset: u64, priv capacity: u64 }
+
+pub fn SharedQueue.at(pin: std.SharedRwPin, offset: u64, capacity: u64) -> Option<SharedQueue> {
+    if capacity < 2 || capacity > 1048576 || (capacity & (capacity - 1)) != 0 ||
+       offset % 8 != 0 || offset > pin.len() || 24 + capacity * 8 > pin.len() - offset { return .None }
+    .Some(SharedQueue { offset, capacity })
+}
+priv fn valid(q: SharedQueue, pin: std.SharedRwPin) -> bool {
+    q.offset <= pin.len() && 24 + q.capacity * 8 <= pin.len() - q.offset
+}
+pub fn SharedQueue.initialize(q: SharedQueue, pin: std.SharedRwPin) -> bool {
+    if !valid(q, pin) { return false }
+    pin.store_u64_le(q.offset, 0) &&
+        pin.store_u64_le(q.offset + 8, 0) &&
+        pin.store_u64_le(q.offset + 16, q.capacity)
+}
+pub fn SharedQueue.try_push(q: SharedQueue, pin: std.SharedRwPin, value: u64) -> bool {
+    if !valid(q, pin) || pin.load_u64_le(q.offset + 16) != q.capacity { return false }
+    let tail = pin.load_u64_le(q.offset + 8)
+    let head = pin.load_u64_le(q.offset)
+    if tail.wrapping_sub(head) >= q.capacity { return false }
+    let slot = q.offset + 24 + (tail & (q.capacity - 1)) * 8
+    pin.store_u64_le(slot, value) && pin.store_u64_le(q.offset + 8, tail.wrapping_add(1))
+}
+pub fn SharedQueue.try_pop(q: SharedQueue, pin: std.SharedRwPin) -> Option<u64> {
+    if !valid(q, pin) || pin.load_u64_le(q.offset + 16) != q.capacity { return .None }
+    let head = pin.load_u64_le(q.offset)
+    let tail = pin.load_u64_le(q.offset + 8)
+    if head == tail || tail.wrapping_sub(head) > q.capacity { return .None }
+    let value = pin.load_u64_le(q.offset + 24 + (head & (q.capacity - 1)) * 8)
+    if !pin.store_u64_le(q.offset, head.wrapping_add(1)) { return .None }
+    .Some(value)
+}

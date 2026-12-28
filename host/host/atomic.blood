@@ -1,0 +1,42 @@
+namespace bfhost
+
+// GCC atomic ABI. As with the compiler builtins, storage must be naturally
+// aligned and valid. Null and misaligned addresses are rejected before use.
+priv fn load_order(order: u64) -> u64 {
+    if order <= 2 { order } else { 5 }
+}
+priv fn store_order(order: u64) -> u64 {
+    if order == 0 || order == 3 { order } else { 5 }
+}
+pub fn abi___atomic_load_1(p: u64, order: u64) -> u64 needs { K } {
+    if p == 0 { return bad(22) }
+    K.load1(p,load_order(order))
+}
+pub fn abi___atomic_store_1(p: u64, value: u64, order: u64) -> u64 needs { K } {
+    if p == 0 { return bad(22) }
+    K.store1(p,value,store_order(order))
+}
+pub fn abi___atomic_load_2(p: u64, order: u64) -> u64 needs { K } {
+    if p == 0 || (p & 1) != 0 { return bad(22) }
+    K.load2(p,load_order(order))
+}
+pub fn abi___atomic_store_2(p: u64, value: u64, order: u64) -> u64 needs { K } {
+    if p == 0 || (p & 1) != 0 { return bad(22) }
+    K.store2(p,value,store_order(order))
+}
+pub fn abi___atomic_load_4(p: u64, order: u64) -> u64 needs { K } {
+    if p == 0 || (p & 3) != 0 { return bad(22) }
+    K.load4(p,load_order(order))
+}
+pub fn abi___atomic_store_4(p: u64, value: u64, order: u64) -> u64 needs { K } {
+    if p == 0 || (p & 3) != 0 { return bad(22) }
+    K.store4(p,value,store_order(order))
+}
+pub fn abi___atomic_load_8(p: u64, order: u64) -> u64 needs { K } {
+    if p == 0 || (p & 7) != 0 { return bad(22) }
+    K.load8(p,load_order(order))
+}
+pub fn abi___atomic_store_8(p: u64, value: u64, order: u64) -> u64 needs { K } {
+    if p == 0 || (p & 7) != 0 { return bad(22) }
+    K.store8(p,value,store_order(order))
+}
