@@ -1,8 +1,8 @@
-# blood-runtime 1.0.1
+# blood-runtime 1.0.2
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-This release includes 14 Blood packages, 17 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, supported toolchains and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 14 Blood packages, 18 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, supported toolchains and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
 ## Milestones
 
@@ -17,6 +17,7 @@ This release includes 14 Blood packages, 17 example applications and a direct-en
 | 0.9.0 | [Throughput, latency histograms, stress checks and benchmarks](docs/metrics.md) | [profile_demo](examples/profile/) |
 | 1.0.0 | [API compatibility and Linux qualification](docs/compatibility.md) | [release checks](tests/qualify.py) |
 | 1.0.1 | [Descriptor cleanup and cancellation checks](docs/validation.md#101) | [Package requirements](docs/manifests-1.0.txt) |
+| 1.0.2 | [Error recovery and concurrency checks](docs/validation.md#102) | [Descriptor exhaustion and recovery](docs/lifecycle.md) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
@@ -37,6 +38,8 @@ sha256sum -c SHA256SUMS
 ./prebuilt/bin/mmsg_demo
 ./prebuilt/bin/asyncio_demo
 ./prebuilt/bin/relay_demo --stress
+BLOOD_THREADS=4 ./prebuilt/bin/atomic_demo --stress
+(ulimit -n 64; ./prebuilt/bin/lifecycle_demo --stress)
 BLOOD_THREADS=1 ./prebuilt/bin/runtime_demo
 BLOOD_THREADS=5 ./prebuilt/bin/recorder_demo
 make smoke
@@ -62,13 +65,13 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 | --- | --- |
 | `make api` | Compare declarations, capabilities, dependency grants, FFI symbols and host signatures with the 1.0 baselines. |
 | `make check` | Type-check the workspace. |
-| `make test` | Check the workspace and run the native tests at scheduler widths one and four. |
+| `make test` | Check the workspace and run the native tests at scheduler widths one and four. Check interrupted waits in two isolated programs. |
 | `make memory` | Exercise the memory package and demo, verify rejected programs and run the native checks in development and release modes. Blood workers exercise cooperative cancellation and writes to an anonymous memory file. |
 | `make mmsg` | Run the datagram tests and host checks, then build, audit and run the static example using local Unix socket pairs. |
 | `make examples` | Build and exercise all ordinary applications. |
 | `make host` | Build and check the full host and direct entry path, exercise the static applications and audit linker maps. |
 | `make verify` | Run all the above, including both build modes. |
-| `make qualify` | Run verification, strict io_uring, UDP loopback, CPU placement, reduced descriptor limits and repeated stress checks. |
+| `make qualify` | Run verification, strict io_uring, UDP loopback, CPU placement, descriptor exhaustion and recovery, and repeated queue and relay stress checks. |
 | `make legacy` | Test the eight-package subset on Blood 0.0.22 in a temporary workspace. |
 | `make package` | Run strict qualification and package the source, memory-only workspace and Linux kit with SHA-256 checksums in `.work/dist/`. |
 | `make smoke` | Match the Linux kit to its qualification record, then check and run the static executables. |

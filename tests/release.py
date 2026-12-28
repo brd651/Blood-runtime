@@ -76,10 +76,25 @@ def check_scale(result, constrained=False):
     require((48 <= count < 64) if constrained else count == 1024, result)
 
 
+def check_atomic(result):
+    require(result["suite"] == "atomic" and result["passed"] is True, result)
+    require(result["spsc_items"] == result["mpmc_items"] == result["shared_items"] == 10000, result)
+    require(result["elapsed_ns"] > 0, result)
+
+
+def check_lifecycle(result):
+    require(result["valid"] is True and result["errors"] == 0, result)
+    require(result["rounds"] == result["completed"] == 1000, result)
+    require(0 < result["fd_before"] == result["fd_after"] <= 64, result)
+    require(result["exhausted"] is True and result["recovered"] is True, result)
+
+
 def check_run(run):
     require(run.get("ring") == "strict", "Strict io_uring results required")
     check_cancellation(run["cancellation"])
     check_scale(run["reactor"])
+    check_atomic(run["atomic"])
+    check_lifecycle(run["lifecycle"])
     queues, relay = run["queue"], run["relay"]
     require(queues["valid"] and queues["sent"] == queues["received"] == 100000, queues)
     require(queues["checksum"] == 4999950000 and queues["errors"] ==

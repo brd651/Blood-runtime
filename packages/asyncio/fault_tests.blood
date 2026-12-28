@@ -1,0 +1,11 @@
+namespace brt_asyncio
+
+test "invalid queue depths fail before allocating" {
+    provide { Linux, std.Unsafe } {
+        match try Queue.open(0,false) {
+            .Err(.Invalid) => (),
+            .Err(_) => assert false,
+            .Ok(q) => { q.close() catch { _ => () }; assert false },
+        }
+    }
+}

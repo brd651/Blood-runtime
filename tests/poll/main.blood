@@ -1,0 +1,37 @@
+namespace poll_test
+
+// Built only in a private test workspace. The empty pipe cannot become
+// readable unless wait_ready retries our injected EINTR and calls poll again.
+priv extern service Errno {
+    @c_symbol("poll") fn hook() -> std.ffi.CFn<u64>
+    fn ptr() -> u64 = "__errno_location"
+}
+
+@c_fn("poll")
+pub fn fake_poll(p: u64, n: u64, ms: i32) -> i32 {
+    provide { std.Unsafe, Errno } {
+        if n != 1 || p == 0 || ms < 0 || ms > 50 { return 0 }
+        // Store the test's progress in this call's private pollfd.
+        let revents = std.ffi.MutPtr.from_raw<i16>(p+6)
+        if revents.read() == 0 {
+            revents.write(-4)
+            std.ffi.MutPtr.from_raw<i32>(Errno.ptr()).write(4)
+            return -1
+        }
+        if revents.read() == -4 { revents.write(1); return 1 }
+        0
+    }
+}
+
+pub fn main() -> u8 {
+    provide { brt_io.Native, std.Unsafe, Errno } {
+        // Keep the exported replacement reachable in optimized builds.
+        if Errno.hook().raw() == 0 { return 9 }
+        let (r,w) = brt_io.pipe() catch { _ => return 1 }
+        defer { let _ = try brt_io.close(move r) }
+        defer { let _ = try brt_io.close(move w) }
+        let stop = std.sync.Atomic.new<bool>(false)
+        let flags = brt_io.wait_ready(r,1,std.perf.now_ns()+1000000000,stop) catch { _ => return 2 }
+        if flags == 1 { 0 } else { 3 }
+    }
+}

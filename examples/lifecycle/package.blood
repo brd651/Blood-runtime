@@ -1,0 +1,10 @@
+Package {
+ name: "lifecycle_demo"
+ entry: "lifecycle_demo.main"
+ caps: [.Env, .Fs, .Stdio]
+ ffi: Ffi { symbols: ["eventfd","close","__errno_location"] }
+ deps: [
+  Dep { name: "brt_events", source: .Path { path: "../../packages/events" }, allow_ffi: true },
+  Dep { name: "brt_io", source: .Path { path: "../../packages/io" }, allow_ffi: true }
+ ]
+}

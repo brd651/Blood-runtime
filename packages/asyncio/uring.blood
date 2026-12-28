@@ -44,12 +44,65 @@ priv fn empty_queue(slots: u64, depth: u32) -> Queue {
         entries: 0, next: 1, slots, capacity: depth, active: 0, controls: 0, ring: false }
 }
 
-pub fn Queue.open(depth: u32, fallback: bool) -> Queue needs { Linux, std.Unsafe } fails { Error } {
-    if depth == 0 || depth > 256 { fail Error.Invalid }
+// Mapping ownership stays here until every mapping succeeds. A zero address
+// represents an unacquired mapping; shared SQ/CQ mappings have one owner.
+priv struct Maps {
+    sq: u64, cq: u64, sqes: u64, sqsize: u64, cqsize: u64, esize: u64
+}
+priv fn unmap_all(m: Maps) needs { Linux } {
+    if m.sqes != 0 { unmap(m.sqes,m.esize) }
+    if m.cq != 0 && m.cqsize != 0 { unmap(m.cq,m.cqsize) }
+    if m.sq != 0 { unmap(m.sq,m.sqsize) }
+}
+// Offsets are arguments to this private helper so tests can exercise each
+// mmap failure using an invalid offset on an otherwise valid local file.
+priv fn map_rings(fd: u64, ss: u64, cs: u64, es: u64, single: bool,
+                  cqoff: u64, sqeoff: u64) -> Maps needs { Linux, std.Unsafe } fails { Error } {
+    let m = Maps { sq: 0, cq: 0, sqes: 0, sqsize: ss, cqsize: if single { 0 } else { cs }, esize: es }
+    let sq = addrmap(fd,ss,0)
+    if sq >= 0xfffffffffffff001 { fail err() }
+    m.sq = sq
+    if single { m.cq = sq }
+    else {
+        let cq = addrmap(fd,cs,cqoff)
+        if cq >= 0xfffffffffffff001 {
+            let e = err()
+            unmap_all(m)
+            fail e
+        }
+        m.cq = cq
+    }
+    let sqes = addrmap(fd,es,sqeoff)
+    if sqes >= 0xfffffffffffff001 {
+        let e = err()
+        unmap_all(m)
+        fail e
+    }
+    m.sqes = sqes
+    m
+}
+
+priv fn setup_alloc(depth: u32, params_size: u64) -> (u64,u64) needs { Linux, std.Unsafe } fails { Error } {
     let slots = Linux.alloc(depth.to_u64(),40)
     if slots == 0 { fail err() }
-    let params = Linux.alloc(1,120)
-    if params == 0 { let e = err(); Linux.free(slots); fail e }
+    let params = Linux.alloc(1,params_size)
+    if params == 0 {
+        let e = err()
+        Linux.free(slots)
+        fail e
+    }
+    (slots,params)
+}
+priv enum Submission { Accepted, Retry, Withdraw }
+priv fn submission_state(previous: u32, head: u32, result: i64, errno: i32) -> Submission {
+    if head != previous { return .Accepted }
+    if result < 0 && errno == 4 { return .Retry }
+    .Withdraw
+}
+
+pub fn Queue.open(depth: u32, fallback: bool) -> Queue needs { Linux, std.Unsafe } fails { Error } {
+    if depth == 0 || depth > 256 { fail Error.Invalid }
+    let (slots,params) = setup_alloc(depth,120)?
     defer Linux.free(params)
     let fd = Linux.call(425,depth.to_u64(),params,0,0,0,0)
     if fd < 0 {
@@ -64,22 +117,15 @@ pub fn Queue.open(depth: u32, fallback: bool) -> Queue needs { Linux, std.Unsafe
     let cs = word(params+100).to_u64() + cqn.to_u64()*16
     let single = (word(params+20) & 1) != 0
     if single { ss = std.num.max(ss,cs); cs = ss }
-    let sq = addrmap(fd.to_u64(),ss,0)
-    let cq = sq
     let es = sqn.to_u64()*64
-    let se = 0u64
-    if sq < 0xfffffffffffff001 {
-        if !single { cq = addrmap(fd.to_u64(),cs,0x8000000) }
-        if cq < 0xfffffffffffff001 { se = addrmap(fd.to_u64(),es,0x10000000) }
-    }
-    if sq >= 0xfffffffffffff001 || cq >= 0xfffffffffffff001 || se == 0 || se >= 0xfffffffffffff001 {
-        let e = err()
-        if sq < 0xfffffffffffff001 { unmap(sq,ss) }
-        if !single && cq < 0xfffffffffffff001 && cq != sq { unmap(cq,cs) }
+    let mapped = map_rings(fd.to_u64(),ss,cs,es,single,0x8000000,0x10000000) catch { e => {
         closefd(fd.to_u64())
         Linux.free(slots)
         fail e
-    }
+    } }
+    let sq = mapped.sq
+    let cq = mapped.cq
+    let se = mapped.sqes
     let q = empty_queue(slots,depth)
     q.fd = fd.to_u64()
     q.sq = sq
@@ -114,15 +160,16 @@ priv fn submit_one(q: Queue, previous: u32) needs { Linux, std.Unsafe } fails { 
     loop {
         if acquire(q.sqhead) != previous { return }
         let r = Linux.call(426,q.fd,1,0,0,0,0)
-        if acquire(q.sqhead) != previous { return }
-        if r < 0 {
-            let e = err()
-            if e is .Os { code: 4 } { continue }
-            release(q.sqtail,previous)
-            fail e
+        let e = if r < 0 { err() } else { Error.Protocol }
+        let code = if e is .Os { code } { code } else { 0 }
+        match submission_state(previous,acquire(q.sqhead),r,code) {
+            .Accepted => return,
+            .Retry => (),
+            .Withdraw => {
+                release(q.sqtail,previous)
+                fail e
+            },
         }
-        release(q.sqtail,previous)
-        fail Error.Protocol
     }
 }
 
@@ -297,21 +344,21 @@ pub fn Queue.close(move q: Queue) needs { Linux, std.Unsafe } fails { Error } {
         }
     }
     if q.ring {
-        unmap(q.sqes,q.esize)
-        if q.cqsize != 0 { unmap(q.cq,q.cqsize) }
-        unmap(q.sq,q.sqsize)
+        unmap_all(Maps { sq: q.sq, cq: q.cq, sqes: q.sqes, sqsize: q.sqsize,
+            cqsize: q.cqsize, esize: q.esize })
         closefd(q.fd)
     }
     let Queue { slots, capacity, .. } = move q
-    // On an unexpected ring failure keep buffers alive until kernel teardown.
-    // Their allocation is intentionally retained if completion is uncertain.
-    if failure is .None {
-        for i in 0u32..capacity {
-            let s = slots + i.to_u64()*40
-            if word(s+24) != 0 { Linux.free(get64(s+8)) }
-        }
-        Linux.free(slots)
+    // Kernel requests reference only their payload allocations. Slot metadata
+    // and completed payloads are safe to reclaim even on a failed drain.
+    // Retain pending payloads on failure until process exit because ring close
+    // alone does not establish that the kernel has finished with the buffer.
+    for i in 0u32..capacity {
+        let s = slots + i.to_u64()*40
+        let state = word(s+24)
+        if state == 2 || (state == 1 && failure is .None) { Linux.free(get64(s+8)) }
     }
+    Linux.free(slots)
     if failure is .Some(e) { fail e }
 }
 
@@ -321,4 +368,147 @@ pub fn Queue.blocking(depth: u32) -> Queue needs { Linux, std.Unsafe } fails { E
     let slots = Linux.alloc(depth.to_u64(),40)
     if slots == 0 { fail err() }
     empty_queue(slots,depth)
+}
+
+// Private lifecycle tests share the implementation file to keep helpers private.
+
+test "setup metadata allocation failures preserve errno" {
+    provide { Linux, std.Unsafe } {
+        // Fail the second allocation after the slot table succeeds.
+        match try setup_alloc(2,0xffffffffffffffff) {
+            .Err(.Os { code: 12 }) => (),
+            .Err(_) => assert false,
+            .Ok((slots,params)) => { Linux.free(slots); Linux.free(params); assert false },
+        }
+        let (slots,params) = setup_alloc(2,120)?
+        assert slots != 0 && params != 0
+        Linux.free(params)
+        Linux.free(slots)
+    }
+}
+
+test "mapping failures preserve errno and reclaim every acquired mapping" {
+    provide { Linux, std.Unsafe, std.sys.SystemFs } {
+        let fd = Linux.call(319,c"brt-mapping-test".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        defer closefd(fd.to_u64())
+        assert Linux.call(77,fd.to_u64(),4096,0,0,0,0) == 0
+        match try map_rings(0xffffffffffffffff,4096,4096,4096,false,0,0) {
+            .Err(.Os { code: 9 }) => (),
+            .Err(_) => assert false,
+            .Ok(m) => { unmap_all(m); assert false },
+        }
+        match try map_rings(fd.to_u64(),4096,4096,4096,false,1,0) {
+            .Err(.Os { code: 22 }) => (),
+            .Err(_) => assert false,
+            .Ok(m) => { unmap_all(m); assert false },
+        }
+        match try map_rings(fd.to_u64(),4096,4096,4096,false,0,1) {
+            .Err(.Os { code: 22 }) => (),
+            .Err(_) => assert false,
+            .Ok(m) => { unmap_all(m); assert false },
+        }
+        match try map_rings(fd.to_u64(),4096,4096,4096,true,0,1) {
+            .Err(.Os { code: 22 }) => (),
+            .Err(_) => assert false,
+            .Ok(m) => { unmap_all(m); assert false },
+        }
+        // A stale mapping from any failed stage still names the test memfd.
+        let after_failure = std.sys.Fs.read_text("/proc/self/maps")?
+        assert !after_failure.contains("memfd:brt-mapping-test")
+        let m = map_rings(fd.to_u64(),4096,4096,4096,true,0,0)?
+        let live = std.sys.Fs.read_text("/proc/self/maps")?
+        assert live.contains("memfd:brt-mapping-test")
+        assert m.sq == m.cq && m.cqsize == 0
+        unmap_all(m)
+        let separate = map_rings(fd.to_u64(),4096,4096,4096,false,0,0)?
+        assert separate.sq != separate.cq && separate.cq != separate.sqes
+        unmap_all(separate)
+        let after_close = std.sys.Fs.read_text("/proc/self/maps")?
+        assert !after_close.contains("memfd:brt-mapping-test")
+    }
+}
+
+test "submission rollback never frees a consumed request" {
+    assert submission_state(42,43,-1,5) is .Accepted
+    assert submission_state(0xffffffff,0,1,0) is .Accepted
+    assert submission_state(42,42,-1,4) is .Retry
+    assert submission_state(42,42,-1,5) is .Withdraw
+    assert submission_state(42,42,0,0) is .Withdraw
+}
+
+test "failed ring submission rolls back owned slot and tail" {
+    provide { Linux, std.Unsafe } {
+        let slots = Linux.alloc(1,40)
+        let scratch = Linux.alloc(1,128)
+        assert slots != 0 && scratch != 0
+        let q = empty_queue(slots,1)
+        q.ring = true
+        q.fd = 0xffffffffffffffff
+        q.entries = 1
+        q.sqhead = scratch
+        q.sqtail = scratch+4
+        q.sqmask = scratch+8
+        q.array = scratch+16
+        q.sqes = scratch+32
+        match try q.write(0,0,b"x") {
+            // A denied or unavailable io_uring can reject enter before
+            // checking the descriptor. The rollback must still run.
+            .Err(.Os { code }) => assert code == 9 || code == 1 || code == 13 || code == 38 || code == 95,
+            _ => assert false,
+        }
+        assert q.pending() == 0 && word(q.sqtail) == 0 && word(slots+24) == 0
+        // Simulate an outstanding original with no payload. A failed cancel
+        // must withdraw only its own SQE and leave that request cancellable.
+        wide(slots,7)
+        wide(slots+8,0)
+        put(slots+24,1)
+        q.active = 1
+        assert !q.cancel(7)
+        assert word(q.sqes) == 14 && get64(q.sqes+16) == 7
+        assert q.active == 1 && q.controls == 0 && word(q.sqtail) == 0
+        assert word(slots+24) == 1 && get64(slots+16) == 0
+        // This synthetic queue owns no mappings or ring descriptor.
+        q.active = 0
+        put(slots+24,0)
+        q.ring = false
+        q.close()?
+        Linux.free(scratch)
+    }
+}
+
+test "failed completion drain reports the error and releases mappings" {
+    provide { Linux, std.Unsafe, std.sys.SystemFs } {
+        let fd = Linux.call(319,c"brt-drain-test".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        assert Linux.call(77,fd.to_u64(),4096,0,0,0,0) == 0
+        let m = map_rings(fd.to_u64(),4096,4096,4096,true,0,0)?
+        let slots = Linux.alloc(1,40)
+        let payload = Linux.alloc(1,8)
+        assert slots != 0 && payload != 0
+        let q = empty_queue(slots,1)
+        q.fd = fd.to_u64()
+        q.ring = true
+        q.sq = m.sq
+        q.sqsize = m.sqsize
+        q.cq = m.cq
+        q.sqes = m.sqes
+        q.esize = m.esize
+        q.cqhead = m.cq
+        q.cqtail = m.cq+4
+        q.cqmask = m.cq+8
+        q.cqes = m.cq+16
+        // One completed payload and an unexpected cancellation completion
+        // force an error without ever submitting work to the kernel.
+        wide(slots+8,payload)
+        put(slots+24,2)
+        q.active = 1
+        put(q.cqtail,1)
+        match try q.close() {
+            .Err(.Protocol) => (),
+            _ => assert false,
+        }
+        let after_close = std.sys.Fs.read_text("/proc/self/maps")?
+        assert !after_close.contains("memfd:brt-drain-test")
+    }
 }

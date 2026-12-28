@@ -1,5 +1,23 @@
 # Linux release validation
 
+## 1.0.2
+
+[Blood 0.0.24](releases/1.0.2/qualification-0.0.24.json) and [Blood 0.0.25](releases/1.0.2/qualification-0.0.25.json) passed `BRT_ROUNDS=10 make package` on Linux x86-64 under WSL2. Each passed 105 native tests at scheduler widths one and four and 105 in an optimized build with underflow guards at width four. The four-worker run exercises the concurrent cases. Blood 0.0.22 passed its 66-test legacy subset at both widths.
+
+The 14 packages retained all 325 reviewed declarations, manifest requirements and 187 Linux host signatures. Both compilers built 18 ordinary examples and 19 static executables including the direct-entry line counter. The static executables passed the ELF and link map audits.
+
+| Workload across 40 ordinary and static runs | Observed result |
+| --- | --- |
+| [Descriptor lifecycle](lifecycle.md) | 40,000 cycles. All 40 children reached the 64-descriptor limit, recovered and ended with the same four descriptors counted at startup. |
+| [Atomic queues](atomic.md#stress-qualification) | 400,000 ordered values on each of the single-producer, multi-producer and shared-memory paths. |
+| [io_uring cancellation](asyncio.md) | 1,280 accepted requests. 1,269 writes cancelled and 11 completed before cancellation took effect. |
+| [Queue pressure](metrics.md) | 4,000,000 items accounted for with no live leases or queued items left. |
+| [Relay](relay.md) and [reactor](scale.md) | 4,000,000 datagrams without drops or mismatches and 327,680 delivered readiness events. |
+
+[Async failure checks](async-faults.md) cover allocation and mapping failures, rejected write and cancellation submissions and an unexpected completion during close. A separate [poll test](../tests/poll/main.blood) forces an interrupt before reporting readiness. A [signal test](../tests/interrupt/main.blood) checks the timeout on a real pipe. On Blood 0.0.25, deliberately skipping mapping cleanup or removing the retry caused the corresponding test to fail in a disposable build.
+
+The packager rejected a missing report, invalid cancellation, lifecycle and queue results, changed source, a changed ordinary binary, a changed host object and a changed executable permission. Only the runtime workspace was tested for these patches. The [deployment limits](#scope-of-the-results) still apply. In particular a stuck file operation can delay close indefinitely.
+
 ## 1.0.1
 
 The [metadata receiver](../packages/io/offload.blood) closes descriptor-bearing control messages before parsing datagram metadata. Regression checks cover repeated transfers, control truncation with 40 sent handles, reuse of the 28 descriptor slots available in the receive buffer and continued use of the sending handle. An independent check found the same descriptor count before and after repeated successful and truncated receives on both supported compilers.

@@ -1,5 +1,9 @@
 namespace brt_atomic
 
+priv fn stress_deadline(now: u64) -> u64 {
+    if now > std.u64.MAX - 15000000000 { std.u64.MAX } else { now + 15000000000 }
+}
+
 test "queue capacity FIFO and wrap" {
     let .Some(q) = Queue.new(2) else { assert false; return }
     assert q.try_pop().is_none()
@@ -13,6 +17,8 @@ test "queue capacity FIFO and wrap" {
 }
 
 test "word operations return prior values" {
+    assert stress_deadline(0) == 15000000000
+    assert stress_deadline(std.u64.MAX - 1) == std.u64.MAX
     let w = Word.new(3)
     assert w.add(4, .AcqRel) == 3
     assert w.and(6, .SeqCst) == 7
@@ -29,17 +35,28 @@ test "concurrent producers publish every value" {
     provide { std.tasks.PoolTasks } {
         if std.tasks.Tasks.width() < 2 { return }
         let .Some(q) = Queue.new(8) else { assert false; return }
+        let stop = std.sync.Atomic.new<bool>(false)
+        let deadline = stress_deadline(std.perf.now_ns())
+        let received = 0u64
         scope {
             let producer = fork {
-                for i in 0u64..2000u64 { while !q.try_push(i) {} }
+                for i in 0u64..2000u64 {
+                    while !q.try_push(i) {
+                        if stop.load(.Acquire) || std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+                    }
+                    if stop.load(.Acquire) { break }
+                }
             }
-            for i in 0u64..2000u64 {
-                let value: Option<u64> = .None
-                while value.is_none() { value = q.try_pop() }
-                if value is .Some(v) { assert v == i } else { assert false }
+            while received < 2000 && !stop.load(.Acquire) {
+                if std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+                if q.try_pop() is .Some(v) {
+                    if v != received { stop.store(true, .Release); break }
+                    received += 1
+                }
             }
             std.tasks.Task.join_ok(move producer)
         }
+        assert !stop.load(.Acquire) && received == 2000
         Queue.release(move q)
     }
 }
@@ -154,26 +171,40 @@ test "multiple producers and consumers account for all IDs" {
         let count = std.sync.Atomic.new<u64>(0)
         let sum = std.sync.Atomic.new<u64>(0)
         let squares = std.sync.Atomic.new<u64>(0)
+        let stop = std.sync.Atomic.new<bool>(false)
+        let deadline = stress_deadline(std.perf.now_ns())
         scope {
             let p = fork {
-                for i in 0u64..1000u64 { while !q.try_push(i) {} }
+                for i in 0u64..1000u64 {
+                    while !q.try_push(i) {
+                        if stop.load(.Acquire) || std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+                    }
+                    if stop.load(.Acquire) { break }
+                }
             }
             let p2 = fork {
-                for i in 1000u64..2000u64 { while !q.try_push(i) {} }
+                for i in 1000u64..2000u64 {
+                    while !q.try_push(i) {
+                        if stop.load(.Acquire) || std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+                    }
+                    if stop.load(.Acquire) { break }
+                }
             }
             let c = fork {
-                while count.load(.Acquire) < 2000 {
+                while count.load(.Acquire) < 2000 && !stop.load(.Acquire) {
+                    if std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
                     if q.try_pop() is .Some(v) {
-                        assert mark(seen, v)
+                        if !mark(seen, v) { stop.store(true, .Release); break }
                         sum.fetch_add(v, .Relaxed)
                         squares.fetch_add(v * v, .Relaxed)
                         count.fetch_add(1, .Release)
                     }
                 }
             }
-            while count.load(.Acquire) < 2000 {
+            while count.load(.Acquire) < 2000 && !stop.load(.Acquire) {
+                if std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
                 if q.try_pop() is .Some(v) {
-                    assert mark(seen, v)
+                    if !mark(seen, v) { stop.store(true, .Release); break }
                     sum.fetch_add(v, .Relaxed)
                     squares.fetch_add(v * v, .Relaxed)
                     count.fetch_add(1, .Release)
@@ -183,6 +214,7 @@ test "multiple producers and consumers account for all IDs" {
             std.tasks.Task.join_ok(move p2)
             std.tasks.Task.join_ok(move c)
         }
+        assert !stop.load(.Acquire)
         assert count.load(.Acquire) == 2000
         assert sum.load(.Acquire) == 1999000
         assert squares.load(.Acquire) == 2664667000
@@ -239,22 +271,33 @@ test "shared queue publishes across two workers" {
         let .Some(q) = SharedQueue.at(p, 0, 1024) else { assert false; return }
         assert q.initialize(p)
         let handle = a.handle()
+        let stop = std.sync.Atomic.new<bool>(false)
+        let deadline = stress_deadline(std.perf.now_ns())
+        let received = 0u64
         scope {
             let producer = fork {
                 match move handle.try_pin() {
                     .Some(writer) => {
-                        for i in 0u64..10000u64 { while !q.try_push(writer, i) {} }
+                        for i in 0u64..10000u64 {
+                            while !q.try_push(writer, i) {
+                                if stop.load(.Acquire) || std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+                            }
+                            if stop.load(.Acquire) { break }
+                        }
                         std.SharedRwPin.release(move writer)
                     },
-                    .None => assert false,
+                    .None => stop.store(true, .Release),
                 }
             }
-            for i in 0u64..10000u64 {
-                let v: Option<u64> = .None
-                while v.is_none() { v = q.try_pop(r) }
-                if v is .Some(value) { assert value == i } else { assert false }
+            while received < 10000 && !stop.load(.Acquire) {
+                if std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+                if q.try_pop(r) is .Some(value) {
+                    if value != received { stop.store(true, .Release); break }
+                    received += 1
+                }
             }
             std.tasks.Task.join_ok(move producer)
         }
+        assert !stop.load(.Acquire) && received == 10000
     }
 }

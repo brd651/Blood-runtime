@@ -1,0 +1,6 @@
+Package {
+    name: "interrupt_test"
+    entry: "interrupt_test.main"
+    ffi: Ffi { symbols: ["signal", "syscall", "brt_interrupt_handler"] }
+    deps: [Dep { name: "brt_io", source: .Path { path: "../../packages/io" }, allow_ffi: true }]
+}

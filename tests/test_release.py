@@ -20,7 +20,7 @@ class ReleaseTests(unittest.TestCase):
                 check_cancellation({**cancellation(), **invalid})
 
     def test_reports_do_not_change_build_identity(self):
-        files = {"VERSION": (b"1.0.1", 0o644)}
+        files = {"VERSION": (b"1.0.2", 0o644)}
         original = source_id(files)
         files["docs/qualification.json"] = (b"{}", 0o644)
         self.assertEqual(original, source_id(files))
@@ -29,7 +29,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertNotEqual(original, source_id({**files, name: (b"changed", 0o644)}))
 
     def test_require_matching_verified_build(self):
-        build = dict(runtime="1.0.1", target="linux-x86_64", blood="0.0.25",
+        build = dict(runtime="1.0.2", target="linux-x86_64", blood="0.0.25",
                      host_sha256="host", source_sha256="source", static={"app": "binary"})
         def scale(n):
             return dict(valid=True, registered=n, rounds=8, signals=n*8, delivered=n*8, errors=0)
@@ -37,7 +37,12 @@ class ReleaseTests(unittest.TestCase):
                      errors=0, live_leases=0, queued=0)
         relay = dict(valid=True, sent=100000, received=100000, resumes=6250, mismatch=0, dropped=0,
                      pending=0, batch_p50_ns=5, batch_p95_ns=10, elapsed_ns=100)
-        run = dict(ring="strict", cancellation=cancellation(), queue=queue, relay=relay, reactor=scale(1024))
+        atomic = dict(suite="atomic", passed=True, spsc_items=10000, mpmc_items=10000,
+                      shared_items=10000, elapsed_ns=20)
+        lifecycle = dict(valid=True, errors=0, rounds=1000, completed=1000, fd_before=4,
+                         fd_after=4, exhausted=True, recovered=True)
+        run = dict(ring="strict", cancellation=cancellation(), queue=queue, relay=relay,
+                   reactor=scale(1024), atomic=atomic, lifecycle=lifecycle)
         bench = dict(samples=5, operations=1000000, lost=0, checksum=25493856, baseline_ns=20,
                      reuse_p50_ns=1, reuse_p95_ns=2, reuse_ns=10)
         result = dict(sha256=build["static"], runs=[run], reduced_limit=scale(60), benchmark=bench,
@@ -51,6 +56,12 @@ class ReleaseTests(unittest.TestCase):
                         dict(report, rounds=2), dict(report, static=dict(result, runs=[]))):
             with self.assertRaises(AssertionError):
                 check_report(invalid, build)
+        for key, changes in (("atomic", dict(mpmc_items=9999)), ("atomic", dict(shared_items=0)),
+                             ("lifecycle", dict(exhausted=False)), ("lifecycle", dict(recovered=False)),
+                             ("lifecycle", dict(completed=999)), ("lifecycle", dict(fd_after=5))):
+            invalid = {**run, key: {**run[key], **changes}}
+            with self.subTest(changes=changes), self.assertRaises(AssertionError):
+                check_report(dict(report, static=dict(result, runs=[invalid])), build)
         relay["dropped"] = 1
         with self.assertRaises(AssertionError):
             check_report(report, build)

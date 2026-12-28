@@ -1,0 +1,44 @@
+namespace interrupt_test
+
+// The handler performs no work and returns to the interrupted syscall.
+@c_fn("brt_interrupt_handler", signal_safe: true)
+pub fn handler(sig: i32) {}
+priv shareable extern service Signals {
+    fn signal(sig: i32, handler: u64) -> u64 = "signal"
+    fn syscall(n: i64, a: u64, b: u64, c: u64) -> i64 = "syscall"
+    @c_symbol("brt_interrupt_handler") fn handler_addr() -> std.ffi.CFn<u64>
+}
+
+pub fn main() -> u8 {
+    provide { Signals, brt_io.Native, std.Unsafe, std.tasks.PoolTasks } {
+        let old = Signals.signal(10,Signals.handler_addr().raw())
+        if old == std.u64.MAX { return 1 }
+        defer { let _ = Signals.signal(10,old) }
+        let pid = Signals.syscall(39,0,0,0)
+        let tid = Signals.syscall(186,0,0,0)
+        if pid <= 0 || tid <= 0 { return 2 }
+        let (r,w) = brt_io.pipe() catch { _ => return 3 }
+        defer { let _ = try brt_io.close(move r) }
+        defer { let _ = try brt_io.close(move w) }
+        let stop = std.sync.Atomic.new<bool>(false)
+        let result = 0u8
+        let delivered = std.sync.Atomic.new<bool>(false)
+        scope {
+            let sender = fork {
+                let at = std.perf.now_ns() + 20000000
+                while std.perf.now_ns() < at {}
+                delivered.store(Signals.syscall(234,pid.to_u64(),tid.to_u64(),10) == 0,.Release)
+            }
+            let start = std.perf.now_ns()
+            match try brt_io.wait_ready(r,1,start+100000000,stop) {
+                .Err(.Timeout) => {
+                    if std.perf.now_ns() < start+100000000 { result = 4 }
+                },
+                _ => { result = 5 },
+            }
+            let sent = std.tasks.Task.join(move sender)
+            if !delivered.load(.Acquire) { result = 6 }
+        }
+        result
+    }
+}

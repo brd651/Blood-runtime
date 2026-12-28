@@ -1,0 +1,6 @@
+Package {
+ name: "poll_test"
+ entry: "poll_test.main"
+ ffi: Ffi { symbols: ["poll","__errno_location"] }
+ deps: [Dep { name: "brt_io", source: .Path { path: "../../packages/io" }, allow_ffi: true }]
+}

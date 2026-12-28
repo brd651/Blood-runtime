@@ -1,6 +1,10 @@
 namespace atomic_demo
 
-pub fn main() -> u8 {
+priv fn stress_deadline(now: u64) -> u64 {
+    if now > std.u64.MAX - 15000000000 { std.u64.MAX } else { now + 15000000000 }
+}
+
+priv fn demo() -> u8 {
     let .Some(q) = brt_atomic.Queue.new(4) else { return 1 }
     let ok = q.try_push(42) && q.try_push(7)
     let first = q.try_pop()
@@ -8,4 +12,126 @@ pub fn main() -> u8 {
     let empty = q.try_pop().is_none()
     brt_atomic.Queue.release(move q)
     if ok && first is .Some(42) && second is .Some(7) && empty { 0 } else { 2 }
+}
+
+priv fn stress() -> u8 needs { std.tasks.Tasks, std.sys.Stdio, std.sys.Fs, std.os.Libc } {
+    if std.tasks.Tasks.width() < 4 { return 3 }
+    let start = std.perf.now_ns()
+    let deadline = stress_deadline(start)
+    let stop = std.sync.Atomic.new<bool>(false)
+    let .Some(q) = brt_atomic.Queue.new(8) else { return 4 }
+    let received = 0u64
+    scope {
+        let producer = fork {
+            for i in 0u64..10000u64 {
+                while !q.try_push(i) {
+                    if stop.load(.Acquire) || std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+                }
+                if stop.load(.Acquire) { break }
+            }
+        }
+        while received < 10000 && !stop.load(.Acquire) {
+            if std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+            if q.try_pop() is .Some(v) {
+                if v != received { stop.store(true, .Release); break }
+                received += 1
+            }
+        }
+        std.tasks.Task.join_ok(move producer)
+    }
+    brt_atomic.Queue.release(move q)
+    if stop.load(.Acquire) { return 5 }
+    let .Some(multi) = brt_atomic.MultiQueue.new(8) else { return 6 }
+    let count = 0u64
+    let even = 0u64
+    let odd = 0u64
+    scope {
+        let p = fork {
+            for i in 0u64..5000u64 {
+                while !multi.try_push(i * 2) {
+                    if stop.load(.Acquire) || std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+                }
+                if stop.load(.Acquire) { break }
+            }
+        }
+        let p2 = fork {
+            for i in 0u64..5000u64 {
+                while !multi.try_push(i * 2 + 1) {
+                    if stop.load(.Acquire) || std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+                }
+                if stop.load(.Acquire) { break }
+            }
+        }
+        while count < 10000 && !stop.load(.Acquire) {
+            if std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+            if multi.try_pop() is .Some(v) {
+                if (v & 1) == 0 {
+                    if v != even * 2 { stop.store(true, .Release); break }
+                    even += 1
+                } else {
+                    if v != odd * 2 + 1 { stop.store(true, .Release); break }
+                    odd += 1
+                }
+                count += 1
+            }
+        }
+        std.tasks.Task.join_ok(move p)
+        std.tasks.Task.join_ok(move p2)
+    }
+    brt_atomic.MultiQueue.release(move multi)
+    if stop.load(.Acquire) || even != 5000 || odd != 5000 { return 7 }
+    let dir = std.os.temp_dir("/tmp", "brt-atomic-stress") catch { _ => return 8 }
+    defer { let _ = (try std.os.remove_all(dir)).ok() }
+    let fd = std.sys.Fs.open(std.path.join(dir, "map"), std.sys.OpenHow.ReadWriteCreate) catch { _ => return 9 }
+    defer std.sys.close_quiet(move fd)
+    let written = std.sys.Fs.write_at(fd, 0, [0u8; 8216]) catch { _ => return 10 }
+    if written != 8216 { return 11 }
+    let map = std.sys.mmap_shm_rw_fd(fd) catch { _ => return 12 }
+    defer { let _ = (try std.SharedReadWriteMap.close(move map)).ok() }
+    let handle = map.handle()
+    let .Some(pin) = handle.try_pin() else { return 13 }
+    defer std.SharedRwPin.release(move pin)
+    let .Some(shared) = brt_atomic.SharedQueue.at(pin, 0, 1024) else { return 14 }
+    if !shared.initialize(pin) { return 15 }
+    let writer_handle = map.handle()
+    let shared_received = 0u64
+    scope {
+        let producer = fork {
+            match move writer_handle.try_pin() {
+                .Some(writer) => {
+                    for i in 0u64..10000u64 {
+                        while !shared.try_push(writer, i) {
+                            if stop.load(.Acquire) || std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+                        }
+                        if stop.load(.Acquire) { break }
+                    }
+                    std.SharedRwPin.release(move writer)
+                },
+                .None => stop.store(true, .Release),
+            }
+        }
+        while shared_received < 10000 && !stop.load(.Acquire) {
+            if std.perf.now_ns() >= deadline { stop.store(true, .Release); break }
+            if shared.try_pop(pin) is .Some(v) {
+                if v != shared_received { stop.store(true, .Release); break }
+                shared_received += 1
+            }
+        }
+        std.tasks.Task.join_ok(move producer)
+    }
+    if stop.load(.Acquire) { return 16 }
+    let elapsed = std.perf.now_ns() - start
+    let m = count
+    let json = "{\"suite\":\"atomic\",\"passed\":true,\"spsc_items\":$received,\"mpmc_items\":$m,\"shared_items\":$shared_received,\"elapsed_ns\":$elapsed}\n"
+    std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 17 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Env.Snapshot, std.sys.SystemStdio, std.sys.SystemFs, std.os.Libc, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() == 0 { demo() }
+        else if args.len() == 1 && args[0] == "--stress" { stress() }
+        else { 18 }
+    }
 }

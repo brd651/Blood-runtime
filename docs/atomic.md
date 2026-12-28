@@ -42,3 +42,18 @@ active. A process crash requires exclusive recovery.
 Tests exercise three complete wraps at capacities 1,024 and 4,096 using
 two distinct mappings, and 10,000 ordered messages between two workers
 at capacity 1,024.
+
+## Stress qualification
+
+Run `atomic_demo --stress` with at least four scheduler workers. It checks
+10,000 ordered SPSC values, 10,000 values from two concurrent MultiQueue
+producers, and 10,000 shared-queue values. Each producer's sequence is
+verified independently. The shared queue uses a temporary file and releases
+its pins before closing the mapping. The stress run has a 15-second
+monotonic deadline (saturating on overflow) and exits nonzero on failure. It emits one JSON object
+with `suite`, `passed`, `spsc_items`, `mpmc_items`, `shared_items` and
+`elapsed_ns` on success. The default demo remains silent.
+
+The native tests also check per-ID uniqueness with an atomic bitset under
+two-producer/two-consumer contention. Worker tests skip when scheduler
+capacity is insufficient. Stress qualification requires four workers. Their loops share a stop flag and deadline.

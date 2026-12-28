@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEMOS = ("inspect_runtime", "runtime_demo", "pipeline_demo", "threads_demo",
          "ipc_demo", "supervisor_demo", "recorder_demo", "memory_demo", "mmsg_demo")
 SELF_CHECKS = ("scale_demo", "relay_demo", "profile_demo", "topology_demo",
-               "atomic_demo", "asyncio_demo", "offload_demo", "events_demo")
+               "atomic_demo", "asyncio_demo", "offload_demo", "events_demo", "lifecycle_demo")
 DEMOS += SELF_CHECKS
 WIDTHS = (1, 4)
 
@@ -150,6 +150,23 @@ def build_demos(blood, directory, hosted):
     return [directory / name for name in DEMOS]
 
 
+def interrupt_checks(blood, work):
+    # Never link the replacement poll into the signal test or runtime.
+    for fixture, width in (("poll", 1), ("interrupt", 4)):
+        with tempfile.TemporaryDirectory(dir=work, prefix=fixture + "-") as scratch:
+            directory = Path(scratch)
+            for pkg in ("packages/io", f"tests/{fixture}"):
+                (directory / pkg).mkdir(parents=True)
+                for source in (ROOT / pkg).glob("*.blood"):
+                    shutil.copyfile(source, directory / pkg / source.name)
+            (directory / "workspace.blood").write_text('Workspace { members: ["packages/io", "tests/*"] }\n')
+            exe = directory / (fixture + "_test")
+            subprocess.run([blood, "build", "--release", fixture + "_test.main", "-o", exe],
+                           cwd=directory, check=True, timeout=300)
+            run(exe, threads=width, timeout=5)
+    print("PASS injected EINTR retry and pipe readiness deadline under signal delivery", flush=True)
+
+
 def memory_checks(blood, work):
     run(sys.executable, "tests/memory_rejections.py")
     for mode in ("dev", "release"):
@@ -237,6 +254,7 @@ def main(stage):
     if stage in ("test", "verify"):
         for n in WIDTHS:
             run(blood, "test", "--engine", "native", threads=n)
+        interrupt_checks(blood, work)
     if stage in ("memory", "test", "verify"):
         memory_checks(blood, work)
     if stage in ("examples", "verify"):

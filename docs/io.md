@@ -1,4 +1,4 @@
-# brt_io 1.0.1
+# brt_io 1.0.2
 
 Linux x86-64 descriptor and IPC helpers. The package uses native calls through a local FFI boundary. Use a local path dependency with native access and provide the Native and std.Unsafe services in the application. Review the package before granting native access.
 

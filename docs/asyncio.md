@@ -36,6 +36,8 @@ not socket send/receive semantics. Each submission copies its input and each
 completion copies returned bytes. Each request is limited to 1 MiB. Memory use depends on the sizes of requests
 and outstanding completions. Bound application request sizes as well as depth.
 
+See [failure handling](async-faults.md) for mapping cleanup, submission rollback and the lifetime of buffers after a drain error.
+
 ## Validation
 
 Run the native tests in `packages/asyncio`. The example performs two positioned

@@ -37,10 +37,12 @@ def scale(directory, constrained=False):
 
 def workloads(directory):
     cancellation = json.loads(invoke(directory / "asyncio_demo", "--ring-strict", "--stress"))
+    atomic = json.loads(invoke(directory / "atomic_demo", "--stress"))
+    lifecycle = json.loads(invoke(directory / "lifecycle_demo", "--stress", fd_limit=64))
     queues = json.loads(invoke(directory / "profile_demo", "--stress"))
     relay = json.loads(invoke(directory / "relay_demo", "--stress"))
     return dict(ring="strict", cancellation=cancellation, queue=queues, relay=relay,
-                reactor=scale(directory))
+                reactor=scale(directory), atomic=atomic, lifecycle=lifecycle)
 
 
 def qualify(directory, rounds):
@@ -59,7 +61,7 @@ def qualify(directory, rounds):
         result = workloads(directory)
         check_run(result)
         runs.append(result)
-        print(f"PASS {directory.name} stress {i+1}/{rounds} on io_uring, queues, relay and epoll", flush=True)
+        print(f"PASS {directory.name} stress {i+1}/{rounds} on io_uring, queues, relay, epoll, atomics and descriptor recovery", flush=True)
     return dict(udp=["IPv4", "IPv6"], affinity_widths=[1, 2], reduced_limit=limited,
                 benchmark=bench, runs=runs)
 
