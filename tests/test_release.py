@@ -17,6 +17,8 @@ def fixture():
     return dict(
         net_demo=dict(tcp4=True, tcp6=True, udp4=True, udp6=True, multicast=True,
                       tuning=True, timeout=True, cancelled=True, valid=True),
+        fixed_demo=dict(backend="ring", iterations=64, fixed_reads=64, fixed_writes=64,
+                        registered_files=1, normal_writes=64, forwarded=64, valid=True),
     )
 
 

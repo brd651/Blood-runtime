@@ -1,12 +1,12 @@
-# blood-runtime 1.2.0
+# blood-runtime 1.3.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-This release includes 17 Blood packages, 21 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 17 Blood packages, 22 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
-## What changed in 1.2.0
+## What changed in 1.3.0
 
-Create IPv4 and IPv6 sockets, tune them and join multicast groups. The reactor handles nonblocking connect, accept and transfers with deadlines, cancellation and partial byte counts.
+Use a limited pool of io_uring buffers. Forward the bytes from a completed read to a write without copying them through an application buffer.
 
 ## Milestones
 
@@ -24,6 +24,7 @@ Create IPv4 and IPv6 sockets, tune them and join multicast groups. The reactor h
 | 1.0.2 | [Error recovery and concurrency checks](docs/validation.md#102) | [Descriptor exhaustion and recovery](docs/lifecycle.md) |
 | 1.1.0 | [Larger queues, drain deadlines and NUMA memory policies](docs/validation.md#110) | [Continuous runtime checks](examples/soak/) |
 | 1.2.0 | [TCP and UDP sockets](docs/net.md) and [epoll deadlines and cancellation](docs/reactor.md) | [net_demo](examples/net/) |
+| 1.3.0 | [Registered buffers and files](docs/fixed.md) | [fixed_demo](examples/fixed/) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
@@ -59,6 +60,7 @@ To exercise the new features on a Linux host with io_uring and NUMA support, run
 BLOOD_THREADS=4 ./prebuilt/bin/atomic_demo --large-stress
 ./prebuilt/bin/asyncio_demo --drain-strict
 ./prebuilt/bin/net_demo --stress
+./prebuilt/bin/fixed_demo --stress
 ./prebuilt/bin/numa_demo --probe
 timeout 90 ./prebuilt/bin/soak_demo --seconds 60
 ~~~
@@ -117,7 +119,7 @@ Select packages individually. Include `brt_system` alongside `brt_topology`. The
 | `brt_io` | [io](packages/io/) · [guide](docs/io.md) | Owned descriptors, memory files, batch datagrams, deadlines, transfers and descriptor passing |
 | `brt_process` | [process](packages/process/) · [guide](docs/process.md) | Child pipes, exit status, bounded retries, signals and escalation |
 | `brt_events` | [events](packages/events/) · [guide](docs/events.md) | epoll registrations, eventfd wakeups and monotonic timers |
-| `brt_asyncio` | [asyncio](packages/asyncio/) · [guide](docs/asyncio.md) | Asynchronous file operations with io_uring and an explicit blocking fallback |
+| `brt_asyncio` | [asyncio](packages/asyncio/) · [guide](docs/asyncio.md) | Positioned file I/O, [registered buffers](docs/fixed.md) |
 | `brt_atomic` | [atomic](packages/atomic/) · [guide](docs/atomic.md) | Concurrent queues, atomic operations and shared memory mailboxes |
 | `brt_topology` | [topology](packages/topology/) · [guide](docs/topology.md) | CPU placement across permitted CPUs, physical cores and NUMA nodes |
 | `brt_numa` | [numa](packages/numa/) · [guide](docs/numa.md) | Anonymous mappings, range policies and resident page queries |

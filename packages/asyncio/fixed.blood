@@ -1,0 +1,544 @@
+namespace brt_asyncio
+
+// Linux x86-64 io_uring registered buffers and files. This owner has a
+// dedicated ring. No buffer storage is transferred to the caller.
+pub struct FixedBuffer {
+    priv owner: u64,
+    priv owner_hi: u64,
+    priv index: u32,
+    priv generation: u64,
+}
+pub enum FixedFile {
+    Descriptor { fd: i32 },
+    Registered { index: u32 },
+}
+pub struct FixedCompletion {
+    pub buffer: FixedBuffer,
+    pub result: i64,
+}
+pub linear struct FixedQueue {
+    priv queue: Queue,
+    priv memory: u64,
+    priv slots: u64,
+    priv count: u32,
+    priv size: u64,
+    priv files: u32,
+    priv generation: u64,
+    priv owner: u64,
+    priv owner_hi: u64,
+    priv controls: u32,
+}
+
+// Each slot contains generation, state and result. States are free (0),
+// reserved (1), submitted (2), completed (3), delivered (4). The registration never moves.
+priv fn fixed_slot(f: FixedQueue, index: u32) -> u64 {
+    f.slots + index.to_u64()*48
+}
+priv fn valid_buffer(f: FixedQueue, b: FixedBuffer) -> bool needs { std.Unsafe } {
+    b.owner == f.owner && b.owner_hi == f.owner_hi && b.index < f.count &&
+        get64(fixed_slot(f,b.index)) == b.generation &&
+        word(fixed_slot(f,b.index)+8) != 0
+}
+priv fn fixed_ptr(f: FixedQueue, b: FixedBuffer) -> u64 {
+    f.memory + b.index.to_u64()*f.size
+}
+priv fn register_op(q: Queue, op: u64, arg: u64, count: u64) needs { Linux, std.Unsafe } fails { Error } {
+    if Linux.call(427,q.fd,op,arg,count,0,0) < 0 { fail err() }
+}
+
+/// Register count reusable buffers of size bytes and an optional file table.
+/// The kernel takes references to registered files. Callers may close their
+/// original descriptors after open succeeds. Ring support is required.
+pub fn FixedQueue.open(count: u32, size: u64, files: [i32]) -> FixedQueue
+    needs { Linux, std.Unsafe } fails { Error } {
+    if count == 0 || count > 256 || size == 0 || size > 1048576 ||
+        size * count.to_u64() > 67108864 || files.len() > 256 { fail Error.Invalid }
+    for fd in files { if fd < 0 { fail Error.Invalid } }
+    let memory = Linux.alloc(count.to_u64(),size)
+    if memory == 0 { fail err() }
+    let slots = Linux.alloc(count.to_u64(),48)
+    if slots == 0 {
+        let e = err()
+        Linux.free(memory)
+        fail e
+    }
+    let vectors = Linux.alloc(count.to_u64(),16)
+    if vectors == 0 {
+        let e = err()
+        Linux.free(slots)
+        Linux.free(memory)
+        fail e
+    }
+    let descriptors = Linux.alloc(1,std.num.max(1,files.len()*4))
+    if descriptors == 0 {
+        let e = err()
+        Linux.free(vectors)
+        Linux.free(slots)
+        Linux.free(memory)
+        fail e
+    }
+    defer Linux.free(vectors)
+    defer Linux.free(descriptors)
+    // A random 128-bit owner cookie prevents stale handles from another
+    // queue being accepted when the allocator reuses its address.
+    let random = Linux.call(318,vectors,16,1,0,0,0)
+    if random != 16 {
+        let e = if random < 0 { err() } else { Error.Protocol }
+        Linux.free(slots)
+        Linux.free(memory)
+        fail e
+    }
+    let owner = get64(vectors)
+    let owner_hi = get64(vectors+8)
+    for i in 0u32..count {
+        wide(vectors+i.to_u64()*16,memory+i.to_u64()*size)
+        wide(vectors+i.to_u64()*16+8,size)
+    }
+    for i in 0..files.len() { put(descriptors+i*4,files[i].to_u32()) }
+    let q = Queue.open(count,false) catch { e => {
+        Linux.free(slots)
+        Linux.free(memory)
+        fail e
+    } }
+    match try register_op(q,0,vectors,count.to_u64()) {
+        .Err(e) => {
+            let _ = try q.close()
+            Linux.free(slots)
+            Linux.free(memory)
+            fail e
+        },
+        .Ok(_) => (),
+    }
+    if files.len() != 0 {
+        match try register_op(q,2,descriptors,files.len()) {
+            .Err(e) => {
+                let _ = try register_op(q,1,0,0)
+                let _ = try q.close()
+                Linux.free(slots)
+                Linux.free(memory)
+                fail e
+            },
+            .Ok(_) => (),
+        }
+    }
+    FixedQueue { queue: move q, memory, slots, count, size, files: files.len().to_u32(), generation: 1, owner, owner_hi, controls: 0 }
+}
+
+/// Reserve a free buffer. A handle is valid only until release or queue close.
+pub fn FixedQueue.reserve(mut f: FixedQueue) -> FixedBuffer needs { std.Unsafe } fails { Error } {
+    if f.generation >= 0x7fffffffffffffff { fail Error.Busy }
+    for i in 0u32..f.count {
+        let s = fixed_slot(f,i)
+        if word(s+8) == 0 {
+            let g = f.generation
+            f.generation += 1
+            wide(s,g)
+            put(s+8,1)
+            wide(s+24,0)
+            return FixedBuffer { owner: f.owner, owner_hi: f.owner_hi, index: i, generation: g }
+        }
+    }
+    fail Error.Busy
+}
+
+/// Copy input into a reserved buffer. Submission never copies the payload.
+pub fn FixedQueue.fill(mut f: FixedQueue, b: FixedBuffer, data: [u8])
+    needs { std.Unsafe } fails { Error } {
+    if !valid_buffer(f,b) || word(fixed_slot(f,b.index)+8) != 1 || data.len() > f.size { fail Error.Invalid }
+    let p = fixed_ptr(f,b)
+    for i in 0..data.len() { std.ffi.MutPtr.from_raw<u8>(p+i).write(data[i]) }
+    wide(fixed_slot(f,b.index)+24,data.len())
+}
+
+/// Copy completed bytes into caller storage. No borrowed pointer escapes.
+pub fn FixedQueue.copy_result(f: FixedQueue, b: FixedBuffer, mut dest: [u8]) -> u64
+    needs { std.Unsafe } fails { Error } {
+    if !valid_buffer(f,b) { fail Error.Invalid }
+    let s = fixed_slot(f,b.index)
+    if word(s+8) != 3 && word(s+8) != 4 { fail Error.Busy }
+    let result = get64(s+16).to_i64()
+    let n = if result > 0 { std.num.min(std.num.min(result.to_u64(),dest.len()),get64(s+24)) } else { 0u64 }
+    for i in 0..n { dest[i] = std.ffi.Ptr.from_raw<u8>(fixed_ptr(f,b)+i).read() }
+    n
+}
+
+priv fn fixed_submit(mut f: FixedQueue, b: FixedBuffer, file: FixedFile, offset: u64, size: u64, reading: bool)
+    needs { Linux, std.Unsafe } fails { Error } {
+    if !valid_buffer(f,b) || (word(fixed_slot(f,b.index)+8) != 1 && word(fixed_slot(f,b.index)+8) != 4) ||
+        size > f.size || offset > 0x7fffffffffffffff || size > 0x7fffffffffffffff-offset { fail Error.Invalid }
+    let s = fixed_slot(f,b.index)
+    if !reading && size > get64(s+24) { fail Error.Invalid }
+    if f.generation >= 0x7fffffffffffffff { fail Error.Busy }
+    let request = f.generation
+    f.generation += 1
+    let fd = 0u32
+    let fixed = false
+    match file {
+        .Descriptor { fd: d } => {
+            if d < 0 { fail Error.Invalid }
+            fd = d.to_u32()
+        },
+        .Registered { index } => {
+            if index >= f.files { fail Error.Invalid }
+            fd = index
+            fixed = true
+        },
+    }
+    let tail = acquire(f.queue.sqtail)
+    if tail.wrapping_sub(acquire(f.queue.sqhead)) >= f.queue.entries { fail Error.Busy }
+    let index = tail & word(f.queue.sqmask)
+    let sqe = f.queue.sqes + index.to_u64()*64
+    for j in 0u64..8u64 { wide(sqe+j*8,0) }
+    // IORING_OP_READ_FIXED / WRITE_FIXED, IOSQE_FIXED_FILE.
+    put(sqe,if reading { 4 } else { 5 })
+    if fixed { std.ffi.MutPtr.from_raw<u8>(sqe+1).write(1) }
+    put(sqe+4,fd)
+    wide(sqe+8,offset)
+    wide(sqe+16,fixed_ptr(f,b))
+    put(sqe+24,size.to_u32())
+    wide(sqe+32,request)
+    std.ffi.MutPtr.from_raw<u16>(sqe+40).write(b.index.to_u16())
+    put(f.queue.array+index.to_u64()*4,index)
+    release(f.queue.sqtail,tail.wrapping_add(1))
+    // The queue is single-owner. Commit metadata only after enter has
+    // consumed the SQE; a withdrawn submission leaves the prior result intact.
+    submit_one(f.queue,tail)?
+    wide(s+32,size)
+    wide(s+40,request)
+    put(s+12,if reading { 1 } else { 0 })
+    if reading { wide(s+24,0) }
+    put(s+8,2)
+}
+
+pub fn FixedQueue.read(mut f: FixedQueue, b: FixedBuffer, file: FixedFile, offset: u64, size: u64)
+    needs { Linux, std.Unsafe } fails { Error } {
+    fixed_submit(mut f,b,file,offset,size,true)?
+}
+pub fn FixedQueue.write(mut f: FixedQueue, b: FixedBuffer, file: FixedFile, offset: u64, size: u64)
+    needs { Linux, std.Unsafe } fails { Error } {
+    fixed_submit(mut f,b,file,offset,size,false)?
+}
+
+/// Request best-effort cancellation. True means the control was submitted,
+/// not that the original operation was cancelled. Poll its original result.
+pub fn FixedQueue.cancel(mut f: FixedQueue, b: FixedBuffer) -> bool
+    needs { Linux, std.Unsafe } fails { Error } {
+    if !valid_buffer(f,b) || f.controls >= f.count { return false }
+    let s = fixed_slot(f,b.index)
+    if word(s+8) != 2 || (word(s+12) & 2) != 0 { return false }
+    let tail = acquire(f.queue.sqtail)
+    if tail.wrapping_sub(acquire(f.queue.sqhead)) >= f.queue.entries { return false }
+    let index = tail & word(f.queue.sqmask)
+    let sqe = f.queue.sqes + index.to_u64()*64
+    for j in 0u64..8u64 { wide(sqe+j*8,0) }
+    put(sqe,14)
+    wide(sqe+16,get64(s+40))
+    // Zero user_data identifies control completions.
+    put(f.queue.array+index.to_u64()*4,index)
+    release(f.queue.sqtail,tail.wrapping_add(1))
+    submit_one(f.queue,tail)?
+    put(s+12,word(s+12) | 2)
+    f.controls += 1
+    true
+}
+
+priv fn fixed_complete(mut f: FixedQueue) -> Option<FixedCompletion> needs { std.Unsafe } fails { Error } {
+    loop {
+        let head = acquire(f.queue.cqhead)
+        if head == acquire(f.queue.cqtail) { return .None }
+        let c = f.queue.cqes + (head & word(f.queue.cqmask)).to_u64()*16
+        let id = get64(c)
+        let result = std.ffi.Ptr.from_raw<i32>(c+8).read().to_i64()
+        if id == 0 {
+            if f.controls == 0 { fail Error.Protocol }
+            f.controls -= 1
+            release(f.queue.cqhead,head.wrapping_add(1))
+            continue
+        }
+        for i in 0u32..f.count {
+            let s = fixed_slot(f,i)
+            if word(s+8) == 2 && get64(s+40) == id {
+                if (word(s+12) & 1) != 0 {
+                    let n = if result > 0 { std.num.min(result.to_u64(),get64(s+32)) } else { 0u64 }
+                    wide(s+24,n)
+                }
+                wide(s+16,result.to_u64())
+                put(s+8,3)
+                release(f.queue.cqhead,head.wrapping_add(1))
+                return .Some(FixedCompletion { buffer: FixedBuffer { owner: f.owner, owner_hi: f.owner_hi, index: i, generation: get64(s) }, result })
+            }
+        }
+        fail Error.Protocol
+    }
+    .None
+}
+
+/// Poll one completion. Waiting may block indefinitely. Results remain
+/// reserved until recycle, including failed and short operations.
+pub fn FixedQueue.poll(mut f: FixedQueue, wait: bool) -> Option<FixedCompletion>
+    needs { Linux, std.Unsafe } fails { Error } {
+    for i in 0u32..f.count {
+        let s = fixed_slot(f,i)
+        if word(s+8) == 3 {
+            put(s+8,4)
+            return .Some(FixedCompletion { buffer: FixedBuffer { owner: f.owner, owner_hi: f.owner_hi, index: i, generation: get64(s) }, result: get64(s+16).to_i64() })
+        }
+    }
+    loop {
+        let c = fixed_complete(mut f)?
+        if c is .Some(done) {
+            put(fixed_slot(f,done.buffer.index)+8,4)
+            return .Some(done)
+        }
+        let pending = f.controls != 0
+        for i in 0u32..f.count { if word(fixed_slot(f,i)+8) == 2 { pending = true } }
+        if !pending { return .None }
+        let r = Linux.call(426,f.queue.fd,0,if wait { 1u64 } else { 0u64 },if wait { 1u64 } else { 0u64 },0,0)
+        if r < 0 {
+            let e = err()
+            if !(e is .Os { code: 4 }) { fail e }
+        }
+        if !wait {
+            let c = fixed_complete(mut f)?
+            if c is .Some(done) { put(fixed_slot(f,done.buffer.index)+8,4) }
+            return c
+        }
+    }
+    .None
+}
+
+/// Return a reserved or completed buffer to the pool. Submitted buffers cannot
+/// be recycled until their original completion is observed.
+pub fn FixedQueue.recycle(mut f: FixedQueue, b: FixedBuffer) needs { std.Unsafe } fails { Error } {
+    if !valid_buffer(f,b) { fail Error.Invalid }
+    let s = fixed_slot(f,b.index)
+    if word(s+8) == 2 { fail Error.Busy }
+    put(s+8,0)
+}
+
+/// Wait until the deadline in monotonic nanoseconds. True means no kernel
+/// operations remain; completions are retained for poll. False leaves all
+/// ownership with the caller, who can retry.
+pub fn FixedQueue.drain_until(mut f: FixedQueue, deadline: u64) -> bool
+    needs { Linux, std.Unsafe } fails { Error } {
+    let pollfd = 0u64
+    defer { if pollfd != 0 { Linux.free(pollfd) } }
+    loop {
+        let r = Linux.call(426,f.queue.fd,0,0,1,0,0)
+        if r < 0 {
+            let e = err()
+            if !(e is .Os { code: 4 }) { fail e }
+        }
+        while (fixed_complete(mut f)?).is_some() { }
+        let pending = f.controls != 0
+        for i in 0u32..f.count { if word(fixed_slot(f,i)+8) == 2 { pending = true } }
+        if !pending { return true }
+        let now = std.perf.now_ns()
+        if now >= deadline { return false }
+        if pollfd == 0 {
+            pollfd = Linux.alloc(1,8)
+            if pollfd == 0 { fail err() }
+            put(pollfd,f.queue.fd.to_u32())
+            put(pollfd+4,1)
+        }
+        let ms = std.num.min(10,(deadline-now-1)/1000000+1)
+        let result = Linux.call(7,pollfd,1,ms,0,0,0)
+        if result < 0 {
+            let e = err()
+            if !(e is .Os { code: 4 }) { fail e }
+        }
+    }
+    false
+}
+
+/// Blocking close drains submitted operations. On an unrecoverable ring
+/// failure, retain the buffer allocation because the kernel may still own it.
+pub fn FixedQueue.close(move f: FixedQueue) needs { Linux, std.Unsafe } fails { Error } {
+    let failure: Option<Error> = .None
+    loop {
+        let pending = f.controls != 0
+        for i in 0u32..f.count { if word(fixed_slot(f,i)+8) == 2 { pending = true } }
+        if !pending { break }
+        match try f.poll(true) {
+            .Ok(_) => (),
+            .Err(e) => {
+                failure = .Some(e)
+                break
+            },
+        }
+    }
+    if failure is .None {
+        if f.files != 0 {
+            match try register_op(f.queue,3,0,0) {
+                .Ok(_) => (),
+                .Err(e) => { failure = .Some(e) },
+            }
+        }
+        match try register_op(f.queue,1,0,0) {
+            .Ok(_) => (),
+            .Err(e) => { if failure is .None { failure = .Some(e) } },
+        }
+    }
+    let FixedQueue { queue, memory, slots, .. } = move f
+    match try queue.close() {
+        .Ok(_) => (),
+        .Err(e) => { if failure is .None { failure = .Some(e) } },
+    }
+    Linux.free(slots)
+    if failure is .None { Linux.free(memory) }
+    if failure is .Some(e) { fail e }
+}
+
+
+priv fn fixed_fixture(mut q: FixedQueue) -> bool needs { Linux, std.Unsafe } fails { Error } {
+    let b = q.reserve()?
+    q.fill(b,b"abcdef")?
+    let file = FixedFile.Registered { index: 0 }
+    q.write(b,file,0,6)?
+    if !(try q.recycle(b)).is_err() || !(try q.write(b,file,0,6)).is_err() { return false }
+    if !q.drain_until(std.perf.now_ns()+2000000000)? { return false }
+    let c = q.poll(false)?
+    if !(c is .Some(_)) { return false }
+    q.read(b,file,4,12)?
+    let read = q.poll(true)?
+    if read is .Some(done) { if done.result != 2 { return false } } else { return false }
+    if !(try q.write(b,file,32,3)).is_err() { return false }
+    q.write(b,file,32,2)?
+    let forwarded = q.poll(true)?
+    if forwarded is .Some(done) { if done.result != 2 { return false } } else { return false }
+    q.recycle(b)?
+    if !(try q.recycle(b)).is_err() { return false }
+    let next = q.reserve()?
+    if !(try q.fill(b,b"stale")).is_err() { return false }
+    q.fill(next,b"x")?
+    q.write(next,FixedFile.Descriptor { fd: 2147483647 },0,1)?
+    let failure = q.poll(true)?
+    if failure is .Some(done) { if done.result >= 0 { return false } } else { return false }
+    q.read(next,file,0,6)?
+    let resumed = q.poll(true)?
+    if resumed is .Some(done) { if done.result != 6 { return false } } else { return false }
+    let dest = [0u8;6]
+    if q.copy_result(next,mut dest)? != 6 || !std.bytes.eq(dest,b"abcdef") { return false }
+    q.recycle(next)?
+    true
+}
+
+priv fn fixed_cancel_fixture(mut q: FixedQueue) -> bool needs { Linux, std.Unsafe } fails { Error } {
+    let b = q.reserve()?
+    q.read(b,FixedFile.Registered { index: 0 },0,16)?
+    let requested = q.cancel(b)?
+    if requested && q.cancel(b)? { return false }
+    if !q.drain_until(std.perf.now_ns()+2000000000)? { return false }
+    let c = q.poll(false)?
+    if c is .Some(done) {
+        if done.result != 0 && done.result != -125 { return false }
+    } else { return false }
+    q.recycle(b)?
+    !(q.cancel(b)?)
+}
+
+test "fixed buffers retain completions and reject stale or in-flight handles" {
+    provide { Linux, std.Unsafe } {
+        let fd = Linux.call(319,c"brt-fixed-test".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        match try FixedQueue.open(2,16,[fd.to_i32()]) {
+            .Err(.Os { code }) => {
+                assert code == 1 || code == 13 || code == 38 || code == 95
+                closefd(fd.to_u64())
+            },
+            .Err(_) => { closefd(fd.to_u64()) },
+            .Ok(q) => {
+                closefd(fd.to_u64())
+                let result = try fixed_fixture(mut q)
+                let closed = try q.close()
+                assert result.is_ok() && closed.is_ok()
+                if result is .Ok(ok) { assert ok }
+            },
+        }
+    }
+}
+
+test "fixed cancellation retains original result and rejects duplicates" {
+    provide { Linux, std.Unsafe } {
+        let fd = Linux.call(319,c"brt-fixed-cancel".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        match try FixedQueue.open(2,16,[fd.to_i32()]) {
+            .Err(.Os { code }) => {
+                assert code == 1 || code == 13 || code == 38 || code == 95
+                closefd(fd.to_u64())
+            },
+            .Err(_) => { closefd(fd.to_u64()) },
+            .Ok(q) => {
+                closefd(fd.to_u64())
+                let result = try fixed_cancel_fixture(mut q)
+                let closed = try q.close()
+                assert result.is_ok() && closed.is_ok()
+                if result is .Ok(ok) { assert ok }
+            },
+        }
+    }
+}
+
+priv fn invalid_open(count: u32, size: u64, files: [i32]) -> bool needs { Linux, std.Unsafe } {
+    match try FixedQueue.open(count,size,files) {
+        .Err(_) => true,
+        .Ok(q) => {
+            let _ = try q.close()
+            false
+        },
+    }
+}
+test "fixed registration validates bounds and file indices" {
+    provide { Linux, std.Unsafe } {
+        assert invalid_open(0,64,[])
+        assert invalid_open(1,0,[])
+        assert invalid_open(256,1048576,[])
+        assert invalid_open(1,64,[-1i32])
+    }
+}
+
+test "fixed queue rejects foreign handles and preserves failed submission state" {
+    provide { Linux, std.Unsafe } {
+        let fd = Linux.call(319,c"brt-fixed-owner".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        match try FixedQueue.open(2,16,[fd.to_i32()]) {
+            .Err(_) => { closefd(fd.to_u64()) },
+            .Ok(first) => {
+                match try first.reserve() {
+                    .Err(_) => {
+                        let _ = try first.close()
+                        closefd(fd.to_u64())
+                    },
+                    .Ok(old) => {
+                        let _ = try first.close()
+                        match try FixedQueue.open(2,16,[fd.to_i32()]) {
+                            .Err(_) => { closefd(fd.to_u64()) },
+                            .Ok(q) => {
+                                closefd(fd.to_u64())
+                                let result = try owner_fixture(mut q,old)
+                                let closed = try q.close()
+                                assert result.is_ok() && closed.is_ok()
+                                if result is .Ok(ok) { assert ok }
+                            },
+                        }
+                    },
+                }
+            },
+        }
+    }
+}
+priv fn owner_fixture(mut q: FixedQueue, old: FixedBuffer) -> bool needs { Linux, std.Unsafe } fails { Error } {
+    let b = q.reserve()?
+    if !(try q.fill(old,b"x")).is_err() { return false }
+    q.fill(b,b"abc")?
+    let ringfd = q.queue.fd
+    q.queue.fd = 0xffffffffffffffff
+    let rejected = try q.write(b,FixedFile.Registered { index: 0 },0,3)
+    q.queue.fd = ringfd
+    if !rejected.is_err() { return false }
+    q.write(b,FixedFile.Registered { index: 0 },0,3)?
+    let c = q.poll(true)?
+    if c is .Some(done) { if done.result != 3 { return false } } else { return false }
+    q.recycle(b)?
+    true
+}

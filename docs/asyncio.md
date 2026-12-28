@@ -88,3 +88,7 @@ before `close` if their contents are needed. The original blocking close
 continues to drain and discard results.
 
 Stop submitting new work before calling `drain_until` during shutdown. A ready result can still have `pending() > 0` because the application has yet to collect those results. An expired wait cannot interrupt a blocking submission or a system call already in progress. The [pipe example](drain-demo.md) demonstrates recovery without closing a live descriptor.
+
+## Registered I/O
+
+Use [FixedQueue](fixed.md) for registered file descriptors, buffer pooling and resubmission of completed buffers. It requires io_uring.

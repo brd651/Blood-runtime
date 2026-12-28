@@ -1,0 +1,15 @@
+brt_asyncio.FixedBuffer | pub struct FixedBuffer { priv owner: u64, priv owner_hi: u64, priv index: u32, priv generation: u64, }
+brt_asyncio.FixedCompletion | pub struct FixedCompletion { pub buffer: FixedBuffer, pub result: i64, }
+brt_asyncio.FixedFile | pub enum FixedFile { Descriptor { fd: i32 }, Registered { index: u32 }, }
+brt_asyncio.FixedQueue | pub linear struct FixedQueue { priv queue: Queue, priv memory: u64, priv slots: u64, priv count: u32, priv size: u64, priv files: u32, priv generation: u64, priv owner: u64, priv owner_hi: u64, priv controls: u32, }
+brt_asyncio.FixedQueue.cancel | pub fn FixedQueue.cancel(mut f: FixedQueue, b: FixedBuffer) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.close | pub fn FixedQueue.close(move f: FixedQueue) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.copy_result | pub fn FixedQueue.copy_result(f: FixedQueue, b: FixedBuffer, mut dest: [u8]) -> u64 needs { std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.drain_until | pub fn FixedQueue.drain_until(mut f: FixedQueue, deadline: u64) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.fill | pub fn FixedQueue.fill(mut f: FixedQueue, b: FixedBuffer, data: [u8]) needs { std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.open | pub fn FixedQueue.open(count: u32, size: u64, files: [i32]) -> FixedQueue needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.poll | pub fn FixedQueue.poll(mut f: FixedQueue, wait: bool) -> Option<FixedCompletion> needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.read | pub fn FixedQueue.read(mut f: FixedQueue, b: FixedBuffer, file: FixedFile, offset: u64, size: u64) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.recycle | pub fn FixedQueue.recycle(mut f: FixedQueue, b: FixedBuffer) needs { std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.reserve | pub fn FixedQueue.reserve(mut f: FixedQueue) -> FixedBuffer needs { std.Unsafe } fails { Error }
+brt_asyncio.FixedQueue.write | pub fn FixedQueue.write(mut f: FixedQueue, b: FixedBuffer, file: FixedFile, offset: u64, size: u64) needs { Linux, std.Unsafe } fails { Error }

@@ -1,0 +1,82 @@
+namespace fixed_demo
+
+priv fn workload(mut q: brt_asyncio.FixedQueue, fd: i32) -> bool
+    needs { brt_asyncio.Linux, std.Unsafe } {
+    let expected = [0u8;128]
+    let actual = brt_asyncio.Linux.alloc(1,128)
+    if actual == 0 { return false }
+    defer brt_asyncio.Linux.free(actual)
+    for i in 0u64..64u64 {
+        let b = q.reserve() catch { _ => return false }
+        for j in 0u64..128u64 { expected[j] = ((i*17+j) & 255).to_u8() }
+        q.fill(b,expected) catch { _ => return false }
+        let normal = brt_asyncio.FixedFile.Descriptor { fd }
+        let registered = brt_asyncio.FixedFile.Registered { index: 0 }
+        q.write(b,normal,i*128,128) catch { _ => return false }
+        if !(try q.recycle(b)).is_err() { return false }
+        if !(try q.read(b,registered,0,128)).is_err() { return false }
+        let seed = q.poll(true) catch { _ => return false }
+        if seed is .Some(c) {
+            if c.result != 128 { return false }
+        } else { return false }
+        q.read(b,registered,i*128,128) catch { _ => return false }
+        let read = q.poll(true) catch { _ => return false }
+        if read is .Some(c) {
+            if c.result != 128 { return false }
+        } else { return false }
+        // Forward directly from the same registered buffer without copying.
+        q.write(b,registered,8192+i*128,128) catch { _ => return false }
+        let written = q.poll(true) catch { _ => return false }
+        if written is .Some(c) {
+            if c.result != 128 { return false }
+        } else { return false }
+        // Verify through the ordinary descriptor after forwarding.
+        let n = brt_asyncio.Linux.call(17,fd.to_u64(),actual,128,8192+i*128,0,0)
+        if n != 128 { return false }
+        for j in 0u64..128u64 {
+            if std.ffi.Ptr.from_raw<u8>(actual+j).read() != expected[j] { return false }
+        }
+        q.recycle(b) catch { _ => return false }
+        if !(try q.recycle(b)).is_err() { return false }
+        let next = q.reserve() catch { _ => return false }
+        if !(try q.fill(b,expected)).is_err() { return false }
+        q.recycle(next) catch { _ => return false }
+    }
+    true
+}
+
+pub fn main() -> u8 {
+    provide { brt_asyncio.Linux, std.Unsafe, std.sys.Env.Snapshot, std.sys.SystemStdio } {
+        let args = std.os.args()
+        let strict = args.len() == 1 && args[0] == "--stress"
+        if args.len() != 0 && !strict { return 2 }
+        let original = brt_asyncio.Linux.call(319,c"brt-fixed-demo".as_ptr(),1,0,0,0,0)
+        if original < 0 { return 3 }
+        let fd = brt_asyncio.Linux.call(32,original.to_u64(),0,0,0,0,0)
+        if fd < 0 {
+            let _ = brt_asyncio.Linux.call(3,original.to_u64(),0,0,0,0,0)
+            return 3
+        }
+        let q = brt_asyncio.FixedQueue.open(8,128,[original.to_i32()]) catch {
+            e => {
+                let _ = brt_asyncio.Linux.call(3,original.to_u64(),0,0,0,0,0)
+                let _ = brt_asyncio.Linux.call(3,fd.to_u64(),0,0,0,0,0)
+                if e is .Os { code: 1 } || e is .Os { code: 13 } || e is .Os { code: 38 } || e is .Os { code: 95 } {
+                    return if strict { 77 } else { 0 }
+                }
+                return 4
+            }
+        }
+        // Registered file references survive closing the original descriptor.
+        let _ = brt_asyncio.Linux.call(3,original.to_u64(),0,0,0,0,0)
+        let valid = workload(mut q,fd.to_i32())
+        let closed = (try q.close()).is_ok()
+        let _ = brt_asyncio.Linux.call(3,fd.to_u64(),0,0,0,0,0)
+        if strict {
+            let validity = if valid && closed { "true" } else { "false" }
+            let iterations = if valid { 64u64 } else { 0u64 }
+            std.sys.Stdio.write_out(std.bytes.of_str("{\"backend\":\"ring\",\"iterations\":$iterations,\"fixed_reads\":$iterations,\"fixed_writes\":$iterations,\"registered_files\":1,\"normal_writes\":$iterations,\"forwarded\":$iterations,\"valid\":$validity}\n")) catch { _ => return 6 }
+        }
+        if valid && closed { 0 } else { 5 }
+    }
+}
