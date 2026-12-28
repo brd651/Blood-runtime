@@ -1,4 +1,4 @@
-# blood-runtime 0.4.0
+# blood-runtime 0.5.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
@@ -8,6 +8,7 @@ A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run
 | --- | --- | --- |
 | 0.3.0 | [Batch datagrams](docs/io.md) | [mmsg_demo](examples/mmsg/) |
 | 0.4.0 | [epoll registrations, eventfd wakeups and monotonic timers](docs/events.md) | [events_demo](examples/events/) |
+| 0.5.0 | [Scatter/gather datagrams, UDP segmentation, receive coalescing and packet timestamps](docs/io.md) | [offload_demo](examples/offload/) |
 
 [Batch datagram I/O](docs/io.md#batch-datagrams) sends or receives up to 1,024 messages per Linux call. The static host implements `sendmmsg` and `recvmmsg` directly in Blood. Run `make mmsg` or see the [datagram example](examples/mmsg/main.blood).
 

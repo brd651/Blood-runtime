@@ -16,6 +16,7 @@ extern service Native {
     fn sendmmsg(fd: i32, @ptr mut messages: [u8], count: u32, flags: i32) -> i32 = "sendmmsg"
     fn recvmmsg(fd: i32, @ptr mut messages: [u8], count: u32, flags: i32, timeout: u64) -> i32 = "recvmmsg"
     fn clear_headers(@ptr mut data: [u8], value: i32, size: u64) -> u64 = "memset"
+    fn setsockopt(fd: i32, level: i32, name: i32, @ptr value: [u32], size: u32) -> i32 = "setsockopt"
     fn sendfile(dst: i32, src: i32, offset: u64, n: u64) -> i64 = "sendfile"
     fn truncate(fd: i32, n: i64) -> i32 = "ftruncate"
     fn alloc(n: u64, size: u64) -> u64 = "calloc"

@@ -1,4 +1,4 @@
-# brt_io 0.2.0
+# brt_io 0.3.0
 
 Linux x86-64 descriptor and IPC helpers. The package uses native calls through a local FFI boundary. Use a local path dependency with native access and provide the Native and std.Unsafe services in the application. Review the package before granting native access.
 
@@ -59,3 +59,32 @@ For writes to pipes and sockets, write_all_guarded and transfer_step_guarded acq
 Use nonblocking_pipe for a nonblocking pipe, or supply an already-nonblocking socket or pipe. read_exact_until and write_all_until return a Transfer with bytes completed and a status of Complete, End or Failed with a typed Error. Failed preserves timeout, cancellation and operating-system errors alongside the byte count. Resume from that count only when appropriate for the application protocol.
 
 Deadlines use the same absolute monotonic time as wait_ready. Zero disables the deadline. Cancellation is checked while waiting, with a polling interval of up to 50 ms plus scheduling delay. Empty transfers complete immediately. A write holds the scoped SIGPIPE guard for the whole operation. The caller must ensure the descriptor is nonblocking for the entire operation, including when other threads share its open file description. Readiness can change before the next syscall. An EAGAIN result triggers another wait.
+
+## Scatter/gather and UDP offload
+
+`Segments.new(slots, width)` allocates fixed storage. Append segments with
+`push`, then call `send_segments(socket, mut segments)` on a connected datagram
+socket. The kernel receives one datagram assembled from the vectors.
+`receive_segments(socket, mut segments)` receives nonblocking into fixed
+width slots and returns copied bytes and message flags. Inspect MSG_TRUNC
+before processing. Read the resulting slots with `part(i)`.
+
+`udp_segment_size(socket, size)` sets Linux UDP_SEGMENT and
+`udp_gro(socket, enabled)` sets UDP_GRO. Errors preserve Linux errno.
+Applications may fall back to ordinary datagrams when the kernel or device
+does not support offload. A size of zero disables segmentation.
+
+`parse_ancillary(bytes, flags)` validates Linux x86-64 control messages
+for UDP_GRO segment size and SCM_TIMESTAMPNS realtime nanoseconds. Rejects
+control truncation, malformed lengths, invalid timestamps and duplicate
+recognized records. Enable timestamp delivery with
+`timestamp_ns(socket, true)`. Call `receive_metadata(socket, mut buffer)` for
+the copied length, Linux flags and optional timestamp and GRO segment size.
+It uses nonblocking I/O. A timestamp is measured against the realtime clock.
+A coalesced payload may have a shorter final segment. Check MSG_TRUNC before
+splitting it. A truncated control record returns `Error.Protocol`.
+
+Run `offload_demo` with no arguments for a local scatter/gather check. The
+optional `--udp4` and `--udp6` checks enable GSO, GRO and timestamps on
+loopback, verify the payload and require a kernel timestamp. They accept
+separate datagrams when Linux chooses to deliver the segments individually.
