@@ -1,0 +1,41 @@
+brt_numa.Eq_for_PageBacking | impl std.Eq for brt_numa.PageBacking
+brt_numa.Eq_for_PageRequest | impl std.Eq for brt_numa.PageRequest
+brt_numa.Lease | pub struct Lease { priv owner: u64 priv owner_hi: u64 priv index: u32 priv generation: u64 }
+brt_numa.LeasePool | pub linear struct LeasePool { priv mapping: Mapping priv slots: u64 priv count: u32 priv bytes: u64 priv stride: u64 priv backing: PageBacking priv owner: u64 priv owner_hi: u64 priv next: u64 priv cursor: u32 priv active: u32 }
+brt_numa.LeasePool.acquire | pub fn LeasePool.acquire(mut p: LeasePool) -> Lease needs { std.Unsafe } fails { Error }
+brt_numa.LeasePool.close | pub fn LeasePool.close(move p: LeasePool) -> bool needs { Linux }
+brt_numa.LeasePool.in_use | pub fn LeasePool.in_use(p: LeasePool) -> u32
+brt_numa.LeasePool.open | pub fn LeasePool.open(count: u32, bytes: u64, node: Option<u64>, pages: PageRequest) -> LeasePool needs { Linux, std.Unsafe } fails { Error }
+brt_numa.LeasePool.page_backing | pub fn LeasePool.page_backing(p: LeasePool) -> PageBacking
+brt_numa.LeasePool.read | pub fn LeasePool.read(p: LeasePool, b: Lease, offset: u64, mut data: [u8]) -> bool needs { std.Unsafe }
+brt_numa.LeasePool.release | pub fn LeasePool.release(mut p: LeasePool, b: Lease) -> bool needs { std.Unsafe }
+brt_numa.LeasePool.write | pub fn LeasePool.write(mut p: LeasePool, b: Lease, offset: u64, data: [u8]) -> bool needs { std.Unsafe }
+brt_numa.PageBacking | @derive(std.Eq, Copy) pub enum PageBacking { Ordinary, TransparentHint, Huge }
+brt_numa.PageRequest | @derive(std.Eq, Copy) pub enum PageRequest { Ordinary, Transparent, HugePreferred, HugeRequired }
+brt_resources.Budget | pub struct Budget { priv owner: u64, priv total: Limits, priv groups: Vec<Group>, priv slots: Vec<Slot>, priv usage: Usage, priv policy: Policy, priv pressure: Pressure, priv room: Option<brt_system.Headroom>, priv require_known: bool, priv room_base: Usage }
+brt_resources.Budget.configure | pub fn Budget.configure(mut b: Budget, p: Policy) -> bool
+brt_resources.Budget.group_usage | pub fn Budget.group_usage(b: Budget, group: u64) -> Option<Usage>
+brt_resources.Budget.new | pub fn Budget.new(total: Limits, groups: [Limits]) -> Option<Budget>
+brt_resources.Budget.pressure | pub fn Budget.pressure(b: Budget) -> Pressure
+brt_resources.Budget.release | pub fn Budget.release(mut b: Budget, l: Lease) -> bool
+brt_resources.Budget.reserve | pub fn Budget.reserve(mut b: Budget, group: u64, cost: Cost) -> Lease fails { Denied }
+brt_resources.Budget.set_headroom | pub fn Budget.set_headroom(mut b: Budget, room: Option<brt_system.Headroom>, require_known: bool)
+brt_resources.Budget.usage | pub fn Budget.usage(b: Budget) -> Usage
+brt_resources.Cost | @derive(Copy) pub struct Cost { pub bytes: u64, pub fds: u64 }
+brt_resources.Denied | pub enum Denied { Global, Group, InvalidGroup, Headroom, Pressure, Capacity }
+brt_resources.Lease | @derive(Copy) pub struct Lease { priv owner: u64, priv slot: u64, priv generation: u64 }
+brt_resources.Limits | @derive(Copy) pub struct Limits { pub jobs: u64, pub bytes: u64, pub fds: u64 }
+brt_resources.Policy | @derive(Copy) pub struct Policy { pub low: u64, pub high: u64, pub pause_at_high: bool }
+brt_resources.Pressure | @derive(Copy) pub enum Pressure { Normal, High }
+brt_resources.Usage | @derive(Copy) pub struct Usage { pub jobs: u64, pub bytes: u64, pub fds: u64, pub rejected: u64 }
+brt_shared.Eq_for_FramePush | impl std.Eq for brt_shared.FramePush
+brt_shared.FrameLinux | shareable extern service FrameLinux { fn memfd(name: std.ffi.CStr, flags: u32) -> i32 = "memfd_create" fn truncate(fd: i32, size: i64) -> i32 = "ftruncate" fn close(fd: i32) -> i32 = "close" }
+brt_shared.FramePop | pub enum FramePop { Frame { bytes: Vec<u8> }, Empty, Corrupt, Invalid }
+brt_shared.FramePush | @derive(Copy, std.Eq) pub enum FramePush { Sent, Full, TooLarge, Corrupt, Invalid }
+brt_shared.FrameRing | @derive(Copy) pub struct FrameRing { priv offset: u64, priv capacity: u64, priv maximum: u64, priv stride: u64 }
+brt_shared.FrameRing.at | pub fn FrameRing.at(pin: std.SharedRwPin, offset: u64, capacity: u64, maximum: u64) -> Option<FrameRing>
+brt_shared.FrameRing.initialize | pub fn FrameRing.initialize(r: FrameRing, pin: std.SharedRwPin) -> bool
+brt_shared.FrameRing.try_pop | pub fn FrameRing.try_pop(r: FrameRing, pin: std.SharedRwPin) -> FramePop
+brt_shared.FrameRing.try_push | pub fn FrameRing.try_push(r: FrameRing, pin: std.SharedRwPin, bytes: [u8]) -> FramePush
+brt_shared.frame_bytes | pub fn frame_bytes(capacity: u64, maximum: u64) -> Option<u64>
+brt_shared.frame_memfd | pub fn frame_memfd(size: u64) -> std.os.Fd needs { FrameLinux, std.sys.Fs } fails { std.sys.IoError }

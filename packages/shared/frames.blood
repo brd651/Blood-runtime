@@ -1,0 +1,108 @@
+namespace brt_shared
+
+// Linux shared-memory frame ring. All words are aligned little-endian u64s.
+// Initialize exclusively before publishing. Exactly one producer owns tail and
+// exactly one consumer owns head. Pins must refer to the same backing region.
+priv const FRAME_MAGIC: u64 = 0x4252544652414d31
+priv const FRAME_HEADER: u64 = 40
+
+@derive(Copy)
+pub struct FrameRing { priv offset: u64, priv capacity: u64, priv maximum: u64, priv stride: u64 }
+@derive(Copy, std.Eq)
+pub enum FramePush { Sent, Full, TooLarge, Corrupt, Invalid }
+pub enum FramePop { Frame { bytes: Vec<u8> }, Empty, Corrupt, Invalid }
+
+pub fn frame_bytes(capacity: u64, maximum: u64) -> Option<u64> {
+    if capacity < 2 || capacity > 65536 || (capacity & (capacity - 1)) != 0 ||
+       maximum == 0 || maximum > 4096 { return .None }
+    let stride = 8 + ((maximum + 7) / 8) * 8
+    let bytes = FRAME_HEADER + capacity * stride
+    if bytes > 67108864 { return .None }
+    .Some(bytes)
+}
+pub fn FrameRing.at(pin: std.SharedRwPin, offset: u64, capacity: u64, maximum: u64) -> Option<FrameRing> {
+    let size = frame_bytes(capacity,maximum) ?? return .None
+    if offset % 8 != 0 || offset > pin.len() || size > pin.len() - offset { return .None }
+    .Some(FrameRing { offset, capacity, maximum, stride: 8 + ((maximum + 7) / 8) * 8 })
+}
+priv fn frame_fits(r: FrameRing, pin: std.SharedRwPin) -> bool {
+    r.offset % 8 == 0 && r.offset <= pin.len() &&
+        FRAME_HEADER + r.capacity * r.stride <= pin.len() - r.offset
+}
+priv fn frame_header(r: FrameRing, pin: std.SharedRwPin) -> bool {
+    pin.load_u64_le(r.offset + 16) == FRAME_MAGIC &&
+        pin.load_u64_le(r.offset + 24) == r.capacity &&
+        pin.load_u64_le(r.offset + 32) == r.maximum
+}
+pub fn FrameRing.initialize(r: FrameRing, pin: std.SharedRwPin) -> bool {
+    if !frame_fits(r,pin) { return false }
+    pin.store_u64_le(r.offset + 16,0) &&
+        pin.store_u64_le(r.offset,0) && pin.store_u64_le(r.offset + 8,0) &&
+        pin.store_u64_le(r.offset + 24,r.capacity) &&
+        pin.store_u64_le(r.offset + 32,r.maximum) &&
+        pin.store_u64_le(r.offset + 16,FRAME_MAGIC)
+}
+
+pub fn FrameRing.try_push(r: FrameRing, pin: std.SharedRwPin, bytes: [u8]) -> FramePush {
+    if !frame_fits(r,pin) { return .Invalid }
+    if !frame_header(r,pin) { return .Corrupt }
+    if bytes.len() > r.maximum { return .TooLarge }
+    let tail = pin.load_u64_le(r.offset + 8)
+    let head = pin.load_u64_le(r.offset)
+    let count = tail.wrapping_sub(head)
+    if count > r.capacity { return .Corrupt }
+    if count == r.capacity { return .Full }
+    let slot = r.offset + FRAME_HEADER + (tail & (r.capacity - 1)) * r.stride
+    let i = 0u64
+    while i < bytes.len() {
+        let word = 0u64
+        for j in 0u64..8u64 {
+            if i + j >= bytes.len() { break }
+            word |= bytes[i + j].to_u64() << (j * 8).to_u8()
+        }
+        if !pin.store_u64_le(slot + 8 + i,word) { return .Invalid }
+        i += 8
+    }
+    if !pin.store_u64_le(slot,bytes.len()) { return .Invalid }
+    if !pin.store_u64_le(r.offset + 8,tail.wrapping_add(1)) { return .Invalid }
+    .Sent
+}
+pub fn FrameRing.try_pop(r: FrameRing, pin: std.SharedRwPin) -> FramePop {
+    if !frame_fits(r,pin) { return .Invalid }
+    if !frame_header(r,pin) { return .Corrupt }
+    let head = pin.load_u64_le(r.offset)
+    let tail = pin.load_u64_le(r.offset + 8)
+    let count = tail.wrapping_sub(head)
+    if count > r.capacity { return .Corrupt }
+    if count == 0 { return .Empty }
+    let slot = r.offset + FRAME_HEADER + (head & (r.capacity - 1)) * r.stride
+    let length = pin.load_u64_le(slot)
+    if length > r.maximum { return .Corrupt }
+    let bytes: Vec<u8> = []
+    let i = 0u64
+    while i < length {
+        let word = pin.load_u64_le(slot + 8 + i)
+        for j in 0u64..8u64 {
+            if i + j >= length { break }
+            bytes.push(((word >> (j * 8).to_u8()) & 255).to_u8())
+        }
+        i += 8
+    }
+    if !pin.store_u64_le(r.offset,head.wrapping_add(1)) { return .Invalid }
+    .Frame { bytes }
+}
+
+// Linux test and application helper. The returned descriptor owns the memfd.
+shareable extern service FrameLinux {
+    fn memfd(name: std.ffi.CStr, flags: u32) -> i32 = "memfd_create"
+    fn truncate(fd: i32, size: i64) -> i32 = "ftruncate"
+    fn close(fd: i32) -> i32 = "close"
+}
+pub fn frame_memfd(size: u64) -> std.os.Fd needs { FrameLinux, std.sys.Fs } fails { std.sys.IoError } {
+    if size == 0 || size > 67108864 { fail std.sys.io(.Invalid, "frame size") }
+    let fd = FrameLinux.memfd(c"brt-frames",1)
+    if fd < 0 { fail std.sys.io(.Invalid, "memfd_create") }
+    defer { let _ = FrameLinux.close(fd) }
+    if FrameLinux.truncate(fd,size.to_i64()) < 0 { fail std.sys.io(.Invalid, "ftruncate") }
+    std.sys.Fs.open("/proc/self/fd/${fd}",std.sys.OpenHow.ReadWriteCreate)?
+}

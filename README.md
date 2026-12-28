@@ -1,12 +1,12 @@
-# blood-runtime 1.13.0
+# blood-runtime 1.14.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-This release includes 25 Blood packages, 33 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 27 Blood packages, 36 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
-## What changed in 1.13.0
+## What changed in 1.14.0
 
-Run blocking operations on dedicated OS threads with bounded submission, cancellation and completion notifications.
+Limit jobs, bytes and descriptors per group. Apply pressure thresholds, lease NUMA memory and pass variable-length frames through shared mappings.
 
 ## Milestones
 
@@ -35,6 +35,7 @@ Run blocking operations on dedicated OS threads with bounded submission, cancell
 | 1.11.0 | [Runtime diagnostics](docs/observe.md) | [observe_demo](examples/observe/) |
 | 1.12.0 | [Asynchronous filesystem operations](docs/filesystem.md) | [filesystem_demo](examples/filesystem/) |
 | 1.13.0 | [Blocking work isolation](docs/blocking.md) | [blocking_demo](examples/blocking/) |
+| 1.14.0 | [Resource limits and shared buffers](docs/resources.md) | [resources_demo](examples/resources/) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
@@ -83,6 +84,9 @@ BLOOD_THREADS=4 ./prebuilt/bin/transport_demo --stress
 BLOOD_THREADS=4 ./prebuilt/bin/observe_demo --stress
 BLOOD_THREADS=4 ./prebuilt/bin/filesystem_demo --stress
 BLOOD_THREADS=4 ./prebuilt/bin/blocking_demo --stress
+BLOOD_THREADS=4 ./prebuilt/bin/resources_demo --stress
+./prebuilt/bin/placement_demo --stress
+./prebuilt/bin/shared_demo --stress
 timeout 90 ./prebuilt/bin/soak_demo --seconds 60
 ~~~
 
@@ -145,7 +149,7 @@ Select packages individually. Include `brt_system` alongside `brt_topology`. The
 | `brt_asyncio` | [asyncio](packages/asyncio/) · [guide](docs/asyncio.md) | Positioned file I/O, [registered buffers](docs/fixed.md), [socket I/O](docs/ringnet.md) |
 | `brt_atomic` | [atomic](packages/atomic/) · [guide](docs/atomic.md) | Concurrent queues, atomic operations and shared memory mailboxes |
 | `brt_topology` | [topology](packages/topology/) · [guide](docs/topology.md) | CPU placement across permitted CPUs, physical cores and NUMA nodes |
-| `brt_numa` | [numa](packages/numa/) · [guide](docs/numa.md) | Anonymous mappings, range policies and resident page queries |
+| `brt_numa` | [numa](packages/numa/) · [guide](docs/numa.md) | Anonymous mappings, [NUMA buffer pools](docs/placement.md) and page queries |
 | `brt_metrics` | [metrics](packages/metrics/) · [guide](docs/metrics.md) | Throughput, latency histograms, stress checks and benchmarks |
 | `brt_loop` | [loop](packages/loop/) · [guide](docs/loop.md) | Drive cooperative tasks, timers, cancellation, socket readiness and io_uring completion notifications with one epoll owner. |
 | `brt_scheduler` | [scheduler](packages/scheduler/) · [guide](docs/scheduler.md) | Partition a batch among Blood workers, steal queued work and optionally place workers across permitted CPUs and nodes. |
@@ -154,6 +158,8 @@ Select packages individually. Include `brt_system` alongside `brt_topology`. The
 | `brt_observe` | [observe](packages/observe/) · [guide](docs/observe.md) | Inspect live tasks, retain a bounded event trace and compare wait and dispatch latency against a baseline. |
 | `brt_filesystem` | [filesystem](packages/filesystem/) · [guide](docs/filesystem.md) | Use aligned staging buffers for positioned file transfers and submit flushes through io_uring. |
 | `brt_blocking` | [blocking](packages/blocking/) · [guide](docs/blocking.md) | Run blocking operations on dedicated OS threads with bounded submission, cancellation and completion notifications. |
+| `brt_resources` | [resources](packages/resources/) · [guide](docs/resources.md) | Limit jobs, bytes and descriptors per group. Apply pressure thresholds, lease NUMA memory and pass variable-length frames through shared mappings. |
+| `brt_shared` | [shared](packages/shared/) · [guide](docs/shared.md) | Bounded shared-memory frames |
 | `brt_guard` | [guard](packages/guard/) · [guide](docs/guard.md) | Linux sessions and parent-death signals |
 
 The [host build guide](docs/host.md) describes static linking, direct entry, optional prebuilt object use and dependency checks. The static host uses fixed-address executables, static thread-local storage and a limited resolver. It is an opt-in build for qualified programs. Runtime code is written in Blood. The existing three assembly files handle Linux entry and ABI details. Bash and Python orchestrate builds and tests. Static examples link without libc, libatomic or libcrypto. The package does not include the application-specific crypto or device drivers.

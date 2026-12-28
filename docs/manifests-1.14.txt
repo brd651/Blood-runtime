@@ -1,0 +1,2 @@
+resources | {"caps":[],"deps":[{"allow_ffi":true,"caps":[],"name":"brt_system","path":"../system"}],"entry":null,"ffi":[],"name":"brt_resources"}
+shared | {"caps":[],"deps":[],"entry":null,"ffi":["close","ftruncate","memfd_create"],"name":"brt_shared"}

@@ -1,5 +1,5 @@
 Package {
-    name: "brt_observe", version: "1.13.0"
+    name: "brt_observe", version: "1.14.0"
 
     deps: [
         Dep { name: "brt_metrics", source: .Path { path: "../metrics" } },

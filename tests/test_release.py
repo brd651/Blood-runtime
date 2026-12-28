@@ -40,6 +40,11 @@ def fixture():
                           wait_total_ns=1000, elapsed_ns=2000),
         filesystem_demo=dict(buffered=True, direct=True, flush=True, rejected=True, completed=8, valid=True),
         blocking_demo=dict(completed=8, cancelled=1, full=True, wake=True, valid=True),
+        resources_demo=dict(suite="resources", passed=True, rounds=10000, reserved=20000, released=20000,
+                            rejected=10000, stale_rejected=10000, outstanding=0),
+        placement_demo=dict(bound=True, leases=64, reused=60, valid=True, page_mode="ordinary", node=2),
+        shared_demo=dict(suite="shared", passed=True, frames=10000, bytes=sum(i % 129 for i in range(10000)),
+                         elapsed_ns=100),
     )
 
 

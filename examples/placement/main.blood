@@ -1,0 +1,85 @@
+namespace placement_demo
+
+priv fn exercise(mut pool: brt_numa.LeasePool, seed: u64) -> bool needs { std.Unsafe } {
+    for i in 0u64..64u64 {
+        let b = pool.acquire() catch { _ => return false }
+        let data = [((seed+i) & 255).to_u8();4]
+        let actual = [0u8;4]
+        if !pool.write(b,0,data) || !pool.read(b,0,mut actual) || !std.bytes.eq(data,actual) { return false }
+        if !pool.release(b) || pool.release(b) || pool.read(b,0,mut actual) { return false }
+    }
+    pool.in_use() == 0
+}
+
+// Each trial owns a pool on the calling OS thread.
+priv fn trial(id: u64) -> bool needs { brt_numa.Linux, std.Unsafe } {
+    let pool = brt_numa.LeasePool.open(4,4096,.None,.Ordinary) catch { _ => return false }
+    let valid = exercise(mut pool,id)
+    let closed = pool.close()
+    valid && closed
+}
+
+priv fn first_node() -> Option<u64> needs { std.sys.Fs } {
+    let status = std.sys.Fs.read_text("/proc/self/status") catch { _ => return .None }
+    let key = "Mems_allowed_list:"
+    if status.len() < key.len() { return .None }
+    for i in 0..status.len()-key.len()+1 {
+        let matches = true
+        for j in 0..key.len() {
+            if status.byte(i+j) != key.byte(j) { matches = false; break }
+        }
+        if matches {
+            let p = i+key.len()
+            while p < status.len() && (status.byte(p) == 32 || status.byte(p) == 9) { p += 1 }
+            let start = p
+            let node = 0u64
+            while p < status.len() && status.byte(p) >= 48 && status.byte(p) <= 57 {
+                if node >= 64 { return .None }
+                node = node*10+(status.byte(p)-48).to_u64()
+                p += 1
+            }
+            if p == start || node >= 64 { return .None }
+            return .Some(node)
+        }
+    }
+    .None
+}
+
+priv fn report(node: str, bound: bool, mode: str, leases: u64, reused: u64, valid: bool) -> u8
+    needs { std.sys.Stdio } {
+    let b = if bound { "true" } else { "false" }
+    let v = if valid { "true" } else { "false" }
+    std.sys.Stdio.write_out(std.bytes.of_str("{\"node\":$node,\"bound\":$b,\"page_mode\":\"$mode\",\"leases\":$leases,\"reused\":$reused,\"valid\":$v}\n")) catch { _ => return 1 }
+    if !bound { return 77 }
+    if valid { 0 } else { 2 }
+}
+
+priv fn stress() -> u8 needs { brt_numa.Linux, std.Unsafe, std.sys.Fs, std.sys.Stdio } {
+    let .Some(node) = first_node() else { return report("null",false,"unavailable",0,0,false) }
+    let pool = brt_numa.LeasePool.open(4,4096,.Some(node),.Transparent) catch { e => {
+        if e is .Os { code: 1 } || e is .Os { code: 13 } || e is .Os { code: 38 } || e is .Os { code: 95 } {
+            return report("$node",false,"unavailable",0,0,false)
+        }
+        return 2
+    } }
+    let mode = match pool.page_backing() {
+        .TransparentHint => "transparent",
+        .Huge => "huge",
+        .Ordinary => "ordinary",
+    }
+    let valid = exercise(mut pool,node)
+    let closed = pool.close()
+    report("$node",true,mode,if valid { 64 } else { 0 },if valid { 60 } else { 0 },valid && closed)
+}
+
+pub fn main() -> u8 {
+    provide { brt_numa.Linux, std.Unsafe, std.sys.SystemFs,
+              std.sys.SystemStdio, std.sys.Env.Snapshot } {
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "--stress" { return stress() }
+        if args.len() != 0 { return 2 }
+        for id in 0u64..1u64 { if !trial(id) { return 1 } }
+        for id in 0u64..4u64 { if !trial(id) { return 1 } }
+        0
+    }
+}

@@ -15,6 +15,9 @@ PROBES = {
     "observe_demo": "--stress",
     "filesystem_demo": "--stress",
     "blocking_demo": "--stress",
+    "resources_demo": "--stress",
+    "placement_demo": "--stress",
+    "shared_demo": "--stress",
 }
 
 
@@ -61,6 +64,16 @@ def check_features(results):
     fields(results["filesystem_demo"], buffered=True, direct=True, flush=True, rejected=True, completed=8,
                                        valid=True)
     fields(results["blocking_demo"], completed=8, cancelled=1, full=True, wake=True, valid=True)
+    fields(results["resources_demo"], suite="resources", passed=True, rounds=10000, reserved=20000,
+                                      released=20000, rejected=10000, stale_rejected=10000, outstanding=0)
+    fields(results["placement_demo"], bound=True, leases=64, reused=60, valid=True)
+    placement = results["placement_demo"]
+    require(type(placement["node"]) is int and 0 <= placement["node"] < 64 and
+            placement["page_mode"] in ("ordinary","transparent","huge") and
+            results["hardware_demo"]["allowed_nodes"] & (1 << placement["node"]), placement)
+    fields(results["shared_demo"], suite="shared", passed=True, frames=10000, bytes=sum(i % 129 for i in
+                                   range(10000)))
+    require(positive(results["shared_demo"]["elapsed_ns"]), results["shared_demo"])
 
 
 def check_hardware(sample, require_multi=False):

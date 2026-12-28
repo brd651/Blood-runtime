@@ -1,0 +1,8 @@
+Package {
+    name: "resources_demo", entry: "resources_demo.main", caps: [.Env,.Stdio]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "brt_resources", source: .Path { path: "../../packages/resources" }, allow_ffi: true },
+        Dep { name: "brt_system", source: .Path { path: "../../packages/system" }, allow_ffi: true }
+    ]
+}

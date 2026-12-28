@@ -1,0 +1,130 @@
+namespace brt_shared
+
+test "frame ring validates geometry metadata and wraparound" {
+    provide { FrameLinux, std.sys.SystemFs } {
+        assert frame_bytes(0,1).is_none()
+        assert frame_bytes(3,1).is_none()
+        assert frame_bytes(65536,4096).is_none()
+        assert frame_bytes(2,0).is_none()
+        let size = frame_bytes(2,9) ?? 0
+        assert size == 88
+        let fd = frame_memfd(size)?
+        defer std.sys.close_quiet(move fd)
+        let a = std.sys.mmap_shm_rw_fd(fd)?
+        defer { let _ = (try std.SharedReadWriteMap.close(move a)).ok() }
+        let b = std.sys.mmap_shm_rw_fd(fd)?
+        defer { let _ = (try std.SharedReadWriteMap.close(move b)).ok() }
+        let .Some(p) = a.handle().try_pin() else { assert false; return }
+        defer std.SharedRwPin.release(move p)
+        let .Some(q) = b.handle().try_pin() else { assert false; return }
+        defer std.SharedRwPin.release(move q)
+        assert FrameRing.at(p,1,2,9).is_none()
+        assert FrameRing.at(p,8,2,9).is_none()
+        let .Some(r) = FrameRing.at(p,0,2,9) else { assert false; return }
+        assert r.initialize(p)
+        assert r.try_push(p,[1u8; 10]) is .TooLarge
+        // Start near rollover with an empty ring.
+        assert p.store_u64_le(0,std.u64.MAX - 1)
+        assert p.store_u64_le(8,std.u64.MAX - 1)
+        assert r.try_push(p,[]) is .Sent
+        assert r.try_push(p,[1u8,2,3,4,5,6,7,8,9]) is .Sent
+        assert r.try_push(p,[7u8]) is .Full
+        match r.try_pop(q) {
+            .Frame { bytes } => assert bytes.len() == 0,
+            _ => assert false,
+        }
+        match r.try_pop(q) {
+            .Frame { bytes } => {
+                assert bytes.len() == 9
+                for i in 0..9 { assert bytes[i] == (i + 1).to_u8() }
+            },
+            _ => assert false,
+        }
+        assert r.try_pop(q) is .Empty
+        assert p.store_u64_le(24,7)
+        assert r.try_push(p,[]) is .Corrupt
+        assert r.try_pop(q) is .Corrupt
+        assert r.initialize(p)
+        assert r.try_push(p,[1u8]) is .Sent
+        assert p.store_u64_le(40,10)
+        assert r.try_pop(q) is .Corrupt
+        assert p.store_u64_le(8,3)
+        assert r.try_push(p,[]) is .Corrupt
+    }
+}
+
+priv fn frame_test_data(n: u64) -> Vec<u8> {
+    let data: Vec<u8> = []
+    for j in 0..(n % 33) { data.push(((n + j) & 255).to_u8()) }
+    data
+}
+test "frame ring publishes variable payloads through separate mappings" {
+    provide { FrameLinux, std.sys.SystemFs, std.tasks.PoolTasks } {
+        let size = frame_bytes(32,32) ?? 0
+        let fd = frame_memfd(size)?
+        defer std.sys.close_quiet(move fd)
+        let a = std.sys.mmap_shm_rw_fd(fd)?
+        defer { let _ = (try std.SharedReadWriteMap.close(move a)).ok() }
+        let b = std.sys.mmap_shm_rw_fd(fd)?
+        defer { let _ = (try std.SharedReadWriteMap.close(move b)).ok() }
+        let .Some(p) = a.handle().try_pin() else { assert false; return }
+        defer std.SharedRwPin.release(move p)
+        let .Some(q) = b.handle().try_pin() else { assert false; return }
+        defer std.SharedRwPin.release(move q)
+        let .Some(r) = FrameRing.at(p,0,32,32) else { assert false; return }
+        assert r.initialize(p)
+        if std.tasks.Tasks.width() < 2 {
+            for i in 0..2000 {
+                let data = frame_test_data(i)
+                assert r.try_push(p,data.view_of()) is .Sent
+                match r.try_pop(q) {
+                    .Frame { bytes } => assert bytes == data,
+                    _ => assert false,
+                }
+            }
+            return
+        }
+        let stop = std.sync.Atomic.new<bool>(false)
+        let now = std.perf.now_ns()
+        let deadline = if now > std.u64.MAX - 15000000000 { std.u64.MAX } else { now + 15000000000 }
+        let handle = a.handle()
+        let received = 0u64
+        scope {
+            let producer = fork {
+                match move handle.try_pin() {
+                    .Some(writer) => {
+                        for i in 0..2000 {
+                            let data = frame_test_data(i)
+                            loop {
+                                let result = r.try_push(writer,data.view_of())
+                                if result is .Sent { break }
+                                if !(result is .Full) || stop.load(.Acquire) || std.perf.now_ns() >= deadline {
+                                    stop.store(true,.Release); break
+                                }
+                                std.tasks.sleep(std.time.nanos(10000)) catch { _ => { stop.store(true,.Release); break } }
+                            }
+                            if stop.load(.Acquire) { break }
+                        }
+                        std.SharedRwPin.release(move writer)
+                    },
+                    .None => stop.store(true,.Release),
+                }
+            }
+            while received < 2000 && !stop.load(.Acquire) {
+                if std.perf.now_ns() >= deadline { stop.store(true,.Release); break }
+                match r.try_pop(q) {
+                    .Frame { bytes } => {
+                        if bytes != frame_test_data(received) { stop.store(true,.Release); break }
+                        received += 1
+                    },
+                    .Empty => {
+                        std.tasks.sleep(std.time.nanos(10000)) catch { _ => { stop.store(true,.Release); break } }
+                    },
+                    _ => { stop.store(true,.Release); break },
+                }
+            }
+            std.tasks.Task.join_ok(move producer)
+        }
+        assert !stop.load(.Acquire) && received == 2000
+    }
+}

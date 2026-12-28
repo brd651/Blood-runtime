@@ -1,6 +1,6 @@
-# blood-runtime 1.13 compatibility
+# blood-runtime 1.14 compatibility
 
-The 25 library manifests share the runtime version. The source contract covers the documented Blood APIs on Linux x86-64 with 4 KiB pages and the latest stable Blood release pinned in [workspace.blood](../workspace.blood). Build every application and its dependencies with the same Blood compiler and standard library. Rebuild from source when changing the compiler or host. Keep the supplied host object with the build identified in the Linux kit's `prebuilt/build.json`.
+The 27 library manifests share the runtime version. The source contract covers the documented Blood APIs on Linux x86-64 with 4 KiB pages and the latest stable Blood release pinned in [workspace.blood](../workspace.blood). Build every application and its dependencies with the same Blood compiler and standard library. Rebuild from source when changing the compiler or host. Keep the supplied host object with the build identified in the Linux kit's `prebuilt/build.json`.
 
 Version 1.1 retains the 1.0 declarations, service bindings and package requirements. Rebuild to pick up the new queue storage. Callers that used failure of `Queue.new(16)` or `MultiQueue.new(16)` as a size guard should enforce their own limit. The maximum is now 1,048,576. The new `brt_numa` package is independent of the CPU planner.
 
@@ -29,7 +29,7 @@ Use one compiler for development, tests and release qualification. Before starti
 
 ## Release checks
 
-Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). Each minor records its own additions. See the [1.13 API additions](api-1.13.txt) and [manifest additions](manifests-1.13.txt). An empty file means that contract is unchanged. Even when recording additions, the checker rejects changes to any previous contract. The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. The [manifest snapshot](manifests-1.0.txt) also records runtime capabilities, FFI symbol requirements, local dependencies and their capability and FFI grants. Library versions must match VERSION, allowing lockstep patch releases. Test-only capabilities and formatting or list ordering are excluded. Run `python3 tests/test_api.py` for parser and negative regression checks. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on the pinned compiler.
+Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). Each minor records its own additions. See the [1.14 API additions](api-1.14.txt) and [manifest additions](manifests-1.14.txt). An empty file means that contract is unchanged. Even when recording additions, the checker rejects changes to any previous contract. The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. The [manifest snapshot](manifests-1.0.txt) also records runtime capabilities, FFI symbol requirements, local dependencies and their capability and FFI grants. Library versions must match VERSION, allowing lockstep patch releases. Test-only capabilities and formatting or list ordering are excluded. Run `python3 tests/test_api.py` for parser and negative regression checks. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on the pinned compiler.
 
 `make verify` checks the API, both scheduler widths, ordinary programs, the native host and the static ELF files. The link audit checks that the generated x86-64 ring code still has 32-bit index transfers and ordering fences. This check is specific to the pinned compiler. It cannot establish correctness on other processors or compilers.
 
@@ -53,6 +53,8 @@ Each strict round also exercises the following features.
 - 1.11.0 adds [Runtime diagnostics](observe.md). Inspect live tasks, retain a bounded event trace and compare wait and dispatch latency against a baseline.
 - 1.12.0 adds [Asynchronous filesystem operations](filesystem.md). Use aligned staging buffers for positioned file transfers and submit flushes through io_uring.
 - 1.13.0 adds [Blocking work isolation](blocking.md). Run blocking operations on dedicated OS threads with bounded submission, cancellation and completion notifications.
+- 1.14.0 adds [Resource limits and shared buffers](resources.md). Limit jobs, bytes and descriptors per group. Apply pressure thresholds, lease NUMA memory and pass variable-length frames through shared mappings.
+- The 1.14 checks include [NUMA pool placement](placement.md) and [shared frames](shared.md).
 
 The event loop requires an epoll-compatible io_uring descriptor. The transport workload also requires splice and multishot accept. Run strict checks on a writable Linux filesystem supporting O_TMPFILE and aligned O_DIRECT transfers. Allow io_uring registration and sufficient locked memory for the registered buffers.
 The socket test requires multishot receive and provided buffers.

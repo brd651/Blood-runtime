@@ -1,0 +1,264 @@
+namespace brt_numa
+
+/// Page requests describe allocation policy, not physical placement guarantees.
+@derive(std.Eq, Copy)
+pub enum PageRequest { Ordinary, Transparent, HugePreferred, HugeRequired }
+
+/// TransparentHint means madvise accepted the hint. It does not prove THP use.
+@derive(std.Eq, Copy)
+pub enum PageBacking { Ordinary, TransparentHint, Huge }
+
+/// A lease is a checked handle. It never exposes a pointer into the mapping.
+pub struct Lease {
+    priv owner: u64
+    priv owner_hi: u64
+    priv index: u32
+    priv generation: u64
+}
+
+/// Single-owner pool. Transfer the owner between threads using the host's
+/// synchronization facilities. A pool is not concurrently mutable.
+pub linear struct LeasePool {
+    priv mapping: Mapping
+    priv slots: u64
+    priv count: u32
+    priv bytes: u64
+    priv stride: u64
+    priv backing: PageBacking
+    priv owner: u64
+    priv owner_hi: u64
+    priv next: u64
+    priv cursor: u32
+    priv active: u32
+}
+
+priv fn pool_word(p: u64) -> u64 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<u64>(p).read()
+}
+priv fn pool_slot(p: LeasePool, i: u32) -> u64 { p.slots + i.to_u64()*16 }
+priv fn pool_valid(p: LeasePool, b: Lease) -> bool needs { std.Unsafe } {
+    b.owner == p.owner && b.owner_hi == p.owner_hi && b.index < p.count &&
+        pool_word(pool_slot(p,b.index)) == b.generation &&
+        pool_word(pool_slot(p,b.index)+8) == 1
+}
+priv fn pool_store(p: u64, v: u64) needs { std.Unsafe } {
+    std.ffi.MutPtr.from_raw<u64>(p).write(v)
+}
+
+priv fn pool_map(size: u64, huge: bool) -> Mapping needs { Linux, std.Unsafe } fails { Error } {
+    let flags = if huge { 0x54040022u64 } else { 0x22u64 }
+    let p = Linux.call(9,0,size,3,flags,0xffffffffffffffff,0)
+    if p < 0 { fail error() }
+    if p == 0 {
+        let _ = Linux.call(11,0,size,0,0,0,0)
+        fail Error.Invalid
+    }
+    Mapping { address: p.to_u64(), size }
+}
+
+/// Create a reusable pool. A node, when supplied, is bound before any page
+/// is touched. A failed bind is reported, never silently downgraded.
+/// HugePreferred falls back to a transparent hint, then ordinary pages.
+pub fn LeasePool.open(count: u32, bytes: u64, node: Option<u64>, pages: PageRequest) -> LeasePool
+    needs { Linux, std.Unsafe } fails { Error } {
+    if count == 0 || count > 4096 || bytes == 0 || bytes > 16777216 { fail Error.Invalid }
+    if node is .Some(n) && n >= 64 { fail Error.Invalid }
+    let stride = ((bytes + 4095) / 4096) * 4096
+    if stride > 1073741824 / count.to_u64() { fail Error.Invalid }
+    let length = stride * count.to_u64()
+    let huge_len = ((length + 2097151) / 2097152) * 2097152
+    if pages == PageRequest.HugePreferred || pages == PageRequest.HugeRequired {
+        match try pool_map(huge_len,true) {
+            .Ok(m) => {
+                return pool_finish(move m,count,bytes,stride,node,PageBacking.Huge)?
+            },
+            .Err(e) => { if pages == PageRequest.HugeRequired { fail e } },
+        }
+    }
+    let m = pool_map(length,false)?
+    let backing = PageBacking.Ordinary
+    if pages != PageRequest.Ordinary {
+        if Linux.call(28,m.address,m.size,14,0,0,0) == 0 {
+            backing = PageBacking.TransparentHint
+        }
+    }
+    pool_finish(move m,count,bytes,stride,node,backing)?
+}
+
+priv fn pool_finish(move m: Mapping, count: u32, bytes: u64, stride: u64,
+    node: Option<u64>, backing: PageBacking) -> LeasePool needs { Linux, std.Unsafe } fails { Error } {
+    if node is .Some(n) {
+        let mask = Linux.alloc(1,16)
+        if mask == 0 {
+            let e = error()
+            let _ = Mapping.close(move m)
+            fail e
+        }
+        pool_store(mask,1u64 << n)
+        let rc = Linux.call(237,m.address,m.size,2,mask,65,0)
+        let e = if rc < 0 { error() } else { Error.Invalid }
+        Linux.free(mask)
+        if rc < 0 {
+            let _ = Mapping.close(move m)
+            fail e
+        }
+    }
+    let slots = Linux.alloc(count.to_u64(),16)
+    if slots == 0 {
+        let e = error()
+        let _ = Mapping.close(move m)
+        fail e
+    }
+    // Generate a per-pool cookie to prevent stale handles aliasing a later
+    // pool after address reuse. No cookie bytes are exposed as buffer data.
+    let cookie = Linux.alloc(1,16)
+    if cookie == 0 {
+        let e = error()
+        Linux.free(slots)
+        let _ = Mapping.close(move m)
+        fail e
+    }
+    let r = Linux.call(318,cookie,16,1,0,0,0)
+    if r != 16 {
+        let e = if r < 0 { error() } else { Error.Invalid }
+        Linux.free(cookie)
+        Linux.free(slots)
+        let _ = Mapping.close(move m)
+        fail e
+    }
+    let owner = pool_word(cookie)
+    let owner_hi = pool_word(cookie+8)
+    Linux.free(cookie)
+    LeasePool { mapping: move m, slots, count, bytes, stride, backing, owner, owner_hi,
+        next: 1, cursor: 0, active: 0 }
+}
+
+pub fn LeasePool.page_backing(p: LeasePool) -> PageBacking { p.backing }
+pub fn LeasePool.in_use(p: LeasePool) -> u32 { p.active }
+
+/// Round-robin acquisition avoids repeatedly selecting the same idle slot.
+pub fn LeasePool.acquire(mut p: LeasePool) -> Lease needs { std.Unsafe } fails { Error } {
+    if p.active == p.count || p.next >= 0x7fffffffffffffff { fail Error.Invalid }
+    for n in 0u32..p.count {
+        let i = (p.cursor+n) % p.count
+        let s = pool_slot(p,i)
+        if pool_word(s+8) == 0 {
+            let g = p.next
+            p.next += 1
+            pool_store(s,g)
+            pool_store(s+8,1)
+            p.cursor = (i+1) % p.count
+            p.active += 1
+            return Lease { owner: p.owner, owner_hi: p.owner_hi, index: i, generation: g }
+        }
+    }
+    fail Error.Invalid
+}
+
+pub fn LeasePool.write(mut p: LeasePool, b: Lease, offset: u64, data: [u8]) -> bool needs { std.Unsafe } {
+    if !pool_valid(p,b) || offset > p.bytes || data.len() > p.bytes-offset { return false }
+    p.mapping.write(b.index.to_u64()*p.stride+offset,data)
+}
+pub fn LeasePool.read(p: LeasePool, b: Lease, offset: u64, mut data: [u8]) -> bool needs { std.Unsafe } {
+    if !pool_valid(p,b) || offset > p.bytes || data.len() > p.bytes-offset { return false }
+    p.mapping.read(b.index.to_u64()*p.stride+offset,mut data)
+}
+pub fn LeasePool.release(mut p: LeasePool, b: Lease) -> bool needs { std.Unsafe } {
+    if !pool_valid(p,b) { return false }
+    // Clear the whole slot before returning it to another lease.
+    let start = p.mapping.address + b.index.to_u64()*p.stride
+    for i in 0..p.stride/8 { pool_store(start+i*8,0) }
+    pool_store(pool_slot(p,b.index)+8,0)
+    p.active -= 1
+    true
+}
+
+/// Consumes the pool and invalidates every outstanding handle. Returns false
+/// if any leases were outstanding or the unmap failed. Handles cannot access
+/// memory without a live pool, including after close.
+pub fn LeasePool.close(move p: LeasePool) -> bool needs { Linux } {
+    let LeasePool { mapping, slots, active, .. } = move p
+    Linux.free(slots)
+    let unmapped = Mapping.close(move mapping)
+    active == 0 && unmapped
+}
+
+
+priv fn exercise_pool(mut p: LeasePool) -> bool needs { std.Unsafe } {
+    let a = p.acquire() catch { _ => return false }
+    let b = p.acquire() catch { _ => return false }
+    if p.in_use() != 2 || !(try p.acquire()).is_err() { return false }
+    let data = [0u8;4]
+    if !p.write(a,4092,[1u8,2,3,4]) || !p.read(a,4092,mut data) { return false }
+    if data != [1u8,2,3,4] || p.write(a,4093,[1u8,2,3,4]) { return false }
+    if !p.release(a) || p.release(a) || p.read(a,0,mut data) { return false }
+    let c = p.acquire() catch { _ => return false }
+    if !p.read(c,0,mut data) || data != [0u8;4] { return false }
+    if p.write(a,0,[1u8]) || !p.write(c,0,[5u8]) { return false }
+    p.release(b) && p.release(c) && p.in_use() == 0
+}
+
+test "pool leases enforce bounds balance and stale handles" {
+    provide { Linux, std.Unsafe } {
+        let p = LeasePool.open(2,4096,.None,.Ordinary)?
+        let valid = exercise_pool(mut p)
+        let closed = p.close()
+        assert valid && closed
+    }
+}
+
+priv fn pool_rejected(move r: Result<LeasePool, Error>) -> bool needs { Linux } {
+    match move r {
+        .Ok(p) => { let _ = p.close(); false },
+        .Err(_) => true,
+    }
+}
+
+test "pool validates sizes and node masks" {
+    provide { Linux, std.Unsafe } {
+        assert pool_rejected(try LeasePool.open(0,4096,.None,.Ordinary))
+        assert pool_rejected(try LeasePool.open(1,0,.None,.Ordinary))
+        assert pool_rejected(try LeasePool.open(4096,16777216,.None,.Ordinary))
+        assert pool_rejected(try LeasePool.open(1,4096,.Some(64),.Ordinary))
+    }
+}
+
+test "pool page requests and outstanding lease close" {
+    provide { Linux, std.Unsafe } {
+        let p = LeasePool.open(2,4096,.None,.Transparent)?
+        let mode = p.page_backing()
+        assert mode == PageBacking.TransparentHint || mode == PageBacking.Ordinary
+        let acquired = try p.acquire()
+        assert acquired.is_ok()
+        assert !p.close()
+        match try LeasePool.open(1,4096,.None,.HugeRequired) {
+            .Ok(huge) => {
+                assert huge.page_backing() == PageBacking.Huge
+                assert huge.close()
+            },
+            .Err(.Os { code }) => { assert code != 0 },
+            .Err(_) => assert false,
+        }
+    }
+}
+
+test "pool rejects handles from another owner" {
+    provide { Linux, std.Unsafe } {
+        let first = LeasePool.open(1,4096,.None,.Ordinary)?
+        let b = first.acquire() catch { _ => {
+            let _ = first.close()
+            assert false
+            return
+        } }
+        let _ = first.close()
+        let second = LeasePool.open(1,4096,.None,.Ordinary)?
+        let c = second.acquire() catch { _ => {
+            let _ = second.close()
+            assert false
+            return
+        } }
+        assert !second.release(b)
+        assert second.release(c)
+        assert second.close()
+    }
+}

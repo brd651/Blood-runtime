@@ -1,0 +1,32 @@
+namespace resources_demo
+
+priv fn run(rounds: u64) -> bool {
+ let total = brt_resources.Limits { jobs: 4, bytes: 1024, fds: 4 }
+ let group = brt_resources.Limits { jobs: 2, bytes: 512, fds: 2 }
+ let budget = brt_resources.Budget.new(total,[group,group]) ?? return false
+ if !budget.configure(brt_resources.Policy { low: 3000, high: 8000, pause_at_high: false }) { return false }
+ budget.set_headroom(.Some(brt_system.Headroom { descriptors: .Some(4), bytes: .Some(1024) }),true)
+ let cost = brt_resources.Cost { bytes: 256, fds: 1 }
+ for _ in 0u64..rounds {
+  let a = budget.reserve(0,cost) catch { _ => return false }
+  let b = budget.reserve(0,cost) catch { _ => return false }
+  if !(try budget.reserve(0,cost)).is_err() { return false }
+  if !budget.release(a) || budget.release(a) { return false }
+  if !budget.release(b) { return false }
+ }
+ let u = budget.usage()
+ u.jobs == 0 && u.bytes == 0 && u.fds == 0 && u.rejected == rounds
+}
+pub fn main() -> u8 {
+ provide { std.sys.Env.Snapshot, std.os.Libc } {
+ let args = std.os.args()
+ if args.len() == 0 { return if run(1) { 0 } else { 1 } }
+ if args.len() != 1 || args[0] != "--stress" { return 2 }
+ let rounds = 10000u64
+ if !run(rounds) { return 1 }
+ provide { std.os.Libc } {
+  std.os.print("{\"suite\":\"resources\",\"passed\":true,\"rounds\":${rounds},\"reserved\":20000,\"released\":20000,\"rejected\":10000,\"stale_rejected\":10000,\"outstanding\":0}\n") catch { _ => return 1 }
+ }
+ 0
+ }
+}

@@ -1,0 +1,101 @@
+namespace shared_demo
+
+priv fn payload(n: u64) -> Vec<u8> {
+    let data: Vec<u8> = []
+    for i in 0..(n % 129) { data.push(((n + i) & 255).to_u8()) }
+    data
+}
+priv fn send(r: brt_shared.FrameRing, pin: std.SharedRwPin, count: u64,
+             stop: std.sync.Atomic<bool>, deadline: u64) needs { std.tasks.Tasks } {
+    for i in 0..count {
+        let data = payload(i)
+        loop {
+            let result = r.try_push(pin,data.view_of())
+            if result is .Sent { break }
+            if !(result is .Full) || stop.load(.Acquire) || std.perf.now_ns() >= deadline {
+                stop.store(true,.Release); return
+            }
+            std.tasks.sleep(std.time.nanos(10000)) catch { _ => { stop.store(true,.Release); return } }
+        }
+        if stop.load(.Acquire) { return }
+    }
+}
+priv fn run(stress: bool) -> u8 needs { brt_shared.FrameLinux, std.sys.Fs, std.tasks.Tasks, std.sys.Stdio } {
+    let start = std.perf.now_ns()
+    let count = if stress { 10000u64 } else { 16u64 }
+    let size = brt_shared.frame_bytes(64,128) ?? return 1
+    let fd = brt_shared.frame_memfd(size) catch { _ => return 2 }
+    defer std.sys.close_quiet(move fd)
+    let a = std.sys.mmap_shm_rw_fd(fd) catch { _ => return 3 }
+    defer { let _ = (try std.SharedReadWriteMap.close(move a)).ok() }
+    let b = std.sys.mmap_shm_rw_fd(fd) catch { _ => return 4 }
+    defer { let _ = (try std.SharedReadWriteMap.close(move b)).ok() }
+    let .Some(p) = a.handle().try_pin() else { return 5 }
+    defer std.SharedRwPin.release(move p)
+    let .Some(q) = b.handle().try_pin() else { return 6 }
+    defer std.SharedRwPin.release(move q)
+    let .Some(r) = brt_shared.FrameRing.at(p,0,64,128) else { return 7 }
+    if !r.initialize(p) { return 8 }
+    let received = 0u64
+    let bytes = 0u64
+    let stop = std.sync.Atomic.new<bool>(false)
+    if std.tasks.Tasks.width() < 2 {
+        for i in 0..count {
+            let data = payload(i)
+            if !(r.try_push(p,data.view_of()) is .Sent) { return 9 }
+            match r.try_pop(q) {
+                .Frame { bytes: actual } => {
+                    if actual != data { return 10 }
+                    bytes += actual.len()
+                    received += 1
+                },
+                _ => return 11,
+            }
+        }
+    } else {
+        let handle = a.handle()
+        let deadline = if start > std.u64.MAX - 10000000000 { std.u64.MAX } else { start + 10000000000 }
+        scope {
+            let producer = fork {
+                match move handle.try_pin() {
+                    .Some(writer) => {
+                        send(r,writer,count,stop,deadline)
+                        std.SharedRwPin.release(move writer)
+                    },
+                    .None => stop.store(true,.Release),
+                }
+            }
+            while received < count && !stop.load(.Acquire) {
+                if std.perf.now_ns() >= deadline { stop.store(true,.Release); break }
+                match r.try_pop(q) {
+                    .Frame { bytes: actual } => {
+                        if actual != payload(received) { stop.store(true,.Release); break }
+                        bytes += actual.len()
+                        received += 1
+                    },
+                    .Empty => {
+                        std.tasks.sleep(std.time.nanos(10000)) catch { _ => { stop.store(true,.Release); break } }
+                    },
+                    _ => { stop.store(true,.Release); break },
+                }
+            }
+            std.tasks.Task.join_ok(move producer)
+        }
+    }
+    if stop.load(.Acquire) || received != count || !(r.try_pop(q) is .Empty) { return 12 }
+    if stress {
+        let elapsed = std.perf.now_ns() - start
+        let json = "{\"suite\":\"shared\",\"passed\":true,\"frames\":$received,\"bytes\":$bytes,\"elapsed_ns\":$elapsed}\n"
+        std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 13 }
+    }
+    0
+}
+pub fn main() -> u8 {
+    provide { std.sys.Env.Snapshot, std.sys.SystemStdio, std.sys.SystemFs,
+              std.tasks.PoolTasks, brt_shared.FrameLinux } {
+        let args = std.os.args()
+        if args.len() == 0 { run(false) }
+        else if args.len() == 1 && args[0] == "--stress" { run(true) }
+        else { 14 }
+    }
+}

@@ -1,0 +1,4 @@
+Package {
+    name: "shared_demo", entry: "shared_demo.main", caps: [.Env, .Stdio, .Fs, .Clock, .Scheduler]
+    deps: [Dep { name: "brt_shared", source: .Path { path: "../../packages/shared" }, allow_ffi: true }]
+}
