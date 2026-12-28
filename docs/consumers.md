@@ -15,7 +15,7 @@ The suite copies sources into a temporary directory and removes it on exit. Set 
 
 ## BloodFlow
 
-Run the following from the runtime root with Blood 0.0.24, Clang 21 and a trusted BloodFlow 1.4.0 release tree. Its lockfile and dependencies, including the Blood HTTP package, must be available in the compiler cache for the offline build.
+Run the following from the runtime root with the runtime’s pinned Blood compiler, Clang 21 and a trusted BloodFlow 1.4.0 release tree. Its lockfile and dependencies, including the Blood HTTP package, must be available in the compiler cache for the offline build.
 
 ~~~sh
 bash tests/flow.sh /path/to/BloodFlow-v1.4 "$PWD/flow-links.json"
@@ -23,4 +23,4 @@ bash tests/flow.sh /path/to/BloodFlow-v1.4 "$PWD/flow-links.json"
 
 The script copies the project to scratch, replaces the runtime only in that copy and forces all 18 targets to rebuild. It runs the project's dependency audit, bootstrap, host ABI, offline host behavior, scaling and acceptance checks. The optional second argument receives the new link report. Keep the original release manifest for the original builds.
 
-The Rewind and monitor suite above selects the local compiler when building copied packages. Rewind's original source targets Blood 0.0.22. Use Blood 0.0.25 for the combined trial. The suite requires GNU binutils and Python in addition to the application prerequisites. It audits the three static Rewind links and monitor link before exiting.
+Both integration scripts select the compiler pinned in [workspace.blood](../workspace.blood) for the copied packages. The suite requires GNU binutils and Python in addition to the application prerequisites. It audits the three static Rewind links and monitor link before exiting.

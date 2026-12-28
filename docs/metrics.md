@@ -6,7 +6,7 @@
 
 ## Repeat the comparison
 
-Build the [profile example](../examples/profile/main.blood) in the runtime workspace with Blood 0.0.25.
+Build the [profile example](../examples/profile/main.blood) in the runtime workspace with its pinned Blood compiler.
 
 ~~~sh
 blood build --release profile_demo.main -o .work/profile_demo

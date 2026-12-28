@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from audit_link import audit, inspect_elf, inspect_map, require
+from toolchain import pinned_version, select_compiler
 from release import inputs, source_id, inventory, identity, read_record, check_report
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,8 +48,7 @@ def environment():
     os.environ.setdefault("BLOOD_OFFLINE", "1")
     blood = tool("BLOOD", "blood")
     cc = tool("BLOOD_CC", "clang")
-    version = run(blood, "--version", capture=True).split()[1]
-    require(version in ("0.0.24", "0.0.25"), f"Unsupported Blood version {version}")
+    version = select_compiler()
     work = Path(os.environ.get("BRT_WORK", ROOT / ".work" / version)).resolve()
     work.mkdir(parents=True, exist_ok=True)
     os.environ["BRT_WORK"] = str(work)
@@ -184,25 +184,6 @@ def memory_checks(blood, work):
         print(f"PASS memory addresses, threaded writes and cooperative cancellation ({mode})", flush=True)
 
 
-def legacy():
-    # Rewind's original compiler lacks the std.sys.Threads service.
-    blood = tool("BLOOD", "blood")
-    tool("BLOOD_CC", "clang")
-    with tempfile.TemporaryDirectory(prefix="brt-legacy-") as scratch:
-        directory = Path(scratch)
-        for pkg in ("buffers", "guard", "io", "memory", "process", "runtime", "system", "workers"):
-            target = directory / "packages" / pkg
-            target.mkdir(parents=True)
-            for source in (ROOT / "packages" / pkg).glob("*.blood"):
-                shutil.copyfile(source, target / source.name)
-        (directory / "workspace.blood").write_text('Workspace { members: ["packages/*"] }\n')
-        subprocess.run([blood, "check"], cwd=directory, check=True, timeout=300)
-        for width in WIDTHS:
-            subprocess.run([blood, "test", "--engine", "native"], cwd=directory,
-                           env=dict(os.environ, BLOOD_THREADS=str(width)), check=True, timeout=300)
-    print("PASS eight packages without dedicated native threads")
-
-
 def smoke():
     kit = ROOT / "prebuilt"
     if not (kit / "links.json").is_file():
@@ -213,6 +194,7 @@ def smoke():
         digest = inspect_elf(kit / "bin" / name, name == "flowcount")
         require(digest == evidence["sha256"], f"Digest mismatch for {name}")
     metadata = read_record(kit / "build.json")
+    require(metadata["blood"] == pinned_version(), "Kit compiler differs from the workspace pin")
     build = identity(inputs(), kit, metadata["blood"])
     require(metadata["runtime"] == build["runtime"] and metadata["target"] == build["target"],
             "Unexpected kit version or target")
@@ -227,8 +209,6 @@ def smoke():
 
 
 def main(stage):
-    if stage == "legacy":
-        return legacy()
     if stage == "smoke":
         return smoke()
     blood, work, version = environment()
@@ -295,6 +275,6 @@ def main(stage):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "test", "memory", "mmsg", "examples", "host", "verify", "legacy", "smoke"):
-        sys.exit("usage: verify.py check|test|memory|mmsg|examples|host|verify|legacy|smoke")
+    if len(sys.argv) != 2 or sys.argv[1] not in ("check", "test", "memory", "mmsg", "examples", "host", "verify", "smoke"):
+        sys.exit("usage: verify.py check|test|memory|mmsg|examples|host|verify|smoke")
     main(sys.argv[1])

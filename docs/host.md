@@ -4,7 +4,7 @@ The full host provides startup, allocation, thread-local storage, threads, syste
 
 ## Build
 
-Install Blood 0.0.24 or 0.0.25, Clang 21, GNU binutils, Bash and awk. Set BLOOD and BLOOD_CC to absolute compiler paths. The host source requires local FFI permissions. Build in a writable directory.
+Install the Blood release pinned in [workspace.blood](../workspace.blood), Clang 21, GNU binutils, Bash and awk. Set BLOOD and BLOOD_CC to absolute compiler paths. The host source requires local FFI permissions. Build in a writable directory.
 
 ~~~sh
 export BRT_WORK="$PWD/.runtime-work"

@@ -9,6 +9,8 @@ import re
 import subprocess
 import sys
 
+from toolchain import select_compiler
+
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "docs/api-1.0.txt"
 MANIFEST_BASELINE = ROOT / "docs/manifests-1.0.txt"
@@ -200,6 +202,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="record reviewed 1.1 additions only")
     args = parser.parse_args()
+    select_compiler()
     manifests = manifest_snapshot()
     extra = additions(manifests, MANIFEST_BASELINE.read_text().splitlines(), "package requirements")
     lines, packages, host = snapshot()

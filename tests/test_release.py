@@ -1,5 +1,8 @@
 """Reject missing qualification, stale build inputs and incomplete cancellation checks."""
 import unittest
+from unittest.mock import patch
+
+from toolchain import pinned_version, select_compiler
 
 from release import check_cancellation, check_report, source_id
 
@@ -10,6 +13,15 @@ def cancellation():
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_only_pinned_compiler_is_accepted(self):
+        expected = pinned_version()
+        with patch.dict("os.environ", {}, clear=False), patch("toolchain.subprocess.check_output") as version:
+            version.return_value = f"blood {expected} (test)"
+            self.assertEqual(select_compiler(), expected)
+            version.return_value = "blood 0.0.0 (mismatch)"
+            with self.assertRaisesRegex(SystemExit, "Expected Blood"):
+                select_compiler()
+
     def test_cancellation_races(self):
         for wins in (0, 1, 31, 32):
             check_cancellation(dict(cancellation(), cancelled=wins, late_writes=32-wins))
@@ -30,7 +42,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertNotEqual(original, source_id({**files, name: (b"changed", 0o644)}))
 
     def test_require_matching_verified_build(self):
-        build = dict(runtime="1.1.0", target="linux-x86_64", blood="0.0.25",
+        build = dict(runtime="1.1.0", target="linux-x86_64", blood=pinned_version(),
                      host_sha256="host", source_sha256="source", static={"app": "binary"})
         def scale(n):
             return dict(valid=True, registered=n, rounds=8, signals=n*8, delivered=n*8, errors=0)

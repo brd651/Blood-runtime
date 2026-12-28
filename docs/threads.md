@@ -6,4 +6,4 @@ The result contains values in input order, an optional startup error and the num
 
 The entry function should handle its own errors and return an application result. Thread.join can propagate a trap from the entry function. Jobs should avoid indefinite waits and use cooperative cancellation when needed.
 
-Run blood test --engine native from packages/threads with Blood 0.0.24 or 0.0.25. Tests exercise ordered results, empty input, invalid stack settings and a denied thread provider. Blood 0.0.22 lacks the dedicated Threads service.
+Run `blood test brt_threads --engine native` from the workspace root. Tests exercise ordered results, empty input, invalid stack settings and a denied thread provider.

@@ -1,1 +1,1 @@
-Workspace { members: ["packages/*", "examples/*", "tests/memory_native"] }
+Workspace { members: ["packages/*", "examples/*", "tests/memory_native"], toolchain: "0.0.25" }

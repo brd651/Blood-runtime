@@ -1,5 +1,7 @@
 # Linux release validation
 
+These reports record completed releases. Current builds use only the [pinned compiler](compatibility.md#compiler-policy).
+
 ## 1.1.0
 
 Blood 0.0.24 and 0.0.25 each passed all 114 native tests at scheduler widths one and four, plus all 114 optimized tests at width four with underflow guards. Concurrency cases need four workers. The eight-package legacy subset passed all 66 tests at both widths on 0.0.22. The Linux x86-64 runs used WSL2, 4 KiB pages and Clang 21.1.8.

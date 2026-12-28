@@ -8,6 +8,6 @@ The `brt_process` package uses Blood's process and signal services. Import it as
 - `watch(signals)` returns the standard signal watcher. Use the standard Signals service to wait, poll and close the watcher. Open before starting threads on Linux so they inherit the signal mask. Close on the opening thread and handle errors. See Blood's Signals documentation for deferred mask restoration across threads.
 - `success` and `next_delay` are pure helpers.
 
-Tests exercise real local child processes, failed exit status, retry permission, graceful termination and forced escalation. The external consumer was tested with Blood 0.0.24 and 0.0.25 on Linux x86-64. This package relies on the standard process implementation for pipe and resource cleanup. The [Linux guard adapter](guard.md) adds optional parent-death signaling. Signal watchers affect process signal handling and should be coordinated by the application.
+Tests exercise real local child processes, failed exit status, retry permission, graceful termination and forced escalation. This package relies on the standard process implementation for pipe and resource cleanup. The [Linux guard adapter](guard.md) adds optional parent-death signaling. Signal watchers affect process signal handling and should be coordinated by the application.
 
 The supervisor integration smoke launches a separate executable in signal mode. It opens a USR1 watcher, sends USR1 to its own PID, waits for delivery and closes the watcher. Successful close is checked. The smoke does not independently inspect the restored signal mask.

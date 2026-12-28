@@ -2,7 +2,7 @@
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-This release includes 15 Blood packages, 20 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, supported toolchains and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 15 Blood packages, 20 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
 ## What changed in 1.1.0
 
@@ -68,7 +68,7 @@ The executables use 4 KiB pages. The supervisor demo starts a local child using 
 
 ## Build from source
 
-Use the official Blood 0.0.25 or 0.0.24 distribution with its bundled standard library, Clang 21, GNU binutils with ld.bfd, Bash, awk, GNU Make, coreutils and Python 3.10+. Run in a writable local checkout. If your ZIP extractor discarded Unix file modes, run `chmod +x host/link-cc host/*.sh` first.
+Use the [latest stable Blood release](https://github.com/anomalyco/blood/releases/latest) pinned in [workspace.blood](workspace.blood) with its bundled standard library, Clang 21, GNU binutils with ld.bfd, Bash, awk, GNU Make, coreutils and Python 3.10+. Run in a writable local checkout. If your ZIP extractor discarded Unix file modes, run `chmod +x host/link-cc host/*.sh` first.
 
 ~~~sh
 export BLOOD=/absolute/path/to/blood
@@ -90,7 +90,6 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 | `make verify` | Run all the above, including both build modes. |
 | `make qualify` | Run verification, strict io_uring, UDP loopback, CPU placement, descriptor exhaustion and recovery, NUMA binding and page placement, and repeated queue and relay stress checks. |
 | `make soak` | Run full qualification with a 600-second continuous check per build. Set `BRT_SOAK_SECONDS` to change the duration. |
-| `make legacy` | Test the eight-package subset on Blood 0.0.22 in a temporary workspace. |
 | `make package` | Run strict qualification and package the source, memory-only workspace and Linux kit with SHA-256 checksums in `.work/dist/`. |
 | `make smoke` | Match the Linux kit to its qualification record, then check and run the static executables. |
 

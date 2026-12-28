@@ -4,7 +4,7 @@ The [relay example](../examples/relay/main.blood) combines a native Unix datagra
 
 Each round disables read interest, sends a bounded batch, signals the wake descriptor, drains the wake notification, and re-enables read interest. It checks sequence numbers and drains the socket before admitting the next batch. Idle polls check for stale readiness. This models bounded admission and explicit read pausing with a single event-loop owner. It does not measure cross-thread wake latency or network throughput.
 
-Build from the workspace with Blood 0.0.24 or 0.0.25.
+Build from the workspace with its pinned Blood compiler.
 
 ~~~sh
 mkdir -p .work

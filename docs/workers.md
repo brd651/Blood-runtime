@@ -1,6 +1,6 @@
 # Worker planning and execution
 
-Import the local package in packages/workers as brt_workers. The package declares the Scheduler capability and requires no native permission. Supply std.tasks.PoolTasks at the application boundary. The worker package was checked with Blood 0.0.22, 0.0.24 and 0.0.25.
+Import the local package in packages/workers as brt_workers. The package declares the Scheduler capability and requires no native permission. Supply std.tasks.PoolTasks at the application boundary.
 
 ## Planning
 

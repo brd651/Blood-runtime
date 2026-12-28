@@ -13,9 +13,11 @@ report=$(realpath "$5")
 root=$(cd "$(dirname "$0")/.." && pwd)
 for f in "$dvr" "$monitor"; do test -x "$f"; done
 test -f "$report/summary.csv"
+BLOOD_TOOLCHAIN=$(python3 "$root/tests/toolchain.py")
+export BLOOD_TOOLCHAIN
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/blood-runtime-clients.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
-export BLOOD_TOOLCHAIN="${BLOOD_TOOLCHAIN:-local}" BLOOD_OFFLINE=1 BLOOD="${BLOOD:-blood}" BRT_WORK="$scratch/host"
+export BLOOD_OFFLINE=1 BLOOD="${BLOOD:-blood}" BRT_WORK="$scratch/host"
 mkdir -p "$BRT_WORK" "$scratch/bin"
 bash "$root/host/host.sh" "$BRT_WORK/bfhost.o"
 for name in archive framer insight; do

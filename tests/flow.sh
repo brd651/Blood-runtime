@@ -12,6 +12,8 @@ if (( $# == 2 )); then report=(--report "$(realpath -m "$2")"); fi
 test -f "$flow/tests/test_dependencies.py"
 test -f "$flow/package.lock"
 export BLOOD_OFFLINE=1 BLOOD="${BLOOD:-blood}" BLOOD_CC="${BLOOD_CC:-clang}"
+BLOOD_TOOLCHAIN=$(python3 "$root/tests/toolchain.py")
+export BLOOD_TOOLCHAIN
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/blood-runtime-flow.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 export BRT_WORK="$scratch/.work"

@@ -18,13 +18,13 @@ The affinity adapter supports up to 1024 CPU IDs. Kernel rejection of the fixed-
 
 `with_pin(cpu, callback)` saves the mask, pins the current thread, runs a synchronous callback and restores the mask. A restoration failure is returned. A deferred restoration is attempted if the callback traps. The callback must not suspend, yield, or transfer execution to another OS thread. Use a dedicated thread for callbacks that perform blocking operations. The explicit `pin` and `restore` APIs remain available for caller-managed lifetimes.
 
-Native tests cover these operations on Blood 0.0.22, 0.0.24 and 0.0.25. The resource test assumes a Linux environment with readable procfs. The shared mapping tests use two mappings in one process and check aligned widths and invalid stores.
+Native tests cover these operations. The resource test assumes a Linux environment with readable procfs. The shared mapping tests use two mappings in one process and check aligned widths and invalid stores.
 
 ## Inspect example
 
 The `examples/inspect` workspace member imports the system and worker packages by path. Run `blood build --release inspect_runtime.main -o inspect_runtime` at the workspace root. The program prints JSON with current affinity count, runnable task width, carrier limit, a sample worker budget, descriptor limits and memory readings. Unknown values appear as JSON null. The sample requests four workers and reserves one slot.
 
-The example was built and run using Blood 0.0.25 through both ordinary linking and the optional Linux host. The values depend on the machine and environment.
+The example runs with both ordinary linking and the optional Linux host. The values depend on the machine and environment.
 
 ## Admission estimates
 

@@ -29,8 +29,8 @@ For an operation that must keep the allocation alive after submission, use the [
 
 ## Verification
 
-Native tests cover wrap, byte limits, lossy displacement, stale and cross-pool leases, zeroing, bounds and concurrent producer/consumer shutdown. The tests were run using Blood 0.0.22, 0.0.24 and 0.0.25 on Linux x86-64. Test the caller's ownership protocol and measure throughput for high-rate workloads. Device memory and interprocess ordering require separate qualification.
+Native tests cover wrap, byte limits, lossy displacement, stale and cross-pool leases, zeroing, bounds and concurrent producer/consumer shutdown. Test the caller's ownership protocol and measure throughput for high-rate workloads. Device memory and interprocess ordering require separate qualification.
 
-The sustained overload test pushes 12,000 variable-size entries into a 17-item, 61-byte queue. It tracks observed item and byte high-water marks, checks both limits after every push, and accounts for all delivered and displaced entries using both counts and the sum of entry IDs. The test passed independently on 0.0.24 and 0.0.25.
+The sustained overload test pushes 12,000 variable-size entries into a 17-item, 61-byte queue. It tracks observed item and byte high-water marks, checks both limits after every push, and accounts for all delivered and displaced entries using both counts and the sum of entry IDs.
 
 The `examples/pipeline` application exercises a finite burst of eight entries into a four-entry queue, then a slow consumer drains it. Each accepted payload is returned to the pool only after the consumer finishes reading. Dropped payloads are returned immediately. Four rounds produce deterministic JSON with 32 inputs, 16 writes and 16 drops. The example uses scoped tasks when the task width is at least two and a serial path otherwise. It exits nonzero if validation fails. The burst and drain phases deliberately make the counts reproducible.

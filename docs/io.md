@@ -48,7 +48,7 @@ IPC is a Linux x86-64 ABI implementation with 64-bit msghdr and cmsghdr fields. 
 
 ## Verification
 
-Run `blood test brt_io --engine native` from the workspace root. The six batch tests include a 1,024-slot ordered drain, partial sends, empty datagrams, truncation, reuse, error paths, cancellation and deadlines. The other eleven tests cover anonymous files, positioned transfers, EOF, pipes, Unix descriptor passing, rejection and cleanup of duplicate descriptors, cancellation, deadlines, readiness, partial progress and guarded broken-pipe handling. The staged examples/ipc program ran on ordinary 0.0.24 and 0.0.25 builds and on the 0.0.25 static host.
+Run `blood test brt_io --engine native` from the workspace root. The six batch tests include a 1,024-slot ordered drain, partial sends, empty datagrams, truncation, reuse, error paths, cancellation and deadlines. The other eleven tests cover anonymous files, positioned transfers, EOF, pipes, Unix descriptor passing, rejection and cleanup of duplicate descriptors, cancellation, deadlines, readiness, partial progress and guarded broken-pipe handling. The [IPC example](../examples/ipc/) runs in both ordinary and static builds.
 
 For a workspace dependency, include both packages as workspace members and grant allow_ffi on the dependency. The application declares ffi: Ffi {} and provides brt_io.Native and std.Unsafe at its entry point. See examples/ipc for the complete example.
 
