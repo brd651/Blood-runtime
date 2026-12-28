@@ -130,7 +130,7 @@ test "multiple producers and consumers account for all IDs" {
                 while count.load(.Acquire) < 2000 {
                     if q.try_pop() is .Some(v) {
                         assert mark(seen, v)
-                    sum.fetch_add(v, .Relaxed)
+                        sum.fetch_add(v, .Relaxed)
                         squares.fetch_add(v * v, .Relaxed)
                         count.fetch_add(1, .Release)
                     }
