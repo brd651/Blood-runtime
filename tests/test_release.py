@@ -19,6 +19,8 @@ def fixture():
                       tuning=True, timeout=True, cancelled=True, valid=True),
         fixed_demo=dict(backend="ring", iterations=64, fixed_reads=64, fixed_writes=64,
                         registered_files=1, normal_writes=64, forwarded=64, valid=True),
+        executor_demo=dict(suite="executor", passed=True, tasks=600, completed=400, cancelled=200,
+                           timer_wakes=400, notifications=400, elapsed_ns=1),
     )
 
 

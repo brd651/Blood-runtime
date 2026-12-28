@@ -1,0 +1,29 @@
+brt_executor.Dispatch | @derive(Copy) pub struct Dispatch { pub task: Task, pub value: u64 }
+brt_executor.Eq_for_Outcome | impl std.Eq for brt_executor.Outcome
+brt_executor.Eq_for_State | impl std.Eq for brt_executor.State
+brt_executor.Eq_for_Task | impl std.Eq for brt_executor.Task
+brt_executor.Eq_for_WakeReason | impl std.Eq for brt_executor.WakeReason
+brt_executor.Executor | pub struct Executor { priv id: u64, priv slots: Vec<Slot>, priv serial: u64 = 0, priv order: u64 = 0, priv now: u64 = 0, priv closed: bool = false, priv stats: Stats = Stats {}, }
+brt_executor.Executor.advance | pub fn Executor.advance(mut e: Executor, now: u64) -> bool
+brt_executor.Executor.cancel | pub fn Executor.cancel(mut e: Executor, t: Task) -> bool
+brt_executor.Executor.dispatch | pub fn Executor.dispatch(mut e: Executor) -> Option<Dispatch>
+brt_executor.Executor.finish | pub fn Executor.finish(mut e: Executor, t: Task, outcome: Outcome) -> bool
+brt_executor.Executor.is_cancelled | pub fn Executor.is_cancelled(e: Executor, t: Task) -> bool
+brt_executor.Executor.join | pub fn Executor.join(mut e: Executor, t: Task) -> Option<Outcome>
+brt_executor.Executor.new | pub fn Executor.new(capacity: u64) -> Option<Executor>
+brt_executor.Executor.next_deadline | pub fn Executor.next_deadline(e: Executor) -> Option<u64>
+brt_executor.Executor.notify_one | pub fn Executor.notify_one(mut e: Executor, key: u64) -> bool
+brt_executor.Executor.shutdown | pub fn Executor.shutdown(mut e: Executor)
+brt_executor.Executor.sleep_until | pub fn Executor.sleep_until(mut e: Executor, t: Task, due: u64) -> bool
+brt_executor.Executor.snapshot | pub fn Executor.snapshot(e: Executor) -> Stats
+brt_executor.Executor.spawn | pub fn Executor.spawn(mut e: Executor, value: u64, parent: Option<Task>) -> Option<Task>
+brt_executor.Executor.take_wake | pub fn Executor.take_wake(mut e: Executor, t: Task) -> Option<WakeReason>
+brt_executor.Executor.wait | pub fn Executor.wait(mut e: Executor, t: Task, key: u64) -> bool
+brt_executor.Executor.wait_until | pub fn Executor.wait_until(mut e: Executor, t: Task, key: u64, due: u64) -> bool
+brt_executor.Executor.yield_now | pub fn Executor.yield_now(mut e: Executor, t: Task) -> bool
+brt_executor.Json_for_Stats | impl std.Json for brt_executor.Stats
+brt_executor.Outcome | @derive(Copy, std.Eq) pub enum Outcome { Completed, Failed, Cancelled }
+brt_executor.Stats | @derive(Copy, std.Json) pub struct Stats { pub spawned: u64 = 0, pub completed: u64 = 0, pub failed: u64 = 0, pub cancelled: u64 = 0, pub dispatched: u64 = 0, pub timer_wakes: u64 = 0, pub notifications: u64 = 0, pub live: u64 = 0, }
+brt_executor.Task | @derive(Copy, std.Eq) pub struct Task { priv owner: u64, priv slot: u64, priv serial: u64 }
+brt_executor.WakeReason | @derive(Copy, std.Eq) pub enum WakeReason { Notification, Timeout }
+brt_executor.after | pub fn after(now: u64, delay: u64) -> u64

@@ -1,12 +1,12 @@
-# blood-runtime 1.3.0
+# blood-runtime 1.4.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-This release includes 17 Blood packages, 22 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 18 Blood packages, 23 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
-## What changed in 1.3.0
+## What changed in 1.4.0
 
-Use a limited pool of io_uring buffers. Forward the bytes from a completed read to a write without copying them through an application buffer.
+Dispatch tasks in FIFO order, set timers and wait on notifications. Cancel a task tree and join its terminal tasks to recover capacity.
 
 ## Milestones
 
@@ -25,6 +25,7 @@ Use a limited pool of io_uring buffers. Forward the bytes from a completed read 
 | 1.1.0 | [Larger queues, drain deadlines and NUMA memory policies](docs/validation.md#110) | [Continuous runtime checks](examples/soak/) |
 | 1.2.0 | [TCP and UDP sockets](docs/net.md) and [epoll deadlines and cancellation](docs/reactor.md) | [net_demo](examples/net/) |
 | 1.3.0 | [Registered buffers and files](docs/fixed.md) | [fixed_demo](examples/fixed/) |
+| 1.4.0 | [Cooperative task scheduling](docs/executor.md) | [executor_demo](examples/executor/) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
@@ -61,6 +62,7 @@ BLOOD_THREADS=4 ./prebuilt/bin/atomic_demo --large-stress
 ./prebuilt/bin/asyncio_demo --drain-strict
 ./prebuilt/bin/net_demo --stress
 ./prebuilt/bin/fixed_demo --stress
+./prebuilt/bin/executor_demo --stress
 ./prebuilt/bin/numa_demo --probe
 timeout 90 ./prebuilt/bin/soak_demo --seconds 60
 ~~~
@@ -116,6 +118,7 @@ Select packages individually. Include `brt_system` alongside `brt_topology`. The
 | `brt_system` | [system](packages/system/) · [guide](docs/system.md) | CPU masks, resource estimates, capability probes and shared mappings |
 | `brt_net` | [net](packages/net/) · [guide](docs/net.md) | Nonblocking TCP and UDP, address conversion, socket options and multicast |
 | `brt_reactor` | [reactor](packages/reactor/) · [guide](docs/reactor.md) | Epoll, deadlines, cancellation and partial transfers |
+| `brt_executor` | [executor](packages/executor/) · [guide](docs/executor.md) | Cooperative dispatch, timers, notifications, cancellation and joining |
 | `brt_io` | [io](packages/io/) · [guide](docs/io.md) | Owned descriptors, memory files, batch datagrams, deadlines, transfers and descriptor passing |
 | `brt_process` | [process](packages/process/) · [guide](docs/process.md) | Child pipes, exit status, bounded retries, signals and escalation |
 | `brt_events` | [events](packages/events/) · [guide](docs/events.md) | epoll registrations, eventfd wakeups and monotonic timers |

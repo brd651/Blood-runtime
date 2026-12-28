@@ -1,0 +1,5 @@
+Package {
+    name: "executor_demo", entry: "executor_demo.main", caps: [.Env, .Stdio, .Clock]
+    ffi: Ffi {}
+    deps: [Dep { name: "brt_executor", source: .Path { path: "../../packages/executor" }, allow_ffi: true }]
+}

@@ -1,0 +1,153 @@
+namespace brt_executor
+
+test "failure is terminal and join consumes the record" {
+    let .Some(e) = Executor.new(1) else { return }
+    let .Some(t) = e.spawn(42,.None) else { return }
+    let .Some(d) = e.dispatch() else { return }
+    assert d.task == t
+    assert e.finish(t,.Failed)
+    assert e.join(t) is .Some(.Failed)
+    assert e.join(t).is_none()
+    assert !e.finish(t,.Completed)
+    let s = e.snapshot()
+    assert s.spawned == 1 && s.failed == 1 && s.live == 0
+}
+
+test "FIFO notifications timers and stale handles" {
+    let .Some(e) = Executor.new(3) else { return }
+    let .Some(a) = e.spawn(1,.None) else { return }
+    let .Some(b) = e.spawn(2,.None) else { return }
+    let .Some(c) = e.spawn(3,.None) else { return }
+    let .Some(da) = e.dispatch() else { return }
+    assert da.task == a
+    assert e.wait(a,9)
+    let .Some(db) = e.dispatch() else { return }
+    assert db.task == b
+    assert e.wait(b,9)
+    let .Some(dc) = e.dispatch() else { return }
+    assert dc.task == c
+    assert e.sleep_until(c,100)
+    assert e.advance(99)
+    assert !e.advance(98)
+    assert e.dispatch().is_none()
+    assert e.notify_one(9)
+    assert e.notify_one(9)
+    assert !e.notify_one(9)
+    let .Some(first) = e.dispatch() else { return }
+    let .Some(second) = e.dispatch() else { return }
+    assert first.task == a && second.task == b
+    assert e.finish(a,.Completed)
+    assert e.finish(b,.Completed)
+    assert e.advance(100)
+    let .Some(third) = e.dispatch() else { return }
+    assert third.task == c
+    assert e.finish(c,.Completed)
+    assert e.join(a) is .Some(.Completed)
+    assert e.join(b) is .Some(.Completed)
+    assert e.join(c) is .Some(.Completed)
+    let .Some(new_task) = e.spawn(4,.None) else { return }
+    assert !e.cancel(a)
+    assert !e.is_cancelled(new_task)
+    e.shutdown()
+    assert e.join(new_task) is .Some(.Cancelled)
+    assert e.spawn(0,.None).is_none()
+}
+
+test "cancellation propagates and running tasks acknowledge" {
+    let .Some(e) = Executor.new(4) else { return }
+    let .Some(parent) = e.spawn(0,.None) else { return }
+    let .Some(child) = e.spawn(1,.Some(parent)) else { return }
+    let .Some(grandchild) = e.spawn(2,.Some(child)) else { return }
+    let .Some(d) = e.dispatch() else { return }
+    assert d.task == parent
+    let .Some(d2) = e.dispatch() else { return }
+    assert d2.task == child
+    assert e.cancel(parent)
+    assert e.is_cancelled(parent) && e.is_cancelled(child)
+    assert e.join(parent).is_none()
+    assert e.join(grandchild) is .Some(.Cancelled)
+    assert e.yield_now(child)
+    assert e.finish(parent,.Completed)
+    assert e.join(child) is .Some(.Cancelled)
+    assert e.join(parent) is .Some(.Cancelled)
+    assert e.snapshot().cancelled == 3
+}
+
+test "foreign handles capacity and saturating deadlines" {
+    let .Some(a) = Executor.new(1) else { return }
+    let .Some(b) = Executor.new(1) else { return }
+    let .Some(t) = a.spawn(0,.None) else { return }
+    assert a.spawn(0,.None).is_none()
+    assert !b.cancel(t)
+    assert b.spawn(0,.Some(t)).is_none()
+    assert after(std.u64.MAX - 1,2) == std.u64.MAX
+    assert after(5,0) == 5
+    assert Executor.new(0).is_none()
+}
+
+test "timed waits preserve FIFO and notification wins before expiry" {
+    let .Some(e) = Executor.new(3) else { return }
+    let .Some(a) = e.spawn(1,.None) else { return }
+    let .Some(b) = e.spawn(2,.None) else { return }
+    let .Some(c) = e.spawn(3,.None) else { return }
+    assert e.dispatch().is_some()
+    assert e.wait_until(a,5,100)
+    assert e.dispatch().is_some()
+    assert e.wait(b,5)
+    assert e.dispatch().is_some()
+    assert e.wait_until(c,5,100)
+    assert e.next_deadline() is .Some(100)
+    assert e.advance(99)
+    assert e.notify_one(5)
+    assert e.advance(100)
+    let .Some(first) = e.dispatch() else { return }
+    let .Some(second) = e.dispatch() else { return }
+    assert first.task == a && second.task == c
+    assert e.take_wake(a) is .Some(.Notification)
+    assert e.take_wake(a).is_none()
+    assert e.take_wake(c) is .Some(.Timeout)
+    assert e.finish(a,.Completed)
+    assert e.finish(c,.Completed)
+    assert e.notify_one(5)
+    let .Some(last) = e.dispatch() else { return }
+    assert last.task == b
+    assert e.take_wake(b) is .Some(.Notification)
+    assert e.finish(b,.Completed)
+    assert e.snapshot().timer_wakes == 1
+}
+
+test "timeout wins after clock advance and expired waits wake immediately" {
+    let .Some(e) = Executor.new(1) else { return }
+    let .Some(t) = e.spawn(1,.None) else { return }
+    assert e.dispatch().is_some()
+    assert e.wait_until(t,8,10)
+    assert e.advance(10)
+    assert !e.notify_one(8)
+    assert e.dispatch().is_some()
+    assert e.take_wake(t) is .Some(.Timeout)
+    assert e.wait_until(t,8,9)
+    assert e.dispatch().is_some()
+    assert e.take_wake(t) is .Some(.Timeout)
+    assert e.finish(t,.Completed)
+    assert e.snapshot().timer_wakes == 2
+}
+
+test "finishing parent cancels timed and running children" {
+    let .Some(e) = Executor.new(3) else { return }
+    let .Some(parent) = e.spawn(0,.None) else { return }
+    let .Some(timed) = e.spawn(1,.Some(parent)) else { return }
+    let .Some(running) = e.spawn(2,.Some(parent)) else { return }
+    assert e.dispatch().is_some()
+    assert e.dispatch().is_some()
+    assert e.wait_until(timed,4,100)
+    assert e.dispatch().is_some()
+    assert e.finish(parent,.Completed)
+    assert e.join(timed) is .Some(.Cancelled)
+    assert e.is_cancelled(running)
+    assert e.finish(running,.Completed)
+    assert e.join(running) is .Some(.Cancelled)
+    assert e.join(parent) is .Some(.Completed)
+    assert e.advance(100)
+    assert !e.notify_one(4)
+    assert e.next_deadline().is_none()
+}
