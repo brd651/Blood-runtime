@@ -1,0 +1,1 @@
+blocking | {"caps":["Scheduler"],"deps":[{"allow_ffi":true,"caps":[],"name":"brt_asyncio","path":"../asyncio"}],"entry":null,"ffi":["__errno_location","calloc","free","syscall"],"name":"brt_blocking"}

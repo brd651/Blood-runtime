@@ -1,0 +1,22 @@
+brt_blocking.Client | pub struct Client { priv inner: std.sync.Shared<std.sync.Mutex<State>> }
+brt_blocking.Client.cancel | pub fn Client.cancel(c: Client, ticket: Ticket) -> bool
+brt_blocking.Client.drain_wake | pub fn Client.drain_wake(c: Client) -> u64 needs { Native, std.Unsafe } fails { Error }
+brt_blocking.Client.flush | pub fn Client.flush(c: Client, fd: i32, data_only: bool) -> Ticket needs { Native, std.Unsafe } fails { Error }
+brt_blocking.Client.read | pub fn Client.read(c: Client, fd: i32, offset: u64, size: u64) -> Ticket needs { Native, std.Unsafe } fails { Error }
+brt_blocking.Client.read_stream | pub fn Client.read_stream(c: Client, fd: i32, size: u64) -> Ticket needs { Native, std.Unsafe } fails { Error }
+brt_blocking.Client.release | pub fn Client.release(move c: Client)
+brt_blocking.Client.share | pub fn Client.share(c: Client) -> Client
+brt_blocking.Client.stats | pub fn Client.stats(c: Client) -> Stats
+brt_blocking.Client.take | pub fn Client.take(c: Client) -> Option<Completion> needs { Native, std.Unsafe }
+brt_blocking.Client.wake_fd | pub fn Client.wake_fd(c: Client) -> i32
+brt_blocking.Client.write | pub fn Client.write(c: Client, fd: i32, offset: u64, data: [u8]) -> Ticket needs { Native, std.Unsafe } fails { Error }
+brt_blocking.Completion | pub struct Completion { pub ticket: Ticket, pub result: i64, pub cancelled: bool, pub data: std.bytes.Bytes, }
+brt_blocking.Eq_for_Ticket | impl std.Eq for brt_blocking.Ticket
+brt_blocking.Error | pub enum Error { Invalid, Full, Closed, Os { code: i32 }, Thread }
+brt_blocking.Native | pub shareable extern service Native { fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall" fn alloc(n: u64, size: u64) -> u64 = "calloc" fn free(p: u64) = "free" fn errno() -> u64 = "__errno_location" }
+brt_blocking.Pool | pub linear struct Pool { priv client: Client, priv threads: Vec<std.sys.Thread<u64>> }
+brt_blocking.Pool.client | pub fn Pool.client(p: Pool) -> Client
+brt_blocking.Pool.close | pub fn Pool.close(move p: Pool) needs { Native, std.Unsafe }
+brt_blocking.Pool.open | pub fn Pool.open(workers: u32, capacity: u32) -> Pool needs { Native, std.Unsafe, std.sys.Threads } fails { Error }
+brt_blocking.Stats | pub struct Stats { pub submitted: u64, pub completed: u64, pub cancelled: u64 }
+brt_blocking.Ticket | @derive(Copy, std.Eq) pub struct Ticket { priv owner: u64, priv slot: u32, priv generation: u64 }

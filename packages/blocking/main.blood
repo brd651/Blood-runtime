@@ -1,0 +1,308 @@
+namespace brt_blocking
+
+pub shareable extern service Native {
+ fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall"
+ fn alloc(n: u64, size: u64) -> u64 = "calloc"
+ fn free(p: u64) = "free"
+ fn errno() -> u64 = "__errno_location"
+}
+
+pub enum Error { Invalid, Full, Closed, Os { code: i32 }, Thread }
+@derive(Copy, std.Eq)
+pub struct Ticket { priv owner: u64, priv slot: u32, priv generation: u64 }
+pub struct Completion {
+ pub ticket: Ticket, pub result: i64, pub cancelled: bool, pub data: std.bytes.Bytes,
+}
+@derive(Copy)
+priv struct Slot {
+ state: u32, generation: u64, fd: i32, buffer: u64, size: u64, offset: u64,
+ kind: u32, cancelled: bool, result: i64,
+}
+priv struct State {
+ slots: Vec<Slot>, owner: u64, next: u64, closing: bool,
+ work: i32, done: i32, signal: u64, submitted: u64, completed: u64, cancelled: u64,
+}
+priv struct Worker {
+ inner: std.sync.Shared<std.sync.Mutex<State>>, work: i32, scratch: u64,
+}
+/// Clients may outlive the pool, but submissions after shutdown are rejected.
+pub struct Client { priv inner: std.sync.Shared<std.sync.Mutex<State>> }
+pub linear struct Pool { priv client: Client, priv threads: Vec<std.sys.Thread<u64>> }
+pub struct Stats { pub submitted: u64, pub completed: u64, pub cancelled: u64 }
+
+priv fn empty() -> Slot {
+ Slot { state: 0, generation: 0, fd: -1, buffer: 0, size: 0, offset: 0, kind: 0, cancelled: false, result: 0 }
+}
+priv fn os_error() -> Error needs { Native, std.Unsafe } {
+ Error.Os { code: std.ffi.Ptr.from_raw<i32>(Native.errno()).read() }
+}
+priv fn closefd(fd: i32) needs { Native } {
+ if fd >= 0 { let _ = Native.call(3,fd.to_u64(),0,0,0,0,0) }
+}
+// A single immutable u64 containing 1 is shared by all signal writers.
+priv fn signal(fd: i32, value: u64) -> bool needs { Native, std.Unsafe } {
+ loop {
+  let rc = Native.call(1,fd.to_u64(),value,8,0,0,0)
+  if rc == 8 { return true }
+  let e = os_error()
+  if e is .Os { code: 4 } { continue }
+  if e is .Os { code: 11 } { return true }
+  return false
+ }
+ false
+}
+priv fn run_job(s: Slot) -> i64 needs { Native } {
+ let rc = if s.kind == 0 {
+  Native.call(17,s.fd.to_u64(),s.buffer,s.size,s.offset,0,0)
+ } else if s.kind == 1 {
+  Native.call(18,s.fd.to_u64(),s.buffer,s.size,s.offset,0,0)
+ } else if s.kind == 4 {
+  Native.call(0,s.fd.to_u64(),s.buffer,s.size,0,0,0)
+ } else {
+  Native.call(if s.kind == 2 { 74 } else { 75 },s.fd.to_u64(),0,0,0,0,0)
+ }
+ // A failed libc syscall returns -1. The worker does not share errno
+ // across threads; callers receive -1 for a failed operation.
+ rc
+}
+priv fn worker_signal(fd: i32, value: u64) needs { Native } {
+ for _ in 0u64..8u64 {
+  if Native.call(1,fd.to_u64(),value,8,0,0,0) == 8 { return }
+ }
+}
+priv fn worker(move w: Worker) -> u64 needs { Native } {
+ let Worker { inner, work, scratch } = move w
+ let count = 0u64
+ loop {
+  let rc = Native.call(0,work.to_u64(),scratch,8,0,0,0)
+  if rc < 0 { continue }
+  if rc == 0 { break }
+  let picked: (bool,u32,Option<Slot>) = std.sync.Shared.with_mutex(inner) { mut s =>
+   let index = 0u32
+   let generation = 0xffffffffffffffffu64
+   let found = false
+   for i in 0u64..s.slots.len() {
+    if s.slots[i].state == 1 && s.slots[i].generation < generation {
+     index = i.to_u32()
+     generation = s.slots[i].generation
+     found = true
+    }
+   }
+   if !found { return (s.closing, 0u32, .None) }
+   let job = s.slots[index.to_u64()]
+   s.slots[index.to_u64()].state = 2
+   (false,index,.Some(job))
+  }
+  let (stop,index,job) = picked
+  if stop { break }
+  if job is .Some(s) {
+   let result = if s.cancelled { -125i64 } else { run_job(s) }
+   closefd(s.fd)
+   std.sync.Shared.with_mutex(inner) { mut state =>
+    state.slots[index.to_u64()].result = result
+    state.slots[index.to_u64()].fd = -1
+    state.slots[index.to_u64()].state = 3
+    state.completed += 1
+    if state.slots[index.to_u64()].cancelled { state.cancelled += 1 }
+    worker_signal(state.done,state.signal)
+   }
+   count += 1
+  }
+ }
+ Native.free(scratch)
+ std.sync.Shared.release_mutex(move inner)
+ count
+}
+
+/// Start dedicated OS threads. Capacity bounds queued, running and retained
+/// completions together. Shutdown joins all threads before releasing storage.
+pub fn Pool.open(workers: u32, capacity: u32) -> Pool
+ needs { Native, std.Unsafe, std.sys.Threads } fails { Error } {
+ if workers == 0 || workers > 64 || capacity == 0 || capacity > 1024 { fail Error.Invalid }
+ let work = Native.call(290,0,0x80001,0,0,0,0)
+ if work < 0 { fail os_error() }
+ let done = Native.call(290,0,0x80800,0,0,0,0)
+ if done < 0 {
+  let e = os_error()
+  closefd(work.to_i32())
+  fail e
+ }
+ let signal_mem = Native.alloc(1,8)
+ if signal_mem == 0 {
+  let e = os_error()
+  closefd(work.to_i32())
+  closefd(done.to_i32())
+  fail e
+ }
+ std.ffi.MutPtr.from_raw<u64>(signal_mem).write(1)
+ let slots: Vec<Slot> = []
+ slots.reserve(capacity.to_u64())
+ for _ in 0u32..capacity { slots.push(empty()) }
+ let inner = std.sync.Shared.new_mutex(State {
+  slots, owner: std.sync.next_unique_id(), next: 1, closing: false,
+  work: work.to_i32(), done: done.to_i32(), signal: signal_mem,
+  submitted: 0, completed: 0, cancelled: 0,
+ })
+ let threads = Vec.new_linear<std.sys.Thread<u64>>()
+ let failed = false
+ for i in 0u32..workers {
+  let scratch = Native.alloc(1,8)
+  if scratch == 0 { failed = true; break }
+  let ref_inner = std.sync.Shared.share(inner)
+  let w = Worker { inner: move ref_inner, work: work.to_i32(), scratch }
+  let opts = std.sys.Thread.Options { name: .Some("brt-blocking-${i}"), stack_bytes: .None }
+  match std.sys.Thread.spawn(move w,opts,worker) {
+   .Ok(t) => { threads.push_linear(move t) },
+   .Err(e) => {
+    let Worker { inner: unused, scratch: p, .. } = move e.arg
+    std.sync.Shared.release_mutex(move unused)
+    Native.free(p)
+    failed = true
+    break
+   },
+  }
+ }
+ let pool = Pool { client: Client { inner }, threads: move threads }
+ if failed {
+  pool.close()
+  fail Error.Thread
+ }
+ pool
+}
+pub fn Pool.client(p: Pool) -> Client { Client { inner: std.sync.Shared.share(p.client.inner) } }
+pub fn Client.share(c: Client) -> Client { Client { inner: std.sync.Shared.share(c.inner) } }
+pub fn Client.release(move c: Client) { std.sync.Shared.release_mutex(move c.inner) }
+
+priv enum Submitted { Accepted { ticket: Ticket }, Full, Closed, Failed }
+
+priv fn submit(c: Client, fd: i32, offset: u64, data: [u8], size: u64, kind: u32) -> Ticket
+ needs { Native, std.Unsafe } fails { Error } {
+ if fd < 0 || size > 1048576 || offset > 0x7fffffffffffffff ||
+    size > 0x7fffffffffffffff-offset || (kind == 1 && data.len() != size) { fail Error.Invalid }
+ let owned = Native.call(72,fd.to_u64(),1030,0,0,0,0)
+ if owned < 0 { fail os_error() }
+ let buffer = Native.alloc(1,std.num.max(1,size))
+ if buffer == 0 {
+  let e = os_error()
+  closefd(owned.to_i32())
+  fail e
+ }
+ if kind == 1 {
+  for i in 0..size { std.ffi.MutPtr.from_raw<u8>(buffer+i).write(data[i]) }
+ }
+ let outcome = std.sync.Shared.with_mutex(c.inner) { mut s =>
+  if s.closing || s.next >= 0x7fffffffffffffff { Submitted.Closed }
+  else {
+   let index = 0u64
+   while index < s.slots.len() && s.slots[index].state != 0 { index += 1 }
+   if index == s.slots.len() { Submitted.Full }
+   else {
+    let generation = s.next
+    s.next += 1
+    s.slots[index] = Slot { state: 1, generation, fd: owned.to_i32(), buffer, size, offset,
+                           kind, cancelled: false, result: 0 }
+    if signal(s.work,s.signal) {
+     s.submitted += 1
+     Submitted.Accepted { ticket: Ticket { owner: s.owner, slot: index.to_u32(), generation } }
+    } else {
+     s.slots[index] = empty()
+     Submitted.Failed
+    }
+   }
+  }
+ }
+ match outcome {
+  .Accepted { ticket } => ticket,
+  .Full => { closefd(owned.to_i32()); Native.free(buffer); fail Error.Full },
+  .Closed => { closefd(owned.to_i32()); Native.free(buffer); fail Error.Closed },
+  .Failed => { closefd(owned.to_i32()); Native.free(buffer); fail Error.Thread },
+ }
+}
+pub fn Client.read(c: Client, fd: i32, offset: u64, size: u64) -> Ticket
+ needs { Native, std.Unsafe } fails { Error } { submit(c,fd,offset,[],size,0)? }
+pub fn Client.write(c: Client, fd: i32, offset: u64, data: [u8]) -> Ticket
+ needs { Native, std.Unsafe } fails { Error } { submit(c,fd,offset,data,data.len(),1)? }
+pub fn Client.flush(c: Client, fd: i32, data_only: bool) -> Ticket
+ needs { Native, std.Unsafe } fails { Error } { submit(c,fd,0,[],0,if data_only { 3 } else { 2 })? }
+/// Blocking stream read. A running read must finish before shutdown can join.
+pub fn Client.read_stream(c: Client, fd: i32, size: u64) -> Ticket
+ needs { Native, std.Unsafe } fails { Error } { submit(c,fd,0,[],size,4)? }
+
+/// Cancellation skips queued work. A running syscall cannot be interrupted
+/// safely; its actual result is retained and marked cancelled on completion.
+pub fn Client.cancel(c: Client, ticket: Ticket) -> bool {
+ std.sync.Shared.with_mutex(c.inner) { mut s =>
+  if ticket.owner != s.owner || ticket.slot.to_u64() >= s.slots.len() { false }
+  else {
+   let slot = s.slots[ticket.slot.to_u64()]
+   if slot.generation != ticket.generation || (slot.state != 1 && slot.state != 2) || slot.cancelled { false }
+   else { s.slots[ticket.slot.to_u64()].cancelled = true; true }
+  }
+ }
+}
+/// Borrowed eventfd, valid until Pool.close. Drain the wake counter, then
+/// call take until it returns None. A wake may cover multiple completions.
+pub fn Client.wake_fd(c: Client) -> i32 {
+ std.sync.Shared.with_mutex(c.inner) { s => if s.closing { -1 } else { s.done } }
+}
+pub fn Client.drain_wake(c: Client) -> u64 needs { Native, std.Unsafe } fails { Error } {
+ let (status,value,code) = std.sync.Shared.with_mutex(c.inner) { s =>
+  if s.closing { return (1u32,0u64,0i32) }
+  let p = Native.alloc(1,8)
+  if p == 0 { return (2u32,0u64,12i32) }
+  let rc = Native.call(0,s.done.to_u64(),p,8,0,0,0)
+  let value = if rc == 8 { std.ffi.Ptr.from_raw<u64>(p).read() } else { 0u64 }
+  let code = if rc < 0 { std.ffi.Ptr.from_raw<i32>(Native.errno()).read() } else { 0i32 }
+  Native.free(p)
+  if rc == 8 || code == 11 { (0u32,value,0i32) } else { (2u32,0u64,code) }
+ }
+ if status == 1 { fail Error.Closed }
+ if status == 2 { fail Error.Os { code } }
+ value
+}
+pub fn Client.take(c: Client) -> Option<Completion> needs { Native, std.Unsafe } {
+ std.sync.Shared.with_mutex(c.inner) { mut s =>
+  for i in 0u64..s.slots.len() {
+   let slot = s.slots[i]
+   if slot.state == 3 {
+    let len = if (slot.kind == 0 || slot.kind == 4) && slot.result > 0 { std.num.min(slot.result.to_u64(),slot.size) } else { 0u64 }
+    let data = std.bytes.Bytes.zeroed(len)
+    for j in 0..len { data.set(j,std.ffi.Ptr.from_raw<u8>(slot.buffer+j).read()) }
+    Native.free(slot.buffer)
+    s.slots[i] = empty()
+    return .Some(Completion { ticket: Ticket { owner: s.owner, slot: i.to_u32(), generation: slot.generation },
+                              result: slot.result, cancelled: slot.cancelled, data })
+   }
+  }
+  .None
+ }
+}
+pub fn Client.stats(c: Client) -> Stats {
+ std.sync.Shared.with_mutex(c.inner) { s => Stats { submitted: s.submitted, completed: s.completed, cancelled: s.cancelled } }
+}
+/// Stops accepting work, cancels queued jobs, joins running workers and
+/// releases retained results. A running blocking syscall can delay shutdown.
+pub fn Pool.close(move p: Pool) needs { Native, std.Unsafe } {
+ let Pool { client, threads } = move p
+ std.sync.Shared.with_mutex(client.inner) { mut s =>
+  s.closing = true
+  for i in 0u64..s.slots.len() {
+   if s.slots[i].state == 1 { s.slots[i].cancelled = true }
+  }
+  for _ in 0u64..threads.len() { let _ = signal(s.work,s.signal) }
+ }
+ for t in move threads { let _ = std.sys.Thread.join(move t) }
+ std.sync.Shared.with_mutex(client.inner) { mut s =>
+  for i in 0u64..s.slots.len() {
+   if s.slots[i].buffer != 0 { Native.free(s.slots[i].buffer) }
+   s.slots[i] = empty()
+  }
+  closefd(s.work)
+  closefd(s.done)
+  Native.free(s.signal)
+  s.work = -1
+  s.done = -1
+  s.signal = 0
+ }
+ Client.release(move client)
+}

@@ -1,0 +1,138 @@
+namespace blocking_demo
+
+struct Counts { completed: u64 = 0, cancelled: u64 = 0, full: bool = false, wake: bool = false }
+
+priv fn closefd(fd: i32) needs { brt_asyncio.Linux } {
+ if fd >= 0 { let _ = brt_asyncio.Linux.call(3,fd.to_u64(),0,0,0,0,0) }
+}
+priv fn next(c: brt_blocking.Client) -> Option<brt_blocking.Completion>
+ needs { brt_asyncio.Linux, brt_blocking.Native, std.Unsafe } {
+ let p = brt_asyncio.Linux.alloc(1,8)
+ if p == 0 { return .None }
+ defer brt_asyncio.Linux.free(p)
+ std.ffi.MutPtr.from_raw<u32>(p).write(c.wake_fd().to_u32())
+ std.ffi.MutPtr.from_raw<u32>(p+4).write(1)
+ let deadline = std.perf.now_ns() + 2000000000
+ while std.perf.now_ns() < deadline {
+  let _ = c.drain_wake() catch { _ => return .None }
+  let result = c.take()
+  if result is .Some(_) { return result }
+  let rc = brt_asyncio.Linux.call(7,p,1,10,0,0,0)
+  if rc < 0 {
+   // An interrupted wait is retried within the absolute deadline.
+   let errno = std.ffi.Ptr.from_raw<i32>(brt_asyncio.Linux.errno()).read()
+   if errno != 4 { return .None }
+  }
+ }
+ .None
+}
+priv fn file_work(c: brt_blocking.Client, fd: i32, mut counts: Counts) -> bool
+ needs { brt_asyncio.Linux, brt_blocking.Native, std.Unsafe } {
+ let w = c.write(fd,0,b"hello") catch { _ => return false }
+ let done = next(c)
+ if done is .Some(d) {
+  if d.ticket != w || d.result != 5 || d.cancelled { return false }
+  counts.completed += 1
+ } else { return false }
+ let r = c.read(fd,0,5) catch { _ => return false }
+ let done = next(c)
+ if done is .Some(d) {
+  if d.ticket != r || d.result != 5 || !std.bytes.eq(d.data.view_of(),b"hello") { return false }
+  counts.completed += 1
+ } else { return false }
+ let f = c.flush(fd,true) catch { _ => return false }
+ let done = next(c)
+ if done is .Some(d) {
+  if d.ticket != f || d.result != 0 { return false }
+  counts.completed += 1
+ } else { return false }
+ true
+}
+priv fn gates(c: brt_blocking.Client, rd: i32, wr: i32, mut counts: Counts) -> bool
+ needs { brt_asyncio.Linux, brt_blocking.Native, std.Unsafe } {
+ let tickets: Vec<brt_blocking.Ticket> = []
+ for _ in 0u64..4u64 {
+  let t = c.read_stream(rd,1) catch { _ => return false }
+  tickets.push(t)
+ }
+ let cancelled = c.read_stream(rd,1) catch { _ => return false }
+ let extra = try c.read_stream(rd,1)
+ counts.full = extra is .Err
+ if !counts.full || !c.cancel(cancelled) || c.cancel(cancelled) { return false }
+ let p = brt_asyncio.Linux.alloc(1,4)
+ if p == 0 { return false }
+ let sent = brt_asyncio.Linux.call(1,wr.to_u64(),p,4,0,0,0)
+ brt_asyncio.Linux.free(p)
+ if sent != 4 { return false }
+ let seen = [false;4]
+ let cancelled_seen = false
+ for _ in 0u64..5u64 {
+  let done = next(c)
+  if done is .Some(d) {
+   if d.ticket == cancelled {
+    if cancelled_seen || !d.cancelled || d.result != -125 { return false }
+    cancelled_seen = true
+    counts.cancelled += 1
+   } else {
+    let found = false
+    for i in 0u64..4u64 {
+     if d.ticket == tickets[i] {
+      if seen[i] || d.result != 1 || d.cancelled { return false }
+      seen[i] = true
+      found = true
+      break
+     }
+    }
+    if !found { return false }
+   }
+   counts.completed += 1
+  } else { return false }
+ }
+ counts.wake = cancelled_seen
+ counts.wake
+}
+priv fn run(stress: bool, mut counts: Counts) -> bool
+ needs { brt_asyncio.Linux, brt_blocking.Native, std.Unsafe, std.sys.Threads } {
+ let fd = brt_asyncio.Linux.call(319,c"brt-blocking-demo".as_ptr(),1,0,0,0,0)
+ if fd < 0 { return false }
+ let pool = brt_blocking.Pool.open(if stress { 4 } else { 1 },if stress { 5 } else { 2 }) catch { _ => {
+  closefd(fd.to_i32())
+  return false
+ } }
+ let client = pool.client()
+ let pipe = brt_asyncio.Linux.alloc(1,8)
+ let rd = -1i32
+ let wr = -1i32
+ if stress && pipe != 0 {
+  if brt_asyncio.Linux.call(293,pipe,0x80000,0,0,0,0) == 0 {
+   rd = std.ffi.Ptr.from_raw<i32>(pipe).read()
+   wr = std.ffi.Ptr.from_raw<i32>(pipe+4).read()
+  }
+ }
+ let ok = if stress { rd >= 0 && wr >= 0 && gates(client,rd,wr,mut counts) } else { true }
+ // Closing the writer unblocks any remaining stream reads on failure.
+ closefd(wr)
+ let valid = ok && file_work(client,fd.to_i32(),mut counts)
+ brt_blocking.Pool.close(move pool)
+ brt_blocking.Client.release(move client)
+ closefd(rd)
+ if pipe != 0 { brt_asyncio.Linux.free(pipe) }
+ closefd(fd.to_i32())
+ valid
+}
+pub fn main() -> u8 {
+ provide { brt_asyncio.Linux, brt_blocking.Native, std.Unsafe, std.sys.Threads.Live, std.sys.Env.Snapshot, std.os.Libc } {
+  let args = std.os.args()
+  let stress = args.len() == 1 && args[0] == "--stress"
+  if args.len() != 0 && !stress { return 2 }
+  let counts = Counts {}
+  let valid = run(stress,mut counts)
+  if stress {
+   let f = if counts.full { "true" } else { "false" }
+   let w = if counts.wake { "true" } else { "false" }
+   let v = if valid { "true" } else { "false" }
+   std.os.print("{\"completed\":${counts.completed},\"cancelled\":${counts.cancelled},\"full\":$f,\"wake\":$w,\"valid\":$v}\n") catch { _ => return 3 }
+  }
+  if valid { 0 } else { 1 }
+ }
+}

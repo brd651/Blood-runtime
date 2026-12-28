@@ -14,6 +14,7 @@ PROBES = {
     "transport_demo": "--stress",
     "observe_demo": "--stress",
     "filesystem_demo": "--stress",
+    "blocking_demo": "--stress",
 }
 
 
@@ -59,6 +60,7 @@ def check_features(results):
             0 <= trace["wait_p99_ns"] <= trace["wait_total_ns"], trace)
     fields(results["filesystem_demo"], buffered=True, direct=True, flush=True, rejected=True, completed=8,
                                        valid=True)
+    fields(results["blocking_demo"], completed=8, cancelled=1, full=True, wake=True, valid=True)
 
 
 def check_hardware(sample, require_multi=False):

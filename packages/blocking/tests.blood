@@ -1,0 +1,84 @@
+namespace brt_blocking
+
+priv fn check_io(c: Client, fd: i32) -> bool needs { Native, std.Unsafe } {
+ let w = c.write(fd,0,b"abc") catch { _ => return false }
+ let deadline = std.perf.now_ns() + 2000000000
+ loop {
+  let d = c.take()
+  if d is .Some(done) {
+   if done.ticket != w || done.result != 3 || done.cancelled { return false }
+   break
+  }
+  if std.perf.now_ns() >= deadline { return false }
+  let _ = c.drain_wake() catch { _ => return false }
+ }
+ let r = c.read(fd,0,3) catch { _ => return false }
+ loop {
+  let d = c.take()
+  if d is .Some(done) {
+   return done.ticket == r && done.result == 3 && std.bytes.eq(done.data.view_of(),b"abc")
+  }
+  if std.perf.now_ns() >= deadline { return false }
+  let _ = c.drain_wake() catch { _ => return false }
+ }
+ false
+}
+
+test "dedicated worker completes copied file requests and rejects stale tickets" {
+ provide { Native, std.Unsafe, std.sys.Threads.Live } {
+  let fd = Native.call(319,c"brt-blocking-test".as_ptr(),1,0,0,0,0)
+  assert fd >= 0
+  let p = Pool.open(1,2)?
+  let c = p.client()
+  let ok = check_io(c,fd.to_i32())
+  let stats = c.stats()
+  Pool.close(move p)
+  let rejected = try c.read(fd.to_i32(),0,1)
+  Client.release(move c)
+  let _ = Native.call(3,fd.to_u64(),0,0,0,0,0)
+  assert ok && stats.submitted == 2 && stats.completed == 2 && rejected is .Err
+ }
+}
+
+priv fn gate_check(c: Client, rd: i32, wr: i32, ptr: u64) -> bool needs { Native, std.Unsafe } {
+ let gate = c.read_stream(rd,1) catch { _ => return false }
+ let waiting = c.read_stream(rd,1) catch { _ => return false }
+ let full = try c.read_stream(rd,1)
+ let cancelled = c.cancel(waiting)
+ let sent = Native.call(1,wr.to_u64(),ptr,1,0,0,0)
+ let got_gate = false
+ let got_cancel = false
+ let deadline = std.perf.now_ns()+2000000000
+ while std.perf.now_ns() < deadline && !(got_gate && got_cancel) {
+  let d = c.take()
+  if d is .Some(done) {
+   if done.ticket == gate && done.result == 1 { got_gate = true }
+   if done.ticket == waiting && done.cancelled && done.result == -125 { got_cancel = true }
+  }
+ }
+ full is .Err && cancelled && sent == 1 && got_gate && got_cancel
+}
+
+test "bounded queue cancels waiting work and wakes on completion" {
+ provide { Native, std.Unsafe, std.sys.Threads.Live } {
+  let ptr = Native.alloc(1,8)
+  assert ptr != 0
+  assert Native.call(293,ptr,0x80000,0,0,0,0) == 0
+  let rd = std.ffi.Ptr.from_raw<i32>(ptr).read()
+  let wr = std.ffi.Ptr.from_raw<i32>(ptr+4).read()
+  let p = Pool.open(1,2) catch { e => {
+   closefd(rd)
+   closefd(wr)
+   Native.free(ptr)
+   fail e
+  } }
+  let c = p.client()
+  let ok = gate_check(c,rd,wr,ptr)
+  closefd(wr)
+  Pool.close(move p)
+  Client.release(move c)
+  closefd(rd)
+  Native.free(ptr)
+  assert ok
+ }
+}

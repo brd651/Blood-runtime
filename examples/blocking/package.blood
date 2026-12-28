@@ -1,0 +1,10 @@
+Package {
+ name: "blocking_demo"
+ entry: "blocking_demo.main"
+ caps: [.Scheduler, .Env, .Stdio]
+ ffi: Ffi {}
+ deps: [
+  Dep { name: "brt_blocking", source: .Path { path: "../../packages/blocking" }, caps: [.Scheduler], allow_ffi: true },
+  Dep { name: "brt_asyncio", source: .Path { path: "../../packages/asyncio" }, allow_ffi: true }
+ ]
+}
