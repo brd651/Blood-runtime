@@ -1,6 +1,6 @@
-# blood-runtime 1.8 compatibility
+# blood-runtime 1.9 compatibility
 
-The 20 library manifests share the runtime version. The source contract covers the documented Blood APIs on Linux x86-64 with 4 KiB pages and the latest stable Blood release pinned in [workspace.blood](../workspace.blood). Build every application and its dependencies with the same Blood compiler and standard library. Rebuild from source when changing the compiler or host. Keep the supplied host object with the build identified in the Linux kit's `prebuilt/build.json`.
+The 21 library manifests share the runtime version. The source contract covers the documented Blood APIs on Linux x86-64 with 4 KiB pages and the latest stable Blood release pinned in [workspace.blood](../workspace.blood). Build every application and its dependencies with the same Blood compiler and standard library. Rebuild from source when changing the compiler or host. Keep the supplied host object with the build identified in the Linux kit's `prebuilt/build.json`.
 
 Version 1.1 retains the 1.0 declarations, service bindings and package requirements. Rebuild to pick up the new queue storage. Callers that used failure of `Queue.new(16)` or `MultiQueue.new(16)` as a size guard should enforce their own limit. The maximum is now 1,048,576. The new `brt_numa` package is independent of the CPU planner.
 
@@ -29,7 +29,7 @@ Use one compiler for development, tests and release qualification. Before starti
 
 ## Release checks
 
-Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). Each minor records its own additions. See the [1.8 API additions](api-1.8.txt) and [manifest additions](manifests-1.8.txt). An empty file means that contract is unchanged. Even when recording additions, the checker rejects changes to any previous contract. The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. The [manifest snapshot](manifests-1.0.txt) also records runtime capabilities, FFI symbol requirements, local dependencies and their capability and FFI grants. Library versions must match VERSION, allowing lockstep patch releases. Test-only capabilities and formatting or list ordering are excluded. Run `python3 tests/test_api.py` for parser and negative regression checks. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on the pinned compiler.
+Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). Each minor records its own additions. See the [1.9 API additions](api-1.9.txt) and [manifest additions](manifests-1.9.txt). An empty file means that contract is unchanged. Even when recording additions, the checker rejects changes to any previous contract. The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. The [manifest snapshot](manifests-1.0.txt) also records runtime capabilities, FFI symbol requirements, local dependencies and their capability and FFI grants. Library versions must match VERSION, allowing lockstep patch releases. Test-only capabilities and formatting or list ordering are excluded. Run `python3 tests/test_api.py` for parser and negative regression checks. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on the pinned compiler.
 
 `make verify` checks the API, both scheduler widths, ordinary programs, the native host and the static ELF files. The link audit checks that the generated x86-64 ring code still has 32-bit index transfers and ordering fences. This check is specific to the pinned compiler. It cannot establish correctness on other processors or compilers.
 
@@ -48,6 +48,7 @@ Each strict round also exercises the following features.
 - 1.6.0 adds [Network recovery](recovery.md) and [NUMA measurements](hardware.md). Force a connection refusal, cancellation, timeout and partial transfer, then reconnect. Sample descriptor counts during the soak. Check per-node placement, CPU affinity and access times on the target hardware.
 - 1.7.0 adds [Unified event loop](loop.md). Drive cooperative tasks, timers, cancellation, socket readiness and io_uring completion notifications with one epoll owner.
 - 1.8.0 adds [Parallel scheduling](scheduler.md). Partition a batch among Blood workers, steal queued work and optionally place workers across permitted CPUs and nodes.
+- 1.9.0 adds [Cooperative synchronization](sync.md). Coordinate task steps with FIFO locks, permits, channels, barriers and selection across wait keys.
 
 The event loop requires an epoll-compatible io_uring descriptor. Allow io_uring registration and sufficient locked memory for the registered buffers.
 The socket test requires multishot receive and provided buffers.

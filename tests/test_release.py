@@ -30,6 +30,8 @@ def fixture():
         loop_demo=dict(ready=1024, ring=1, timer=1, completed=1026, valid=True),
         scheduler_demo=dict(suite="scheduler", passed=True, submitted=4096, completed=4096, stolen=20,
                             workers=4, elapsed_ns=100),
+        sync_demo=dict(suite="sync", passed=True, operations=400, notifications=300, cancelled=100,
+                       elapsed_ns=100),
     )
 
 

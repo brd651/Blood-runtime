@@ -1,0 +1,68 @@
+namespace brt_sync
+
+@derive(Copy, std.Eq)
+pub enum Send { Sent, Full, Closed }
+@derive(Copy, std.Eq)
+pub enum Receive { Item { value: u64 }, Empty, Closed }
+@derive(Copy, std.Eq)
+pub enum Interest { Readable, Writable }
+@derive(Copy, std.Eq)
+pub enum Readiness { Ready, Closed, Waiting { token: SelectionToken }, Rejected }
+
+pub struct Channel {
+    priv values: Vec<u64>,
+    priv head: u64 = 0,
+    priv count: u64 = 0,
+    priv closed: bool = false,
+    priv select: Select,
+}
+pub fn Channel.new(capacity: u64, waiters: u64) -> Option<Channel> {
+    if capacity == 0 || capacity > 1048576 { return .None }
+    let .Some(select) = Select.new(waiters) else { return .None }
+    let values: Vec<u64> = []
+    for _ in 0..capacity { values.push(0) }
+    .Some(Channel { values, select })
+}
+pub fn Channel.try_send(mut c: Channel, mut e: brt_executor.Executor, value: u64) -> Send {
+    if c.closed { return .Closed }
+    if c.count == c.values.len() { return .Full }
+    let tail = (c.head + c.count) % c.values.len()
+    c.values[tail] = value
+    c.count += 1
+    let _ = c.select.signal(mut e,0,true)
+    .Sent
+}
+pub fn Channel.try_recv(mut c: Channel, mut e: brt_executor.Executor) -> Receive {
+    if c.count == 0 { return if c.closed { Receive.Closed } else { Receive.Empty } }
+    let value = c.values[c.head]
+    c.head = (c.head + 1) % c.values.len()
+    c.count -= 1
+    let _ = c.select.signal(mut e,1,true)
+    .Item { value }
+}
+// Readiness is advisory. Retry try_send/try_recv after claiming the wake.
+pub fn Channel.wait(mut c: Channel, mut e: brt_executor.Executor, task: brt_executor.Task,
+                    interest: Interest, deadline: Option<u64>) -> Readiness {
+    if interest is .Readable {
+        if c.count > 0 { return .Ready }
+        if c.closed { return .Closed }
+    } else {
+        if c.closed { return .Closed }
+        if c.count < c.values.len() { return .Ready }
+    }
+    let source = if interest is .Readable { 0u64 } else { 1u64 }
+    match c.select.wait(mut e,task,[source],deadline) {
+        .Some(token) => .Waiting { token },
+        .None => .Rejected,
+    }
+}
+pub fn Channel.claim(mut c: Channel, mut e: brt_executor.Executor, task: brt_executor.Task,
+                     token: SelectionToken) -> Selected { c.select.claim(mut e,task,token) }
+pub fn Channel.withdraw(mut c: Channel, mut e: brt_executor.Executor, token: SelectionToken) -> bool {
+    c.select.withdraw(mut e,token)
+}
+pub fn Channel.close(mut c: Channel, mut e: brt_executor.Executor) {
+    c.closed = true
+    let _ = c.select.signal(mut e,0,true)
+    let _ = c.select.signal(mut e,1,true)
+}

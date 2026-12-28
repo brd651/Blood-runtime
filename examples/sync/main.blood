@@ -1,0 +1,76 @@
+namespace sync_demo
+
+// A bounded message handoff with a permit, a barrier and an abandoned
+// request. All operations run on one cooperative executor coordinator.
+priv fn round(mut e: brt_executor.Executor, mut gate: brt_sync.Gate,
+              mut channel: brt_sync.Channel, mut barrier: brt_sync.Barrier,
+              value: u64) -> bool {
+    let tasks: Vec<brt_executor.Task> = []
+    for i in 0..5 {
+        let .Some(t) = e.spawn(i,.None) else { return false }
+        tasks.push(t)
+    }
+    if e.dispatch().is_none() { return false }
+    let brt_sync.Acquire.Granted { lease: held } = gate.acquire(mut e,tasks[0],.Permit,.None) else { return false }
+    if e.dispatch().is_none() { return false }
+    let brt_sync.Acquire.Waiting { request: pending } = gate.acquire(mut e,tasks[1],.Permit,.None) else { return false }
+    if e.dispatch().is_none() { return false }
+    let brt_sync.Readiness.Waiting { token: read } = channel.wait(mut e,tasks[2],.Readable,.None) else { return false }
+    if e.dispatch().is_none() { return false }
+    let brt_sync.Arrive.Waiting { token: arrive } = barrier.arrive(mut e,tasks[3],.None) else { return false }
+    if e.dispatch().is_none() { return false }
+    let brt_sync.Acquire.Waiting { request: cancelled } = gate.acquire(mut e,tasks[4],.Permit,.None) else { return false }
+    if !e.cancel(tasks[4]) || !gate.withdraw(mut e,cancelled) { return false }
+    if !gate.release(mut e,held) { return false }
+    if !(channel.try_send(mut e,value) is .Sent) { return false }
+    if !(barrier.arrive(mut e,tasks[0],.None) is brt_sync.Arrive.Passed) { return false }
+    if !e.finish(tasks[0],.Completed) { return false }
+    let .Some(d1) = e.dispatch() else { return false }
+    if d1.task != tasks[1] { return false }
+    let brt_sync.Claim.Granted { lease } = gate.claim(mut e,tasks[1],pending) else { return false }
+    if !gate.release(mut e,lease) || !e.finish(tasks[1],.Completed) { return false }
+    let .Some(d2) = e.dispatch() else { return false }
+    if d2.task != tasks[2] { return false }
+    if !(channel.claim(mut e,tasks[2],read) is .Source { index: 0 }) { return false }
+    if !(channel.try_recv(mut e) is brt_sync.Receive.Item { value: actual } && actual == value) { return false }
+    if !e.finish(tasks[2],.Completed) { return false }
+    let .Some(d3) = e.dispatch() else { return false }
+    if d3.task != tasks[3] { return false }
+    if !(barrier.claim(mut e,tasks[3],arrive) is .Passed) || !e.finish(tasks[3],.Completed) { return false }
+    for i in 0..4 {
+        if !(e.join(tasks[i]) is .Some(.Completed)) { return false }
+    }
+    e.join(tasks[4]) is .Some(.Cancelled)
+}
+
+priv fn run(stress: bool) -> u8 needs { std.sys.Clock, std.sys.Stdio } {
+    let start = std.sys.Clock.now()
+    let rounds = if stress { 100u64 } else { 1u64 }
+    let .Some(e) = brt_executor.Executor.new(8) else { return 1 }
+    let .Some(gate) = brt_sync.semaphore(1,4) else { return 2 }
+    let .Some(channel) = brt_sync.Channel.new(2,4) else { return 3 }
+    let .Some(barrier) = brt_sync.Barrier.new(2,4) else { return 4 }
+    for i in 0..rounds {
+        if !round(mut e,mut gate,mut channel,mut barrier,i) { return 5 }
+    }
+    channel.close(mut e)
+    e.shutdown()
+    let s = e.snapshot()
+    if s.completed != rounds * 4 || s.cancelled != rounds || s.notifications != rounds * 3 ||
+       s.live != 0 || s.failed != 0 { return 6 }
+    if stress {
+        let elapsed = std.sys.Clock.now() - start
+        let json = "{\"suite\":\"sync\",\"passed\":true,\"operations\":${s.completed},\"notifications\":${s.notifications},\"cancelled\":${s.cancelled},\"elapsed_ns\":$elapsed}\n"
+        std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 7 }
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Env.Snapshot, std.sys.SystemStdio, std.sys.Clock.Live } {
+        let args = std.os.args()
+        if args.len() == 0 { run(false) }
+        else if args.len() == 1 && args[0] == "--stress" { run(true) }
+        else { 8 }
+    }
+}

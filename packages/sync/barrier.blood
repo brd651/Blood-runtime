@@ -1,0 +1,119 @@
+namespace brt_sync
+
+@derive(Copy, std.Eq)
+priv enum ArrivalState { Free, Waiting, Releasing, Passed, Broken }
+@derive(Copy)
+priv struct Arrival {
+    state: ArrivalState = .Free,
+    id: u64 = 0,
+    order: u64 = 0,
+    task: Option<brt_executor.Task> = .None,
+}
+@derive(Copy, std.Eq)
+pub struct ArrivalToken { priv owner: u64, priv id: u64 }
+@derive(Copy, std.Eq)
+pub enum Arrive { Passed, Waiting { token: ArrivalToken }, Broken, Rejected }
+@derive(Copy, std.Eq)
+pub enum BarrierResult { Passed, Broken, Timeout, Cancelled, Invalid }
+
+pub struct Barrier {
+    priv id: u64,
+    priv parties: u64,
+    priv arrived: u64 = 0,
+    priv order: u64 = 0,
+    priv slots: Vec<Arrival>,
+}
+pub fn Barrier.new(parties: u64, records: u64) -> Option<Barrier> {
+    if parties == 0 || records < parties || records > 65536 { return .None }
+    let slots: Vec<Arrival> = []
+    for _ in 0..records { slots.push(Arrival {}) }
+    .Some(Barrier { id: std.sync.next_unique_id(), parties, slots })
+}
+priv fn oldest_arrival(b: Barrier) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..b.slots.len() {
+        if !(b.slots[i].state is .Waiting) { continue }
+        if best is .Some(j) {
+            if b.slots[i].order < b.slots[j].order { best = .Some(i) }
+        } else { best = .Some(i) }
+    }
+    best
+}
+priv fn break_group(mut b: Barrier, mut e: brt_executor.Executor) {
+    for _ in 0..b.slots.len() {
+        let i = oldest_arrival(b) ?? break
+        let _ = e.notify_one(b.slots[i].id)
+        b.slots[i].state = .Broken
+    }
+    b.arrived = 0
+}
+// A timeout or cancellation breaks the current generation when observed.
+// Call withdraw for abandoned arrivals, including cancelled tasks.
+pub fn Barrier.arrive(mut b: Barrier, mut e: brt_executor.Executor, task: brt_executor.Task,
+                      deadline: Option<u64>) -> Arrive {
+    if e.is_cancelled(task) { return .Rejected }
+    if b.arrived + 1 == b.parties {
+        let broken = false
+        for _ in 0..b.slots.len() {
+            let i = oldest_arrival(b) ?? break
+            if !e.notify_one(b.slots[i].id) { broken = true }
+            b.slots[i].state = .Releasing
+        }
+        for i in 0..b.slots.len() {
+            if b.slots[i].state is .Releasing {
+                b.slots[i].state = if broken { ArrivalState.Broken } else { ArrivalState.Passed }
+            }
+        }
+        b.arrived = 0
+        return if broken { Arrive.Broken } else { Arrive.Passed }
+    }
+    if b.order == std.u64.MAX { return .Rejected }
+    let free: Option<u64> = .None
+    for i in 0..b.slots.len() {
+        if b.slots[i].state is .Free { free = .Some(i); break }
+    }
+    let i = free ?? return .Rejected
+    let id = std.sync.next_unique_id()
+    let waiting = if deadline is .Some(due) { e.wait_until(task,id,due) } else { e.wait(task,id) }
+    if !waiting { return .Rejected }
+    b.order += 1
+    b.slots[i] = Arrival { state: .Waiting, id, order: b.order, task: .Some(task) }
+    b.arrived += 1
+    .Waiting { token: ArrivalToken { owner: b.id, id } }
+}
+pub fn Barrier.claim(mut b: Barrier, mut e: brt_executor.Executor, task: brt_executor.Task,
+                     token: ArrivalToken) -> BarrierResult {
+    if token.owner != b.id { return .Invalid }
+    for i in 0..b.slots.len() {
+        if b.slots[i].id != token.id || b.slots[i].state is .Free { continue }
+        let a = b.slots[i]
+        let .Some(owner_task) = a.task else { return .Invalid }
+        if owner_task != task { return .Invalid }
+        if e.is_cancelled(task) {
+            let _ = b.withdraw(mut e,token)
+            return .Cancelled
+        }
+        let wake = e.take_wake(task)
+        if wake is .Some(.Timeout) {
+            if a.state is .Waiting { break_group(mut b,mut e) }
+            b.slots[i] = Arrival {}
+            return .Timeout
+        }
+        if !(wake is .Some(.Notification)) { return .Invalid }
+        b.slots[i] = Arrival {}
+        if a.state is .Passed { return .Passed }
+        return .Broken
+    }
+    .Invalid
+}
+pub fn Barrier.withdraw(mut b: Barrier, mut e: brt_executor.Executor, token: ArrivalToken) -> bool {
+    if token.owner != b.id { return false }
+    for i in 0..b.slots.len() {
+        if b.slots[i].id == token.id && !(b.slots[i].state is .Free) {
+            if b.slots[i].state is .Waiting { break_group(mut b,mut e) }
+            b.slots[i] = Arrival {}
+            return true
+        }
+    }
+    false
+}

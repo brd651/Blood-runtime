@@ -1,0 +1,86 @@
+namespace brt_sync
+
+test "writer FIFO and release prevents reader starvation" {
+    let .Some(e) = brt_executor.Executor.new(4) else { assert false; return }
+    let .Some(g) = rwlock(2,4) else { assert false; return }
+    let .Some(a) = e.spawn(1,.None) else { assert false; return }
+    let .Some(b) = e.spawn(2,.None) else { assert false; return }
+    let .Some(c) = e.spawn(3,.None) else { assert false; return }
+    assert e.dispatch().is_some()
+    let Acquire.Granted { lease: first } = g.acquire(mut e,a,.Read,.None) else { assert false; return }
+    assert e.dispatch().is_some()
+    let Acquire.Waiting { request: writer } = g.acquire(mut e,b,.Write,.None) else { assert false; return }
+    assert e.dispatch().is_some()
+    let Acquire.Waiting { request: reader } = g.acquire(mut e,c,.Read,.None) else { assert false; return }
+    assert g.release(mut e,first)
+    let .Some(d) = e.dispatch() else { assert false; return }
+    assert d.task == b
+    let Claim.Granted { lease: write } = g.claim(mut e,b,writer) else { assert false; return }
+    assert g.release(mut e,write)
+    let .Some(d2) = e.dispatch() else { assert false; return }
+    assert d2.task == c
+    let Claim.Granted { lease: read } = g.claim(mut e,c,reader) else { assert false; return }
+    assert g.release(mut e,read)
+    assert !g.release(mut e,read)
+}
+
+test "semaphore timeout and cancelled reservation reclaim permits" {
+    let .Some(e) = brt_executor.Executor.new(3) else { assert false; return }
+    let .Some(g) = semaphore(1,3) else { assert false; return }
+    let .Some(a) = e.spawn(1,.None) else { assert false; return }
+    let .Some(b) = e.spawn(2,.None) else { assert false; return }
+    let .Some(c) = e.spawn(3,.None) else { assert false; return }
+    assert e.dispatch().is_some()
+    let Acquire.Granted { lease: held } = g.acquire(mut e,a,.Permit,.None) else { assert false; return }
+    assert e.dispatch().is_some()
+    let Acquire.Waiting { request: timed } = g.acquire(mut e,b,.Permit,.Some(10)) else { assert false; return }
+    assert e.dispatch().is_some()
+    let Acquire.Waiting { request: cancelled } = g.acquire(mut e,c,.Permit,.None) else { assert false; return }
+    assert e.advance(10)
+    assert g.release(mut e,held)
+    assert e.cancel(c)
+    assert g.withdraw(mut e,cancelled)
+    let .Some(d) = e.dispatch() else { assert false; return }
+    assert d.task == b
+    assert g.claim(mut e,b,timed) is .Timeout
+}
+
+test "select first signal wins and channel drains on close" {
+    let .Some(e) = brt_executor.Executor.new(2) else { assert false; return }
+    let .Some(s) = Select.new(2) else { assert false; return }
+    let .Some(t) = e.spawn(1,.None) else { assert false; return }
+    assert e.dispatch().is_some()
+    let .Some(token) = s.wait(mut e,t,[10u64,20u64],.Some(100)) else { assert false; return }
+    assert s.signal(mut e,20,false) == 1
+    assert s.signal(mut e,10,false) == 0
+    assert e.advance(100)
+    assert e.dispatch().is_some()
+    assert s.claim(mut e,t,token) is .Source { index: 1 }
+    let .Some(c) = Channel.new(1,2) else { assert false; return }
+    assert c.try_send(mut e,42) is .Sent
+    assert c.try_send(mut e,43) is .Full
+    c.close(mut e)
+    assert c.try_recv(mut e) is .Item { value: 42 }
+    assert c.try_recv(mut e) is .Closed
+    assert c.try_send(mut e,43) is .Closed
+}
+
+test "barrier completes and timeout breaks generation" {
+    let .Some(e) = brt_executor.Executor.new(3) else { assert false; return }
+    let .Some(b) = Barrier.new(3,6) else { assert false; return }
+    let .Some(a) = e.spawn(1,.None) else { assert false; return }
+    let .Some(c) = e.spawn(2,.None) else { assert false; return }
+    let .Some(d) = e.spawn(3,.None) else { assert false; return }
+    assert e.dispatch().is_some()
+    let Arrive.Waiting { token: first } = b.arrive(mut e,a,.Some(10)) else { assert false; return }
+    assert e.dispatch().is_some()
+    let Arrive.Waiting { token: second } = b.arrive(mut e,c,.None) else { assert false; return }
+    assert e.dispatch().is_some()
+    assert e.advance(10)
+    assert e.dispatch().is_some()
+    assert b.claim(mut e,a,first) is .Timeout
+    assert e.dispatch().is_some()
+    assert b.claim(mut e,c,second) is .Broken
+    let Arrive.Waiting { token: third } = b.arrive(mut e,d,.None) else { assert false; return }
+    assert b.withdraw(mut e,third)
+}

@@ -1,0 +1,107 @@
+namespace brt_sync
+
+@derive(Copy, std.Eq)
+priv enum SelectState { Free, Waiting, Signalled, Expired }
+priv struct Selection {
+    state: SelectState = .Free,
+    id: u64 = 0,
+    order: u64 = 0,
+    sources: Vec<u64> = [],
+    winner: u64 = 0,
+    task: Option<brt_executor.Task> = .None,
+}
+@derive(Copy, std.Eq)
+pub struct SelectionToken { priv owner: u64, priv id: u64 }
+@derive(Copy, std.Eq)
+pub enum Selected { Source { index: u64 }, Timeout, Cancelled, Invalid }
+
+pub struct Select {
+    priv id: u64,
+    priv order: u64 = 0,
+    priv slots: Vec<Selection>,
+}
+pub fn Select.new(capacity: u64) -> Option<Select> {
+    if capacity == 0 || capacity > 65536 { return .None }
+    let slots: Vec<Selection> = []
+    for _ in 0..capacity { slots.push(Selection {}) }
+    .Some(Select { id: std.sync.next_unique_id(), slots })
+}
+// Source IDs are application-defined. Signals are not retained.
+pub fn Select.wait(mut s: Select, mut e: brt_executor.Executor, task: brt_executor.Task,
+                   sources: [u64], deadline: Option<u64>) -> Option<SelectionToken> {
+    if sources.len() == 0 || sources.len() > 64 || s.order == std.u64.MAX { return .None }
+    let free: Option<u64> = .None
+    for i in 0..s.slots.len() {
+        if s.slots[i].state is .Free { free = .Some(i); break }
+    }
+    let i = free ?? return .None
+    let id = std.sync.next_unique_id()
+    let waiting = if deadline is .Some(due) { e.wait_until(task,id,due) } else { e.wait(task,id) }
+    if !waiting { return .None }
+    let copy: Vec<u64> = []
+    for source in sources { copy.push(source) }
+    s.order += 1
+    s.slots[i] = Selection { state: .Waiting, id, order: s.order, sources: copy, task: .Some(task) }
+    .Some(SelectionToken { owner: s.id, id })
+}
+// Wake matching selectors in registration order. One signal wins per selector.
+pub fn Select.signal(mut s: Select, mut e: brt_executor.Executor, source: u64, all: bool) -> u64 {
+    let count = 0u64
+    for _ in 0..s.slots.len() {
+        let best: Option<u64> = .None
+        let winner = 0u64
+        for i in 0..s.slots.len() {
+            if !(s.slots[i].state is .Waiting) { continue }
+            for j in 0..s.slots[i].sources.len() {
+                if s.slots[i].sources[j] == source {
+                    if best is .Some(k) {
+                        if s.slots[i].order < s.slots[k].order { best = .Some(i); winner = j }
+                    } else { best = .Some(i); winner = j }
+                    break
+                }
+            }
+        }
+        let i = best ?? return count
+        if e.notify_one(s.slots[i].id) {
+            s.slots[i].state = .Signalled
+            s.slots[i].winner = winner
+            count += 1
+            if !all { return count }
+        } else {
+            // The deadline or cancellation already won. Retain the record
+            // until claim/withdraw so its token can still be consumed.
+            s.slots[i].state = .Expired
+        }
+    }
+    count
+}
+pub fn Select.claim(mut s: Select, mut e: brt_executor.Executor, task: brt_executor.Task,
+                    token: SelectionToken) -> Selected {
+    if token.owner != s.id { return .Invalid }
+    for i in 0..s.slots.len() {
+        if s.slots[i].id != token.id || s.slots[i].state is .Free { continue }
+        let .Some(owner_task) = s.slots[i].task else { return .Invalid }
+        if owner_task != task { return .Invalid }
+        if e.is_cancelled(task) { s.slots[i] = Selection {}; return .Cancelled }
+        let wake = e.take_wake(task)
+        if wake is .Some(.Timeout) { s.slots[i] = Selection {}; return .Timeout }
+        if wake is .Some(.Notification) && s.slots[i].state is .Signalled {
+            let winner = s.slots[i].winner
+            s.slots[i] = Selection {}
+            return .Source { index: winner }
+        }
+        return .Invalid
+    }
+    .Invalid
+}
+pub fn Select.withdraw(mut s: Select, mut e: brt_executor.Executor, token: SelectionToken) -> bool {
+    if token.owner != s.id { return false }
+    for i in 0..s.slots.len() {
+        if s.slots[i].id == token.id && !(s.slots[i].state is .Free) {
+            if s.slots[i].state is .Waiting { let _ = e.notify_one(token.id) }
+            s.slots[i] = Selection {}
+            return true
+        }
+    }
+    false
+}

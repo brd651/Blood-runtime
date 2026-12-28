@@ -1,0 +1,7 @@
+Package {
+    name: "sync_demo", entry: "sync_demo.main", caps: [.Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "brt_sync", source: .Path { path: "../../packages/sync" }, allow_ffi: true },
+        Dep { name: "brt_executor", source: .Path { path: "../../packages/executor" }, allow_ffi: true }
+    ]
+}

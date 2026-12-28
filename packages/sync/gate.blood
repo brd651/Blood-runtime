@@ -1,0 +1,158 @@
+namespace brt_sync
+
+@derive(Copy, std.Eq)
+pub enum Mode { Permit, Read, Write }
+@derive(Copy, std.Eq)
+priv enum Kind { Semaphore, Rw }
+@derive(Copy, std.Eq)
+priv enum Status { Free, Waiting, Reserved, Claimed, Expired }
+@derive(Copy)
+priv struct Slot {
+    status: Status = .Free,
+    id: u64 = 0,
+    order: u64 = 0,
+    task: Option<brt_executor.Task> = .None,
+    mode: Mode = .Permit,
+}
+@derive(Copy, std.Eq)
+pub struct Request { priv owner: u64, priv id: u64 }
+@derive(Copy, std.Eq)
+pub struct Lease { priv owner: u64, priv id: u64 }
+pub enum Acquire { Granted { lease: Lease }, Waiting { request: Request }, Rejected }
+@derive(Copy, std.Eq)
+pub enum Claim { Granted { lease: Lease }, Timeout, Cancelled, Invalid }
+
+pub struct Gate {
+    priv id: u64,
+    priv kind: Kind,
+    priv limit: u64,
+    priv order: u64 = 0,
+    priv slots: Vec<Slot>,
+}
+
+priv fn make_gate(kind: Kind, limit: u64, waiters: u64) -> Option<Gate> {
+    if limit == 0 || waiters == 0 || waiters > 65536 || limit > 65536 ||
+       limit > 65536 - waiters { return .None }
+    let slots: Vec<Slot> = []
+    for _ in 0..(limit + waiters) { slots.push(Slot {}) }
+    .Some(Gate { id: std.sync.next_unique_id(), kind, limit, slots })
+}
+pub fn semaphore(permits: u64, waiters: u64) -> Option<Gate> { make_gate(.Semaphore,permits,waiters) }
+pub fn mutex(waiters: u64) -> Option<Gate> { make_gate(.Semaphore,1,waiters) }
+pub fn rwlock(readers: u64, waiters: u64) -> Option<Gate> { make_gate(.Rw,readers,waiters) }
+
+priv fn compatible(g: Gate, mode: Mode) -> bool {
+    let active = 0u64
+    for i in 0..g.slots.len() {
+        let s = g.slots[i]
+        if s.status is .Reserved || s.status is .Claimed {
+            if g.kind is .Rw && (mode is .Write || s.mode is .Write) { return false }
+            active += 1
+        }
+    }
+    active < g.limit
+}
+priv fn oldest(g: Gate) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..g.slots.len() {
+        if !(g.slots[i].status is .Waiting) { continue }
+        if best is .Some(j) {
+            if g.slots[i].order < g.slots[j].order { best = .Some(i) }
+        } else { best = .Some(i) }
+    }
+    best
+}
+priv fn pump(mut g: Gate, mut e: brt_executor.Executor) {
+    for _ in 0..g.slots.len() {
+        let i = oldest(g) ?? return
+        let s = g.slots[i]
+        let task = s.task ?? { g.slots[i] = Slot {}; continue }
+        if e.is_cancelled(task) {
+            g.slots[i].status = .Expired
+            continue
+        }
+        if !compatible(g,s.mode) { return }
+        // A timed-out task is no longer waiting on this unique key.
+        if !e.notify_one(s.id) { g.slots[i].status = .Expired; continue }
+        g.slots[i].status = .Reserved
+    }
+}
+
+// Acquire from a running task. A waiting request must be claimed after the
+// next dispatch or withdrawn on cancellation. A lease can be released once.
+pub fn Gate.acquire(mut g: Gate, mut e: brt_executor.Executor, task: brt_executor.Task,
+                   mode: Mode, deadline: Option<u64>) -> Acquire {
+    if e.is_cancelled(task) || g.order == std.u64.MAX { return .Rejected }
+    if (g.kind is .Semaphore && !(mode is .Permit)) ||
+       (g.kind is .Rw && mode is .Permit) { return .Rejected }
+    pump(mut g,mut e)
+    let free: Option<u64> = .None
+    for i in 0..g.slots.len() {
+        if g.slots[i].status is .Free { free = .Some(i); break }
+    }
+    let i = free ?? return .Rejected
+    let id = std.sync.next_unique_id()
+    let immediate = oldest(g).is_none() && compatible(g,mode)
+    if immediate {
+        g.slots[i] = Slot { status: .Claimed, id, task: .Some(task), mode }
+        return .Granted { lease: Lease { owner: g.id, id } }
+    }
+    let waiting = if deadline is .Some(due) { e.wait_until(task,id,due) } else { e.wait(task,id) }
+    if !waiting { return .Rejected }
+    g.order += 1
+    g.slots[i] = Slot { status: .Waiting, id, order: g.order, task: .Some(task), mode }
+    .Waiting { request: Request { owner: g.id, id } }
+}
+
+pub fn Gate.claim(mut g: Gate, mut e: brt_executor.Executor, task: brt_executor.Task,
+                  req: Request) -> Claim {
+    if req.owner != g.id { return .Invalid }
+    let matched = false
+    for i in 0..g.slots.len() {
+        if g.slots[i].id == req.id && g.slots[i].task is .Some(t) && t == task {
+            matched = true
+            break
+        }
+    }
+    if !matched { return .Invalid }
+    if e.is_cancelled(task) { let _ = g.withdraw(mut e,req); return .Cancelled }
+    let reason = e.take_wake(task)
+    if reason is .Some(.Timeout) {
+        let _ = g.withdraw(mut e,req)
+        return .Timeout
+    }
+    if !(reason is .Some(.Notification)) { return .Invalid }
+    for i in 0..g.slots.len() {
+        let s = g.slots[i]
+        if s.id == req.id && s.task is .Some(t) && t == task && s.status is .Reserved {
+            g.slots[i].status = .Claimed
+            return .Granted { lease: Lease { owner: g.id, id: req.id } }
+        }
+    }
+    .Invalid
+}
+pub fn Gate.release(mut g: Gate, mut e: brt_executor.Executor, lease: Lease) -> bool {
+    if lease.owner != g.id { return false }
+    for i in 0..g.slots.len() {
+        if g.slots[i].id == lease.id && g.slots[i].status is .Claimed {
+            g.slots[i] = Slot {}
+            pump(mut g,mut e)
+            return true
+        }
+    }
+    false
+}
+// Call when a request is abandoned, including cancellation after reservation.
+pub fn Gate.withdraw(mut g: Gate, mut e: brt_executor.Executor, req: Request) -> bool {
+    if req.owner != g.id { return false }
+    for i in 0..g.slots.len() {
+        let s = g.slots[i]
+        if s.id == req.id && (s.status is .Waiting || s.status is .Reserved || s.status is .Expired) {
+            if s.status is .Waiting { let _ = e.notify_one(s.id) }
+            g.slots[i] = Slot {}
+            pump(mut g,mut e)
+            return true
+        }
+    }
+    false
+}

@@ -1,1 +1,1 @@
-Package { name: "brt_atomic", version: "1.8.0", ffi: Ffi {} }
+Package { name: "brt_atomic", version: "1.9.0", ffi: Ffi {} }
