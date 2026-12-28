@@ -1,0 +1,220 @@
+namespace brt_asyncio
+
+/// A request identifier is valid only for the queue that issued it.
+@derive(Copy, std.Eq)
+pub struct FileToken { priv owner: u64, priv index: u32, priv generation: u64 }
+pub struct FileCompletion { pub token: FileToken, pub result: i64, pub data: std.bytes.Bytes }
+
+/// Owns a page-aligned staging area and a dedicated io_uring.
+pub linear struct FileQueue {
+ priv queue: Queue, priv memory: u64, priv slots: u64, priv count: u32,
+ priv stride: u64, priv size: u64, priv owner: u64, priv next: u64,
+}
+
+priv fn file_slot(f: FileQueue, i: u32) -> u64 { f.slots + i.to_u64()*40 }
+priv fn file_data(f: FileQueue, i: u32) -> u64 { f.memory + i.to_u64()*f.stride }
+
+pub fn FileQueue.open(count: u32, size: u64) -> FileQueue needs { Linux, std.Unsafe } fails { Error } {
+ if count == 0 || count > 256 || size == 0 || size > 1048576 { fail Error.Invalid }
+ let stride = (size + 4095) & 0xfffffffffffff000
+ if stride * count.to_u64() > 67108864 { fail Error.Invalid }
+ let memory = Linux.call(9,0,stride*count.to_u64(),3,0x22,0xffffffffffffffff,0).to_u64()
+ if memory >= 0xfffffffffffff001 { fail err() }
+ let slots = Linux.alloc(count.to_u64(),40)
+ if slots == 0 {
+  let e = err()
+  unmap(memory,stride*count.to_u64())
+  fail e
+ }
+ let queue = Queue.open(count,false) catch { e => {
+  Linux.free(slots)
+  unmap(memory,stride*count.to_u64())
+  fail e
+ } }
+ FileQueue { queue: move queue, memory, slots, count, stride, size, owner: std.sync.next_unique_id(), next: 1 }
+}
+
+// State: 0 free, 1 submitted, 2 completed. Each submitted slot owns a
+// duplicated descriptor until its CQE is consumed.
+priv fn file_submit(mut f: FileQueue, fd: i32, offset: u64, data: [u8], size: u64,
+                    kind: u32, direct: bool) -> FileToken needs { Linux, std.Unsafe } fails { Error } {
+ if fd < 0 || kind > 3 || size > f.size || offset > 0x7fffffffffffffff ||
+    size > 0x7fffffffffffffff-offset || (kind == 1 && data.len() != size) ||
+    (direct && kind < 2 && (offset % 4096 != 0 || size % 4096 != 0)) { fail Error.Invalid }
+ if f.next >= 0x7fffffffffffffff { fail Error.Busy }
+ let i = 0u32
+ while i < f.count && word(file_slot(f,i)+8) != 0 { i += 1 }
+ if i == f.count { fail Error.Busy }
+ let tail = acquire(f.queue.sqtail)
+ if tail.wrapping_sub(acquire(f.queue.sqhead)) >= f.queue.entries { fail Error.Busy }
+ let owned = Linux.call(72,fd.to_u64(),1030,0,0,0,0)
+ if owned < 0 { fail err() }
+ let p = file_data(f,i)
+ if kind == 1 {
+  for j in 0..size { std.ffi.MutPtr.from_raw<u8>(p+j).write(data[j]) }
+ }
+ let id = f.next
+ f.next += 1
+ let index = tail & word(f.queue.sqmask)
+ let sqe = f.queue.sqes + index.to_u64()*64
+ for j in 0u64..8u64 { wide(sqe+j*8,0) }
+ // IORING_OP_READ, WRITE and FSYNC. DATASYNC uses fsync_flags bit 0.
+ put(sqe,if kind == 0 { 22 } else if kind == 1 { 23 } else { 3 })
+ put(sqe+4,owned.to_u32())
+ if kind < 2 {
+  wide(sqe+8,offset)
+  wide(sqe+16,p)
+  put(sqe+24,size.to_u32())
+ } else if kind == 3 { put(sqe+28,1) }
+ wide(sqe+32,id)
+ put(f.queue.array+index.to_u64()*4,index)
+ release(f.queue.sqtail,tail.wrapping_add(1))
+ match try submit_one(f.queue,tail) {
+  .Err(e) => { closefd(owned.to_u64()); fail e },
+  .Ok(_) => (),
+ }
+ let s = file_slot(f,i)
+ wide(s,id)
+ put(s+12,kind)
+ wide(s+16,owned.to_u64())
+ wide(s+24,size)
+ wide(s+32,0)
+ put(s+8,1)
+ FileToken { owner: f.owner, index: i, generation: id }
+}
+pub fn FileQueue.read(mut f: FileQueue, fd: i32, offset: u64, size: u64, direct: bool) -> FileToken
+ needs { Linux, std.Unsafe } fails { Error } {
+ file_submit(mut f,fd,offset,[],size,0,direct)?
+}
+pub fn FileQueue.write(mut f: FileQueue, fd: i32, offset: u64, data: [u8], direct: bool) -> FileToken
+ needs { Linux, std.Unsafe } fails { Error } {
+ file_submit(mut f,fd,offset,data,data.len(),1,direct)?
+}
+pub fn FileQueue.flush(mut f: FileQueue, fd: i32, data_only: bool) -> FileToken
+ needs { Linux, std.Unsafe } fails { Error } {
+ file_submit(mut f,fd,0,[],0,if data_only { 3 } else { 2 },false)?
+}
+priv fn file_reap(mut f: FileQueue) needs { Linux, std.Unsafe } fails { Error } {
+ loop {
+  let head = acquire(f.queue.cqhead)
+  if head == acquire(f.queue.cqtail) { return }
+  let c = f.queue.cqes + (head & word(f.queue.cqmask)).to_u64()*16
+  let id = get64(c)
+  let result = std.ffi.Ptr.from_raw<i32>(c+8).read().to_i64()
+  let found = false
+  for i in 0u32..f.count {
+   let s = file_slot(f,i)
+   if word(s+8) == 1 && get64(s) == id {
+    closefd(get64(s+16))
+    wide(s+32,result.to_u64())
+    put(s+8,2)
+    found = true
+    break
+   }
+  }
+  if !found { fail Error.Protocol }
+  release(f.queue.cqhead,head.wrapping_add(1))
+ }
+}
+pub fn FileQueue.poll(mut f: FileQueue, wait: bool) -> Option<FileCompletion>
+ needs { Linux, std.Unsafe } fails { Error } {
+ loop {
+  file_reap(mut f)?
+  let pending = false
+  for i in 0u32..f.count {
+   let s = file_slot(f,i)
+   if word(s+8) == 2 {
+    let result = get64(s+32).to_i64()
+    let len = if word(s+12) == 0 && result > 0 { std.num.min(result.to_u64(),get64(s+24)) } else { 0u64 }
+    let data = std.bytes.Bytes.zeroed(len)
+    for j in 0..len { data.set(j,std.ffi.Ptr.from_raw<u8>(file_data(f,i)+j).read()) }
+    let token = FileToken { owner: f.owner, index: i, generation: get64(s) }
+    put(s+8,0)
+    return .Some(FileCompletion { token, result, data })
+   }
+   if word(s+8) == 1 { pending = true }
+  }
+  if !wait || !pending { return .None }
+  if Linux.call(426,f.queue.fd,0,1,1,0,0) < 0 {
+   let e = err()
+   if !(e is .Os { code: 4 }) { fail e }
+  }
+ }
+ .None
+}
+pub fn FileQueue.drain_until(mut f: FileQueue, deadline: u64) -> bool
+ needs { Linux, std.Unsafe } fails { Error } {
+ let pollfd = Linux.alloc(1,8)
+ if pollfd == 0 { fail err() }
+ defer Linux.free(pollfd)
+ put(pollfd,f.queue.fd.to_u32())
+ put(pollfd+4,1)
+ loop {
+  let rc = Linux.call(426,f.queue.fd,0,0,1,0,0)
+  if rc < 0 {
+   let e = err()
+   if !(e is .Os { code: 4 }) { fail e }
+  }
+  file_reap(mut f)?
+  let pending = false
+  for i in 0u32..f.count { if word(file_slot(f,i)+8) == 1 { pending = true } }
+  if !pending { return true }
+  let now = std.perf.now_ns()
+  if now >= deadline { return false }
+  if Linux.call(7,pollfd,1,std.num.min(10,(deadline-now-1)/1000000+1),0,0,0) < 0 {
+   let e = err()
+   if !(e is .Os { code: 4 }) { fail e }
+  }
+ }
+ false
+}
+// After submit_one returns, Linux has consumed the SQE. An in-flight
+// request holds its own file reference. Completed slots closed their copy
+// in file_reap and must never close it again after descriptor reuse.
+priv fn close_submitted_files(slots: u64, count: u32) needs { Linux, std.Unsafe } {
+ for i in 0u32..count {
+  let s = slots + i.to_u64()*40
+  if word(s+8) == 1 { closefd(get64(s+16)) }
+ }
+}
+
+pub fn FileQueue.close(move f: FileQueue) needs { Linux, std.Unsafe } fails { Error } {
+ let failure: Option<Error> = .None
+ loop {
+  file_reap(mut f) catch { e => { failure = .Some(e); break } }
+  let pending = false
+  for i in 0u32..f.count { if word(file_slot(f,i)+8) == 1 { pending = true } }
+  if !pending { break }
+  if Linux.call(426,f.queue.fd,0,1,1,0,0) < 0 {
+   let e = err()
+   if !(e is .Os { code: 4 }) { failure = .Some(e); break }
+  }
+ }
+ let FileQueue { queue, memory, slots, count, stride, .. } = move f
+ let closed = try queue.close()
+ // On an unrecoverable drain failure, retain only the staging mapping.
+ if failure is .None { unmap(memory,stride*count.to_u64()) }
+ else { close_submitted_files(slots,count) }
+ Linux.free(slots)
+ if failure is .Some(e) { fail e }
+ closed?
+}
+
+test "failed file drain releases pending descriptors but preserves reused numbers" {
+ provide { Linux, std.Unsafe } {
+  let p = Linux.alloc(2,40)
+  assert p != 0
+  defer Linux.free(p)
+  let submitted = Linux.call(290,0,0x80800,0,0,0,0)
+  let reused = Linux.call(290,0,0x80800,0,0,0,0)
+  assert submitted >= 0 && reused >= 0
+  defer closefd(reused.to_u64())
+  put(p+8,1)
+  wide(p+16,submitted.to_u64())
+  put(p+48,2)
+  wide(p+56,reused.to_u64())
+  close_submitted_files(p,2)
+  assert Linux.call(72,submitted.to_u64(),1,0,0,0,0) < 0
+  assert Linux.call(72,reused.to_u64(),1,0,0,0,0) >= 0
+ }
+}

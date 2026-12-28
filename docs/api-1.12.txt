@@ -1,0 +1,24 @@
+brt_asyncio.Eq_for_FileToken | impl std.Eq for brt_asyncio.FileToken
+brt_asyncio.FileCompletion | pub struct FileCompletion { pub token: FileToken, pub result: i64, pub data: std.bytes.Bytes }
+brt_asyncio.FileQueue | pub linear struct FileQueue { priv queue: Queue, priv memory: u64, priv slots: u64, priv count: u32, priv stride: u64, priv size: u64, priv owner: u64, priv next: u64, }
+brt_asyncio.FileQueue.close | pub fn FileQueue.close(move f: FileQueue) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.drain_until | pub fn FileQueue.drain_until(mut f: FileQueue, deadline: u64) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.flush | pub fn FileQueue.flush(mut f: FileQueue, fd: i32, data_only: bool) -> FileToken needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.open | pub fn FileQueue.open(count: u32, size: u64) -> FileQueue needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.poll | pub fn FileQueue.poll(mut f: FileQueue, wait: bool) -> Option<FileCompletion> needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.read | pub fn FileQueue.read(mut f: FileQueue, fd: i32, offset: u64, size: u64, direct: bool) -> FileToken needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileQueue.write | pub fn FileQueue.write(mut f: FileQueue, fd: i32, offset: u64, data: [u8], direct: bool) -> FileToken needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.FileToken | @derive(Copy, std.Eq) pub struct FileToken { priv owner: u64, priv index: u32, priv generation: u64 }
+brt_filesystem.File | pub linear struct File { priv fd: i32, priv direct: bool }
+brt_filesystem.File.close | pub fn File.close(move f: File) needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.File.memory | pub fn File.memory() -> File needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.File.open | pub fn File.open(path: std.ffi.CStr, direct: bool) -> File needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.File.temporary | pub fn File.temporary(directory: std.ffi.CStr, direct: bool) -> File needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem | pub linear struct Filesystem { priv queue: brt_asyncio.FileQueue }
+brt_filesystem.Filesystem.close | pub fn Filesystem.close(move fs: Filesystem) needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.drain_until | pub fn Filesystem.drain_until(mut fs: Filesystem, deadline: u64) -> bool needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.flush | pub fn Filesystem.flush(mut fs: Filesystem, f: File, data_only: bool) -> brt_asyncio.FileToken needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.open | pub fn Filesystem.open(depth: u32, max_bytes: u64) -> Filesystem needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.poll | pub fn Filesystem.poll(mut fs: Filesystem, wait: bool) -> Option<brt_asyncio.FileCompletion> needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.read | pub fn Filesystem.read(mut fs: Filesystem, f: File, offset: u64, size: u64) -> brt_asyncio.FileToken needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }
+brt_filesystem.Filesystem.write | pub fn Filesystem.write(mut fs: Filesystem, f: File, offset: u64, data: [u8]) -> brt_asyncio.FileToken needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error }

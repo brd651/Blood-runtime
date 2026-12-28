@@ -1,0 +1,6 @@
+Package {
+ name: "brt_filesystem"
+ version: "1.12.0"
+ ffi: Ffi {}
+ deps: [Dep { name: "brt_asyncio", source: .Path { path: "../asyncio" }, allow_ffi: true }]
+}

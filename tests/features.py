@@ -13,6 +13,7 @@ PROBES = {
     "sync_demo": "--stress",
     "transport_demo": "--stress",
     "observe_demo": "--stress",
+    "filesystem_demo": "--stress",
 }
 
 
@@ -56,6 +57,8 @@ def check_features(results):
     trace = results["observe_demo"]
     require(positive(trace["elapsed_ns"]) and 0 <= trace["latency_p50_ns"] <= trace["latency_p99_ns"] and
             0 <= trace["wait_p99_ns"] <= trace["wait_total_ns"], trace)
+    fields(results["filesystem_demo"], buffered=True, direct=True, flush=True, rejected=True, completed=8,
+                                       valid=True)
 
 
 def check_hardware(sample, require_multi=False):

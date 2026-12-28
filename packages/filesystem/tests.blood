@@ -1,0 +1,58 @@
+namespace brt_filesystem
+
+priv fn round_trip(mut fs: Filesystem, f: File) -> bool needs { brt_asyncio.Linux, std.Unsafe } {
+ let w = fs.write(f,0,b"test") catch { _ => return false }
+ if !(fs.drain_until(std.perf.now_ns()+2000000000) catch { _ => return false }) { return false }
+ let c = fs.poll(false) catch { _ => return false }
+ if c is .Some(d) { if d.token != w || d.result != 4 { return false } } else { return false }
+ let flush = fs.flush(f,true) catch { _ => return false }
+ let c = fs.poll(true) catch { _ => return false }
+ if c is .Some(d) { if d.token != flush || d.result != 0 { return false } } else { return false }
+ let r = fs.read(f,0,4) catch { _ => return false }
+ let c = fs.poll(true) catch { _ => return false }
+ if c is .Some(d) { return d.token == r && d.result == 4 && std.bytes.eq(d.data.view_of(),b"test") }
+ false
+}
+
+test "buffered asynchronous write flush and read" {
+ provide { brt_asyncio.Linux, std.Unsafe } {
+  let fd = brt_asyncio.Linux.call(319,c"brt-fs-test".as_ptr(),1,0,0,0,0)
+  assert fd >= 0
+  let f = File { fd: fd.to_i32(), direct: false }
+  match try Filesystem.open(4,4096) {
+   .Err(.Os { code }) => {
+    let _ = try File.close(move f)
+    assert code == 1 || code == 13 || code == 38 || code == 95
+   },
+   .Err(_) => { let _ = try File.close(move f); assert false },
+   .Ok(fs) => {
+    let ok = round_trip(mut fs,f)
+    let a = try Filesystem.close(move fs)
+    let b = try File.close(move f)
+    assert ok && a.is_ok() && b.is_ok()
+   },
+  }
+ }
+}
+
+test "direct requests reject unaligned offsets and lengths before submission" {
+ provide { brt_asyncio.Linux, std.Unsafe } {
+  let fd = brt_asyncio.Linux.call(319,c"brt-fs-align".as_ptr(),1,0,0,0,0)
+  assert fd >= 0
+  let f = File { fd: fd.to_i32(), direct: true }
+  match try Filesystem.open(2,4096) {
+   .Err(.Os { code }) => {
+    let _ = try File.close(move f)
+    assert code == 1 || code == 13 || code == 38 || code == 95
+   },
+   .Err(_) => { let _ = try File.close(move f); assert false },
+   .Ok(fs) => {
+    let a = try fs.read(f,1,4096)
+    let b = try fs.read(f,0,1)
+    let closed = try Filesystem.close(move fs)
+    let file_closed = try File.close(move f)
+    assert a.is_err() && b.is_err() && closed.is_ok() && file_closed.is_ok()
+   },
+  }
+ }
+}

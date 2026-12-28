@@ -1,0 +1,10 @@
+Package {
+ name: "filesystem_demo"
+ entry: "filesystem_demo.main"
+ caps: [.Env, .Stdio]
+ ffi: Ffi {}
+ deps: [
+  Dep { name: "brt_filesystem", source: .Path { path: "../../packages/filesystem" }, allow_ffi: true },
+  Dep { name: "brt_asyncio", source: .Path { path: "../../packages/asyncio" }, allow_ffi: true }
+ ]
+}

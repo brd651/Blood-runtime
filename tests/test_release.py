@@ -38,6 +38,7 @@ def fixture():
                           completed=1000, cancelled=1000, failures=1000, contentions=1000, peak_bytes=64,
                           live_bytes=0, retained=256, latency_p50_ns=10, latency_p99_ns=16, wait_p99_ns=32,
                           wait_total_ns=1000, elapsed_ns=2000),
+        filesystem_demo=dict(buffered=True, direct=True, flush=True, rejected=True, completed=8, valid=True),
     )
 
 
