@@ -1,8 +1,15 @@
-# blood-runtime 1.0.2
+# blood-runtime 1.1.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-This release includes 14 Blood packages, 18 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, supported toolchains and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 15 Blood packages, 20 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, supported toolchains and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+
+## What changed in 1.1.0
+
+- [Local queues](docs/atomic.md) now accept power-of-two capacities from 2 to 1,048,576. Existing constructors, sharing and release calls still work.
+- [Deadline-aware draining](docs/asyncio.md#deadline-aware-draining) lets a service stop waiting while keeping the queue and its outstanding buffers. Collect completed results with `poll`, then retry or cancel remaining work.
+- [NUMA mappings](docs/numa.md) let an application choose a memory policy before touching a page and inspect the node holding it. Only applications that use this optional package need its native permissions.
+- The [soak check](docs/soak.md) repeatedly allocates, uses and closes these resources in a single process.
 
 ## Milestones
 
@@ -18,6 +25,7 @@ This release includes 14 Blood packages, 18 example applications and a direct-en
 | 1.0.0 | [API compatibility and Linux qualification](docs/compatibility.md) | [release checks](tests/qualify.py) |
 | 1.0.1 | [Descriptor cleanup and cancellation checks](docs/validation.md#101) | [Package requirements](docs/manifests-1.0.txt) |
 | 1.0.2 | [Error recovery and concurrency checks](docs/validation.md#102) | [Descriptor exhaustion and recovery](docs/lifecycle.md) |
+| 1.1.0 | [Larger queues, drain deadlines and NUMA memory policies](docs/validation.md#110) | [Continuous runtime checks](examples/soak/) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
@@ -47,6 +55,15 @@ make smoke
 
 The first program prints CPU, memory, file descriptor and optional kernel capability readings. The batch completes six jobs with one retry. The recorder needs four input owners and a coordinator. With fewer than five slots it reports insufficient capacity. With five slots it demonstrates a delayed write that finishes after cancellation. The final report shows two completed jobs, two cancelled jobs and zero active bytes. One of the cancellations was a queue drop.
 
+To exercise the new features on a Linux host with io_uring and NUMA support, run the following commands. The NUMA probe reports any missing policy or residency support in its JSON output.
+
+~~~sh
+BLOOD_THREADS=4 ./prebuilt/bin/atomic_demo --large-stress
+./prebuilt/bin/asyncio_demo --drain-strict
+./prebuilt/bin/numa_demo --probe
+timeout 90 ./prebuilt/bin/soak_demo --seconds 60
+~~~
+
 The executables use 4 KiB pages. The supervisor demo starts a local child using `/bin/true`. The smoke tests also need GNU Make, binutils and Python 3.10+ with Linux pidfd support. No Blood compiler is needed to run the kit.
 
 ## Build from source
@@ -63,7 +80,7 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 
 | Command | What it does |
 | --- | --- |
-| `make api` | Compare declarations, capabilities, dependency grants, FFI symbols and host signatures with the 1.0 baselines. |
+| `make api` | Compare declarations, capabilities, dependency grants, FFI symbols and host signatures with the 1.0 baselines and reviewed 1.1 additions. |
 | `make check` | Type-check the workspace. |
 | `make test` | Check the workspace and run the native tests at scheduler widths one and four. Check interrupted waits in two isolated programs. |
 | `make memory` | Exercise the memory package and demo, verify rejected programs and run the native checks in development and release modes. Blood workers exercise cooperative cancellation and writes to an anonymous memory file. |
@@ -71,7 +88,8 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 | `make examples` | Build and exercise all ordinary applications. |
 | `make host` | Build and check the full host and direct entry path, exercise the static applications and audit linker maps. |
 | `make verify` | Run all the above, including both build modes. |
-| `make qualify` | Run verification, strict io_uring, UDP loopback, CPU placement, descriptor exhaustion and recovery, and repeated queue and relay stress checks. |
+| `make qualify` | Run verification, strict io_uring, UDP loopback, CPU placement, descriptor exhaustion and recovery, NUMA binding and page placement, and repeated queue and relay stress checks. |
+| `make soak` | Run full qualification with a 600-second continuous check per build. Set `BRT_SOAK_SECONDS` to change the duration. |
 | `make legacy` | Test the eight-package subset on Blood 0.0.22 in a temporary workspace. |
 | `make package` | Run strict qualification and package the source, memory-only workspace and Linux kit with SHA-256 checksums in `.work/dist/`. |
 | `make smoke` | Match the Linux kit to its qualification record, then check and run the static executables. |
@@ -102,6 +120,7 @@ Select packages individually. Include `brt_system` alongside `brt_topology`. The
 | `brt_asyncio` | [asyncio](packages/asyncio/) · [guide](docs/asyncio.md) | Asynchronous file operations with io_uring and an explicit blocking fallback |
 | `brt_atomic` | [atomic](packages/atomic/) · [guide](docs/atomic.md) | Concurrent queues, atomic operations and shared memory mailboxes |
 | `brt_topology` | [topology](packages/topology/) · [guide](docs/topology.md) | CPU placement across permitted CPUs, physical cores and NUMA nodes |
+| `brt_numa` | [numa](packages/numa/) · [guide](docs/numa.md) | Anonymous mappings, range policies and resident page queries |
 | `brt_metrics` | [metrics](packages/metrics/) · [guide](docs/metrics.md) | Throughput, latency histograms, stress checks and benchmarks |
 | `brt_guard` | [guard](packages/guard/) · [guide](docs/guard.md) | Linux sessions and parent-death signals |
 

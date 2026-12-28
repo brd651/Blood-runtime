@@ -15,7 +15,7 @@ from release import inputs, source_id, inventory, identity, read_record, check_r
 ROOT = Path(__file__).resolve().parents[1]
 DEMOS = ("inspect_runtime", "runtime_demo", "pipeline_demo", "threads_demo",
          "ipc_demo", "supervisor_demo", "recorder_demo", "memory_demo", "mmsg_demo")
-SELF_CHECKS = ("scale_demo", "relay_demo", "profile_demo", "topology_demo",
+SELF_CHECKS = ("numa_demo", "soak_demo", "scale_demo", "relay_demo", "profile_demo", "topology_demo",
                "atomic_demo", "asyncio_demo", "offload_demo", "events_demo", "lifecycle_demo")
 DEMOS += SELF_CHECKS
 WIDTHS = (1, 4)
@@ -115,6 +115,14 @@ def exercise(directory):
         for width in (WIDTHS + (5,) if name == "recorder_demo" else WIDTHS):
             result = run(directory / name, threads=width, capture=True, timeout=20)
             check_output(name, result, width)
+    for name, args, status in (("atomic_demo", ["--large-stress"], 19),
+                               ("soak_demo", ["--seconds", "0"], 2),
+                               ("soak_demo", ["--seconds", "86401"], 2)):
+        result = subprocess.run([directory / name, *args], cwd=ROOT, env=dict(os.environ, BLOOD_THREADS="1"),
+                                timeout=5, capture_output=True, text=True)
+        require(result.returncode == status, f"Unexpected result for {name} {args}: {result}")
+        if name == "atomic_demo":
+            require(json.loads(result.stdout)["passed"] is False, "Unqualified single-worker result")
     run(sys.executable, "tests/test_supervisor.py", directory / "supervisor_demo",
         threads=1, timeout=30)
     print(f"PASS {directory.name} demos with one and four scheduler threads plus five for recorder shutdown", flush=True)

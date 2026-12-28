@@ -69,3 +69,22 @@ failure. Fields are `backend`, `cancel_attempted`, `cancel_submitted`,
 Each submitted request is accounted for by either a cancelled original
 completion or a successful late write. The kernel may choose either outcome.
 The strict command exits 77 if io_uring is unavailable, before printing JSON.
+
+## Deadline-aware draining
+
+Call `queue.drain_until(deadline)` with an absolute `std.perf.now_ns()`
+deadline. The call uses nonblocking ring entry and bounded poll waits.
+`Drain.Ready` means the kernel has no outstanding original operations or
+cancellation controls. Completed results remain in the queue for `poll` to
+collect. `Drain.Pending { remaining }` counts outstanding original operations
+and cancellation controls. The queue and its buffers remain owned by the caller
+on timeout or error. Retry with a later deadline or collect completions with
+`poll`. An expired deadline still permits reaping already available results.
+
+Cancellation is best effort. Request it with `cancel(id)` before draining
+when appropriate. A cancellation can race with successful completion.
+Keep descriptors open through completion. After draining, collect results
+before `close` if their contents are needed. The original blocking close
+continues to drain and discard results.
+
+Stop submitting new work before calling `drain_until` during shutdown. A ready result can still have `pending() > 0` because the application has yet to collect those results. An expired wait cannot interrupt a blocking submission or a system call already in progress. The [pipe example](drain-demo.md) demonstrates recovery without closing a live descriptor.

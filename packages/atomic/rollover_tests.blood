@@ -1,0 +1,32 @@
+namespace brt_atomic
+
+test "local queues cross unsigned counter rollover" {
+    let base = std.u64.MAX - 3
+    let .Some(single) = Queue.new(4) else { assert false; return }
+    let .Some(multi) = MultiQueue.new(4) else { Queue.release(move single); assert false; return }
+    // Fixture is exclusively owned. Start at a capacity-aligned position
+    // just before the u64 boundary, with every slot in its initial state.
+    std.sync.Shared.with(single.inner) { s =>
+        s.head.store(base, .Relaxed)
+        s.tail.store(base, .Relaxed)
+    }
+    std.sync.Shared.with(multi.inner) { s =>
+        s.head.store(base, .Relaxed)
+        s.tail.store(base, .Relaxed)
+        for i in 0u64..4u64 { s.seq[i].store(base.wrapping_add(i), .Relaxed) }
+    }
+    for round in 0u64..3u64 {
+        for i in 0u64..4u64 {
+            assert single.try_push(round * 4 + i)
+            assert multi.try_push(round * 4 + i)
+        }
+        assert !single.try_push(99) && !multi.try_push(99)
+        for i in 0u64..4u64 {
+            if single.try_pop() is .Some(v) { assert v == round * 4 + i } else { assert false }
+            if multi.try_pop() is .Some(v) { assert v == round * 4 + i } else { assert false }
+        }
+        assert single.try_pop().is_none() && multi.try_pop().is_none()
+    }
+    Queue.release(move single)
+    MultiQueue.release(move multi)
+}

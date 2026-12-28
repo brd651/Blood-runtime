@@ -1,5 +1,89 @@
 namespace asyncio_demo
 
+priv extern service Pipe {
+    fn create(@ptr mut data: [u8], flags: i32) -> i32 = "pipe2"
+    fn write(fd: i32, @ptr data: [u8], n: u64) -> i64 = "write"
+}
+
+struct DrainStats {
+    pending: bool = false,
+    ready: bool = false,
+    completion: bool = false,
+    mixed: bool = false,
+    cancelled: bool = false,
+    elapsed_ns: u64 = 0,
+    closed: bool = false,
+}
+
+// Closing the writer also releases the read on any failure path.
+priv fn drain_demo(move q: brt_asyncio.Queue, mut stats: DrainStats) -> bool
+    needs { brt_asyncio.Linux, std.Unsafe, Pipe } {
+    let pipes = [0u8; 8]
+    if Pipe.create(mut pipes,0x80000) != 0 {
+        stats.closed = (try q.close()).is_ok()
+        return false
+    }
+    let rd = std.bytes.load_u32_le(pipes,0).to_i32()
+    let wr = std.bytes.load_u32_le(pipes,4).to_i32()
+    let fd = brt_asyncio.Linux.call(319,c"brt-drain-mixed".as_ptr(),1,0,0,0,0)
+    let ok = fd >= 0 && drain_pipe(mut q,rd,wr,mut stats) && drain_mixed(mut q,rd,fd.to_i32(),mut stats)
+    let _ = brt_asyncio.Linux.call(3,wr.to_u64(),0,0,0,0,0)
+    // Ensure no outstanding read can outlive the descriptor.
+    stats.closed = (try q.close()).is_ok()
+    let _ = brt_asyncio.Linux.call(3,rd.to_u64(),0,0,0,0,0)
+    if fd >= 0 { let _ = brt_asyncio.Linux.call(3,fd.to_u64(),0,0,0,0,0) }
+    ok && stats.closed
+}
+
+priv fn drain_mixed(mut q: brt_asyncio.Queue, rd: i32, fd: i32, mut stats: DrainStats) -> bool
+    needs { brt_asyncio.Linux, std.Unsafe } {
+    let slow = q.read(rd,0,5) catch { _ => return false }
+    let fast = q.write(fd,0,b"fast") catch { _ => return false }
+    // Allow the file operation time to complete while the pipe remains empty.
+    let deadline = std.perf.now_ns() + 1000000000
+    let retained = false
+    while std.perf.now_ns() < deadline {
+        let now = std.perf.now_ns()
+        let state = q.drain_until(std.num.min(deadline,now + 50000000)) catch { _ => return false }
+        if state is .Pending { remaining: 1 } { retained = true; break }
+        if !(state is .Pending { remaining: 2 }) { return false }
+    }
+    if !retained { return false }
+    let c = q.poll(false) catch { _ => return false }
+    if c is .Some(done) {
+        stats.mixed = done.id == fast && done.result == 4 && std.bytes.eq(done.data.view_of(),b"fast")
+    }
+    if !stats.mixed { return false }
+    let state = q.drain_until(std.perf.now_ns() + 10000000) catch { _ => return false }
+    if !(state is .Pending { remaining: 1 }) { return false }
+    if !q.cancel(slow) || q.cancel(slow) || q.cancel(0) { return false }
+    let state = q.drain_until(std.perf.now_ns() + 1000000000) catch { _ => return false }
+    if !(state is .Ready) { return false }
+    let c = q.poll(false) catch { _ => return false }
+    if c is .Some(done) {
+        stats.cancelled = done.id == slow && done.result == -125 && done.data.len() == 0
+    }
+    stats.cancelled && q.pending() == 0
+}
+
+priv fn drain_pipe(mut q: brt_asyncio.Queue, rd: i32, wr: i32, mut stats: DrainStats) -> bool
+    needs { brt_asyncio.Linux, std.Unsafe, Pipe } {
+    let id = q.read(rd,0,5) catch { _ => return false }
+    let start = std.perf.now_ns()
+    let state = q.drain_until(start + 20000000) catch { _ => return false }
+    stats.elapsed_ns = std.perf.now_ns() - start
+    if state is .Pending { remaining } { stats.pending = remaining == 1 && stats.elapsed_ns >= 20000000 }
+    if !stats.pending { return false }
+    if Pipe.write(wr,b"hello",5) != 5 { return false }
+    let state = q.drain_until(std.perf.now_ns() + 1000000000) catch { _ => return false }
+    stats.ready = state is .Ready
+    if !stats.ready { return false }
+    let c = q.poll(false) catch { _ => return false }
+    if c is .Some(done) {
+        stats.completion = done.id == id && done.result == 5 && std.bytes.eq(done.data.view_of(),b"hello")
+    }
+    stats.completion && q.pending() == 0
+}
 priv fn exercise(mut q: brt_asyncio.Queue, fd: i32) -> bool
     needs { brt_asyncio.Linux, std.Unsafe } {
     let a = q.write(fd,0,b"hello") catch { _ => return false }
@@ -97,14 +181,37 @@ priv fn stress(mut q: brt_asyncio.Queue, fd: i32, mut stats: CancelStats) -> boo
 }
 
 pub fn main() -> u8 {
-    provide { brt_asyncio.Linux, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc } {
+    provide { brt_asyncio.Linux, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc, Pipe } {
         let args = std.os.args()
         let strict = false
         let heavy = false
+        let drain = false
         for arg in args {
             if arg == "--ring" || arg == "--ring-strict" { strict = true }
             else if arg == "--stress" { heavy = true }
+            else if arg == "--drain-strict" { drain = true; strict = true }
             else { return 2 }
+        }
+        if drain {
+            if heavy { return 2 }
+            let q = brt_asyncio.Queue.open(4,false) catch {
+                e => {
+                    if e is .Os { code: 1 } || e is .Os { code: 13 } || e is .Os { code: 38 } || e is .Os { code: 95 } { return 77 }
+                    return 4
+                }
+            }
+            let stats = DrainStats {}
+            let valid = drain_demo(move q,mut stats)
+            let backend = "ring"
+            let pending = if stats.pending { "true" } else { "false" }
+            let ready = if stats.ready { "true" } else { "false" }
+            let completion = if stats.completion { "true" } else { "false" }
+            let mixed = if stats.mixed { "true" } else { "false" }
+            let cancelled = if stats.cancelled { "true" } else { "false" }
+            let closed = if stats.closed { "true" } else { "false" }
+            let validity = if valid { "true" } else { "false" }
+            std.os.print("{\"backend\":\"$backend\",\"pending\":$pending,\"ready\":$ready,\"completion\":$completion,\"elapsed_ns\":${stats.elapsed_ns},\"mixed\":$mixed,\"cancelled\":$cancelled,\"closed\":$closed,\"valid\":$validity}\n") catch { _ => return 6 }
+            return if valid { 0 } else { 5 }
         }
         let fd = brt_asyncio.Linux.call(319,c"brt-async-demo".as_ptr(),1,0,0,0,0)
         if fd < 0 { return 3 }

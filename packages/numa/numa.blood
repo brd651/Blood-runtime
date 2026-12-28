@@ -1,0 +1,127 @@
+namespace brt_numa
+
+pub extern service Linux {
+    fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall"
+    fn alloc(n: u64, size: u64) -> u64 = "calloc"
+    fn free(p: u64) = "free"
+    fn errno() -> u64 = "__errno_location"
+}
+pub enum Error { Invalid, Bounds, Os { code: i32 } }
+priv fn error() -> Error needs { Linux, std.Unsafe } {
+    Error.Os { code: std.ffi.Ptr.from_raw<i32>(Linux.errno()).read() }
+}
+
+/// Linux node IDs 0 through 63 are supported by the mask.
+@derive(std.Eq, Copy)
+pub enum Policy {
+    Default,
+    Bind { nodes: u64 },
+    Preferred { node: u64 },
+    Interleave { nodes: u64 },
+}
+
+pub linear struct Mapping { priv address: u64, priv size: u64 }
+
+pub fn Mapping.len(m: Mapping) -> u64 { m.size }
+
+/// Allocate anonymous memory with the calling thread's existing policy.
+/// Pages are not deliberately touched.
+pub fn Mapping.anonymous(size: u64) -> Mapping needs { Linux, std.Unsafe } fails { Error } {
+    if size == 0 || size > 0x7ffffffffffff000 { fail Error.Invalid }
+    let p = Linux.call(9,0,size,3,0x22,0xffffffffffffffff,0)
+    if p < 0 { fail error() }
+    if p == 0 { let _ = Linux.call(11,0,size,0,0,0,0); fail Error.Invalid }
+    Mapping { address: p.to_u64(), size }
+}
+
+/// Apply a range policy before any access to the mapped pages.
+/// Failure unmaps the allocation and returns the original errno.
+pub fn Mapping.new(size: u64, policy: Policy) -> Mapping needs { Linux, std.Unsafe } fails { Error } {
+    let mode = 0u64
+    let mask = 0u64
+    match policy {
+        .Default => (),
+        .Bind { nodes } => { if nodes == 0 { fail Error.Invalid }; mode = 2; mask = nodes },
+        .Preferred { node } => { if node >= 64 { fail Error.Invalid }; mode = 1; mask = 1u64 << node },
+        .Interleave { nodes } => { if nodes == 0 { fail Error.Invalid }; mode = 3; mask = nodes },
+    }
+    let m = Mapping.anonymous(size)?
+    if mode == 0 {
+        let rc = Linux.call(237,m.address,m.size,0,0,0,0)
+        if rc < 0 {
+            let e = error()
+            let _ = Mapping.close(move m)
+            fail e
+        }
+    } else {
+        let p = Linux.alloc(1,24)
+        if p == 0 {
+            let _ = Mapping.close(move m)
+            fail Error.Os { code: 12 }
+        }
+        std.ffi.MutPtr.from_raw<u64>(p).write(mask)
+        let rc = Linux.call(237,m.address,m.size,mode,p,65,0)
+        let e = if rc < 0 { error() } else { Error.Invalid }
+        Linux.free(p)
+        if rc < 0 {
+            let _ = Mapping.close(move m)
+            fail e
+        }
+    }
+    move m
+}
+
+/// Read the range's policy. This queries policy, not physical page placement.
+pub fn Mapping.policy(m: Mapping) -> Policy needs { Linux, std.Unsafe } fails { Error } {
+    let p = Linux.alloc(1,24)
+    if p == 0 { fail Error.Os { code: 12 } }
+    defer Linux.free(p)
+    let rc = Linux.call(239,p,p+8,65,m.address,2,0)
+    if rc < 0 { fail error() }
+    let mode = std.ffi.Ptr.from_raw<u32>(p).read()
+    let mask = std.ffi.Ptr.from_raw<u64>(p+8).read()
+    match mode {
+        0 => .Default,
+        1 => {
+            if mask == 0 { fail Error.Invalid }
+            let node = mask.trailing_zeros()
+            .Preferred { node }
+        },
+        2 => .Bind { nodes: mask },
+        3 => .Interleave { nodes: mask },
+        _ => fail Error.Invalid,
+    }
+}
+
+pub fn Mapping.write(mut m: Mapping, offset: u64, data: [u8]) -> bool needs { std.Unsafe } {
+    if offset > m.size || data.len() > m.size - offset { return false }
+    for i in 0..data.len() {
+        std.ffi.MutPtr.from_raw<u8>(m.address+offset+i).write(data[i])
+    }
+    true
+}
+pub fn Mapping.read(m: Mapping, offset: u64, mut data: [u8]) -> bool needs { std.Unsafe } {
+    if offset > m.size || data.len() > m.size - offset { return false }
+    for i in 0..data.len() {
+        data[i] = std.ffi.Ptr.from_raw<u8>(m.address+offset+i).read()
+    }
+    true
+}
+
+/// Consumes the owner, including when munmap reports an error.
+pub fn Mapping.close(move m: Mapping) -> bool needs { Linux } {
+    let Mapping { address, size } = move m
+    Linux.call(11,address,size,0,0,0,0) == 0
+}
+
+/// Observe the node holding the page at offset. Linux may fault an untouched
+/// page into memory to answer this query.
+pub fn Mapping.resident_node(m: Mapping, offset: u64) -> u64 needs { Linux, std.Unsafe } fails { Error } {
+    if offset >= m.size { fail Error.Bounds }
+    let p = Linux.alloc(1,8)
+    if p == 0 { fail Error.Os { code: 12 } }
+    defer Linux.free(p)
+    let rc = Linux.call(239,p,0,0,m.address+offset,3,0)
+    if rc < 0 { fail error() }
+    std.ffi.Ptr.from_raw<u32>(p).read().to_u64()
+}

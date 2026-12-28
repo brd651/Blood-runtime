@@ -301,3 +301,35 @@ test "shared queue publishes across two workers" {
         assert !stop.load(.Acquire) && received == 10000
     }
 }
+
+test "local queues validate capacity and support up to a million slots" {
+    for invalid in [0u64, 1, 9, 1048577, 2097152, std.u64.MAX] {
+        match Queue.new(invalid) {
+            .None => (),
+            .Some(q) => { Queue.release(move q); assert false },
+        }
+        match MultiQueue.new(invalid) {
+            .None => (),
+            .Some(q) => { MultiQueue.release(move q); assert false },
+        }
+    }
+    for capacity in [1024u64, 4096u64, 1048576u64] {
+        let .Some(single) = Queue.new(capacity) else { assert false; return }
+        let .Some(multi) = MultiQueue.new(capacity) else { Queue.release(move single); assert false; return }
+        let rounds = if capacity == 1048576 { 1u64 } else { 3u64 }
+        for round in 0u64..rounds {
+            for i in 0..capacity {
+                assert single.try_push(round * capacity + i)
+                assert multi.try_push(round * capacity + i)
+            }
+            assert !single.try_push(0) && !multi.try_push(0)
+            for i in 0..capacity {
+                if single.try_pop() is .Some(v) { assert v == round * capacity + i } else { assert false }
+                if multi.try_pop() is .Some(v) { assert v == round * capacity + i } else { assert false }
+            }
+            assert single.try_pop().is_none() && multi.try_pop().is_none()
+        }
+        Queue.release(move single)
+        MultiQueue.release(move multi)
+    }
+}

@@ -4,9 +4,11 @@
 
 ## Queue
 
-`Queue.new` accepts capacities 2, 4 or 8. `try_push` and `try_pop` perform bounded work with acquire/release ordering and return immediately on full or empty. Exactly one producer and one consumer may operate concurrently. Each participant can hold its own `share()` reference and must release it. Join participants before releasing their final references.
+`Queue.new` accepts power-of-two capacities from 2 to 1,048,576. `try_push` and `try_pop` perform bounded work with acquire/release ordering and return immediately on full or empty. Exactly one producer and one consumer may operate concurrently. Each participant can hold its own `share()` reference and must release it. Join participants before releasing their final references.
 
 `MultiQueue` accepts the same capacities and supports multiple producers and consumers using sequence numbers and compare-and-exchange. A thread suspended after reserving a slot can delay other participants. It does not guarantee lock-free progress under arbitrary suspension. A false or None result can also reflect an in-progress reservation. Retry according to the application's backpressure policy.
+
+Both constructors allocate storage once, sized to the requested capacity. The single-producer queue uses one atomic value per slot. MultiQueue also stores one sequence number per slot. At maximum capacity these arrays occupy about 8 MiB and 16 MiB respectively, plus ownership metadata. Use the smallest capacity that fits your backpressure budget.
 
 ## Shared mailbox
 
@@ -54,6 +56,8 @@ monotonic deadline (saturating on overflow) and exits nonzero on failure. It emi
 with `suite`, `passed`, `spsc_items`, `mpmc_items`, `shared_items` and
 `elapsed_ns` on success. The default demo remains silent.
 
-The native tests also check per-ID uniqueness with an atomic bitset under
+The native tests exercise FIFO wrap and reuse at capacities 1,024 and 4,096, invalid capacity rejection, and per-ID uniqueness with an atomic bitset under
 two-producer/two-consumer contention. Worker tests skip when scheduler
 capacity is insufficient. Stress qualification requires four workers. Their loops share a stop flag and deadline.
+
+The [large queue check](queue-stress.md) runs two producers and two consumers at capacity 1,024. Native tests also exercise both constructors at capacity 1,048,576 and advance queue counters across the unsigned 64-bit boundary. The process timeout covers contention inside a single compare-and-exchange loop.

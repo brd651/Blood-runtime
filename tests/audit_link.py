@@ -13,7 +13,7 @@ def require(condition, message):
 
 
 
-def inspect_ring(path):
+def inspect_ring(path, check_submit=True):
     # The x86-64 mapping is shared with Linux. The public Blood pointer API
     # lowers to ordinary accesses. Review this pattern on compiler upgrades.
     asm = subprocess.check_output(["objdump", "-d", "--no-show-raw-insn", path], text=True)
@@ -29,14 +29,19 @@ def inspect_ring(path):
     reg32 = r"%(?:e[a-z]{2}|r\d+d)"
     read = r"movl?\s+\(%r\w+\)," + reg32
     write = r"movl?\s+" + reg32 + r",\(%r\w+\)"
-    poll = method("Queue.poll")
-    require(re.search(read + r"\s*\n\s*[0-9a-f]+:\s*" + fence, poll),
+    # Polling and deadline-aware draining share the same CQE reader and
+    # publication step. Check the emitted helper and both of its call sites.
+    completion = method("process_cqe")
+    for path_name in ("Queue.poll", "Queue.drain_until"):
+        require(".process_cqe$" in method(path_name), f"Review completion ordering in {path_name}")
+    require(re.search(read + r"\s*\n\s*[0-9a-f]+:\s*" + fence, completion),
             "Review io_uring completion tail load and fence")
-    require(re.search(fence + r".{0,450}?" + write, poll, re.S),
+    require(re.search(fence + r".{0,450}?" + write, completion, re.S),
             "Review io_uring completion head store and fence")
-    require(re.search(fence + r".{0,450}?" + write, method("release"), re.S),
-            "Review io_uring submission tail store and fence")
-    require(".release$" in method("Queue.submit"), "Review io_uring submission ordering")
+    if check_submit:
+        require(re.search(fence + r".{0,450}?" + write, method("release"), re.S),
+                "Review io_uring submission tail store and fence")
+        require(".release$" in method("Queue.submit"), "Review io_uring submission ordering")
 
 
 def inspect_elf(path, minimal):
@@ -76,9 +81,15 @@ def inspect_elf(path, minimal):
             required += ['epoll_create1', 'epoll_ctl', 'epoll_wait', 'eventfd']
         if name == 'relay_demo':
             required += ['sendmmsg', 'recvmmsg']
-        if name == 'asyncio_demo':
+        if name in ('numa_demo', 'asyncio_demo', 'soak_demo'):
             required += ['syscall']
+        if name == 'asyncio_demo':
+            required += ['pipe2', 'write']
             inspect_ring(path)
+        if name == 'soak_demo':
+            required += ['memfd_create', 'pread']
+            # This consumer specializes and inlines the write submission.
+            inspect_ring(path, check_submit=False)
         for method in required:
             require(re.search(r' [Tt] ' + method + '$', symbols, re.M), f'{name}: missing host {method}')
     require(re.search(r' [Tt] bf_syscall6$', symbols, re.M), f'{name}: missing Linux entry')

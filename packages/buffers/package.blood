@@ -1,1 +1,1 @@
-Package { name: "brt_buffers", version: "1.0.2", caps: [], test_caps: [.Scheduler, .Clock] }
+Package { name: "brt_buffers", version: "1.1.0", caps: [], test_caps: [.Scheduler, .Clock] }

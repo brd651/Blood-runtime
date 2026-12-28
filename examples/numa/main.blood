@@ -1,0 +1,101 @@
+namespace numa_demo
+
+// Select the first allowed memory node from procfs. The runtime mask covers
+// nodes 0..63. The first ID in a range is its lower bound.
+priv fn first_node() -> Option<u64> needs { std.sys.Fs } {
+ let status = std.sys.Fs.read_text("/proc/self/status") catch { _ => return .None }
+ let key = "Mems_allowed_list:"
+ if status.len() < key.len() { return .None }
+ for i in 0..status.len()-key.len()+1 {
+  let matches = true
+  for j in 0..key.len() { if status.byte(i+j) != key.byte(j) { matches = false; break } }
+  if matches {
+   let p = i + key.len()
+   while p < status.len() && (status.byte(p) == 32 || status.byte(p) == 9) { p += 1 }
+   let node = 0u64
+   let start = p
+   while p < status.len() && status.byte(p) >= 48 && status.byte(p) <= 57 {
+    if node >= 64 { return .None }
+    node = node * 10 + (status.byte(p)-48).to_u64()
+    p += 1
+   }
+   if p == start || node >= 64 { return .None }
+   return .Some(node)
+  }
+ }
+ .None
+}
+
+priv fn output(status: str, node: Option<u64>, verified: bool, resident: Option<u64>, errno: Option<u64>) -> u8 needs { std.sys.Stdio } {
+ let n = "null"
+ let mask = "null"
+ let e = "null"
+ let r = "null"
+ if node is .Some(v) { n = "$v"; let bit = 1u64 << v; mask = "$bit" }
+ if errno is .Some(v) { e = "$v" }
+ if resident is .Some(v) { r = "$v" }
+ let ok = if verified { "true" } else { "false" }
+ let line = "{\"status\":\"$status\",\"node\":$n,\"mask\":$mask,\"bytes\":8192,\"policy\":\"bind\",\"policy_verified\":$ok,\"resident_node\":$r,\"errno\":$e}\n"
+ std.sys.Stdio.write_out(std.bytes.of_str(line)) catch { _ => return 1 }
+ 0
+}
+
+priv fn run(probe: bool) -> u8 needs { brt_numa.Linux, std.Unsafe, std.sys.Fs, std.sys.Stdio } {
+ let .Some(node) = first_node() else {
+  if probe { return output("unavailable",.None,false,.None,.None) }
+  return 0
+ }
+ let mask = 1u64 << node
+ let m = brt_numa.Mapping.new(8192,.Bind { nodes: mask }) catch { e => {
+  if e is .Os { code: c } {
+   if c == 1 || c == 13 || c == 38 || c == 95 {
+    if probe { return output("unavailable",.Some(node),false,.None,.Some(c.to_u64())) }
+    return 0
+   }
+  }
+  return 2
+ } }
+ defer { let _ = brt_numa.Mapping.close(move m) }
+ let src = [0x5au8;8192]
+ let dst = [0u8;8192]
+ if !m.write(0,src) || !m.read(0,mut dst) || !std.bytes.eq(src,dst) { return 3 }
+ let actual = m.policy() catch { e => {
+  if e is .Os { code: c } {
+   if c == 1 || c == 13 || c == 38 || c == 95 {
+    if probe { return output("unavailable",.Some(node),false,.None,.Some(c.to_u64())) }
+    return 0
+   }
+  }
+  return 4
+ } }
+ if actual is .Bind { nodes } {
+  if nodes != mask { return 5 }
+ } else { return 5 }
+ let resident: Option<u64> = .None
+ let query_error: Option<u64> = .None
+ for offset in [0u64,4096u64] {
+  let observed = m.resident_node(offset) catch { e => {
+   if e is .Os { code: c } {
+    if c == 1 || c == 13 || c == 38 || c == 95 {
+     resident = .None
+     query_error = .Some(c.to_u64())
+     break
+    }
+   }
+   return 7
+  } }
+  if observed != node { return 8 }
+  resident = .Some(observed)
+ }
+ if probe { return output("verified",.Some(node),true,resident,query_error) }
+ 0
+}
+
+pub fn main() -> u8 {
+ provide { brt_numa.Linux, std.Unsafe, std.sys.SystemFs, std.sys.Env.Snapshot, std.sys.SystemStdio } {
+  let args = std.os.args()
+  if args.len() == 0 { return run(false) }
+  if args.len() == 1 && args[0] == "--probe" { return run(true) }
+  6
+ }
+}

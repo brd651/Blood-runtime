@@ -25,8 +25,7 @@ placement if the allowed mask changes. Ensure restoration on every exit
 path. A plan does not reserve CPUs or pin workers automatically. Core identity uses
 physical package ID and core ID. Systems that reuse core IDs across dies in
 one package can conflate distinct cores. Die IDs are currently unavailable
-in the plan. NUMA memory allocation policy and live CPU hotplug handling
-are outside this API.
+in the plan. Use [brt_numa](numa.md) separately to bind anonymous memory before touching its pages. Rebuild the CPU plan after a hotplug change.
 
 Run native tests from packages/topology using `blood test --engine native`.
 The example discovers the live mask, checks every planned ID and pins and

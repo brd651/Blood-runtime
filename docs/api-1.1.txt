@@ -1,0 +1,15 @@
+brt_asyncio.Drain | pub enum Drain { Ready, Pending { remaining: u32 }, }
+brt_asyncio.Queue.drain_until | pub fn Queue.drain_until(mut q: Queue, deadline: u64) -> Drain needs { Linux, std.Unsafe } fails { Error }
+brt_numa.Eq_for_Policy | impl std.Eq for brt_numa.Policy
+brt_numa.Error | pub enum Error { Invalid, Bounds, Os { code: i32 } }
+brt_numa.Linux | pub extern service Linux { fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall" fn alloc(n: u64, size: u64) -> u64 = "calloc" fn free(p: u64) = "free" fn errno() -> u64 = "__errno_location" }
+brt_numa.Mapping | pub linear struct Mapping { priv address: u64, priv size: u64 }
+brt_numa.Mapping.anonymous | pub fn Mapping.anonymous(size: u64) -> Mapping needs { Linux, std.Unsafe } fails { Error }
+brt_numa.Mapping.close | pub fn Mapping.close(move m: Mapping) -> bool needs { Linux }
+brt_numa.Mapping.len | pub fn Mapping.len(m: Mapping) -> u64
+brt_numa.Mapping.new | pub fn Mapping.new(size: u64, policy: Policy) -> Mapping needs { Linux, std.Unsafe } fails { Error }
+brt_numa.Mapping.policy | pub fn Mapping.policy(m: Mapping) -> Policy needs { Linux, std.Unsafe } fails { Error }
+brt_numa.Mapping.read | pub fn Mapping.read(m: Mapping, offset: u64, mut data: [u8]) -> bool needs { std.Unsafe }
+brt_numa.Mapping.resident_node | pub fn Mapping.resident_node(m: Mapping, offset: u64) -> u64 needs { Linux, std.Unsafe } fails { Error }
+brt_numa.Mapping.write | pub fn Mapping.write(mut m: Mapping, offset: u64, data: [u8]) -> bool needs { std.Unsafe }
+brt_numa.Policy | @derive(std.Eq, Copy) pub enum Policy { Default, Bind { nodes: u64 }, Preferred { node: u64 }, Interleave { nodes: u64 }, }

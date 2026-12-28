@@ -1,6 +1,6 @@
 Package {
     name: "blood_runtime"
-    version: "1.0.2"
+    version: "1.1.0"
     caps: []
     test_caps: [.Scheduler, .Clock]
 }

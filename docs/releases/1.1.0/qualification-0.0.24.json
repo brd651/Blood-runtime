@@ -1,0 +1,1865 @@
+{
+  "blood": "0.0.24",
+  "clang": "Ubuntu clang version 21.1.8 (6ubuntu1)",
+  "compiler": "blood 0.0.24 (store vintage #e480e909)",
+  "elapsed_ns": 132921087065,
+  "host_sha256": "acafaa3a0836742a8b402a19e1cec46601ba81607ef87382b11d862b8c50a5a3",
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "ordinary": {
+    "affinity_widths": [
+      1,
+      2
+    ],
+    "benchmark": {
+      "baseline_ns": 13019954,
+      "checksum": 25493856,
+      "lost": 0,
+      "operations": 1000000,
+      "reuse_ns": 2221393,
+      "reuse_p50_ns": 487665,
+      "reuse_p95_ns": 487665,
+      "samples": 5
+    },
+    "numa": {
+      "bytes": 8192,
+      "errno": null,
+      "mask": 1,
+      "node": 0,
+      "policy": "bind",
+      "policy_verified": true,
+      "resident_node": 0,
+      "status": "verified"
+    },
+    "reduced_limit": {
+      "delivered": 480,
+      "elapsed_ns": 994480,
+      "errors": 0,
+      "registered": 60,
+      "round_p95_ns": 102361,
+      "rounds": 8,
+      "signals": 480,
+      "valid": true
+    },
+    "runs": [
+      {
+        "atomic": {
+          "elapsed_ns": 3542807,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 31,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 1,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20199413,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 18643271,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 276851979,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 3258,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 18290357,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1430555,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 197623566,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 3383475,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20187867,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 19780431,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 259592380,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 3168,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 18012344,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1394464,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 195144405,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 3068581,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 31,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 1,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20181197,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 14277674,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 265371929,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 3220,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 17945885,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1398344,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 196931756,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 3949261,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20133326,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 18551730,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 268906858,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 3223,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 19844961,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1567976,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 200098489,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 3137342,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20187880,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 23176703,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 269614558,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 3213,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 18377849,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1415324,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 193780236,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 4784197,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 30,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 2,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20258537,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 17313077,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 265649304,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 3163,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 17822193,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1373844,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 32767,
+          "dropped": 0,
+          "elapsed_ns": 190173249,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 3232452,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 31,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 1,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20175037,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 18990185,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 256928216,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 3149,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 19613483,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1547298,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 199401817,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 4073653,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20184827,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 17472119,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 255976550,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 3136,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 18814586,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1645406,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 194896412,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 3457536,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20165897,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 17047312,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 265056436,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 3221,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 18693301,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1733038,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 192252172,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 3422964,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 31,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 1,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20209012,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 15672367,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 273702490,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 3214,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 19274265,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1795126,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 195818497,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      }
+    ],
+    "sha256": {
+      "asyncio_demo": "223fd20ed59a176cd0ebc1933b6e7f0102c7f23292f0cd14241593708502233c",
+      "atomic_demo": "42bf9054e49b726a1c8d48cd66be1ea643c23fd78a70da58bf23c37f113d75e6",
+      "events_demo": "e42e862ea2c6103d0a2034954036da54ea239a6bfa2419f4c61f2354e92f3be3",
+      "inspect_runtime": "f03bfed07552fa4b71b5334a1e4efc954cbd52576b9e1f6c33cba9f6a6f9cbcd",
+      "ipc_demo": "2c8428e8f7a35d13652dcb386f782bcf97dac1e62162393fdb199b0ded791e72",
+      "lifecycle_demo": "f39886112480a4059a1fe14f1a192a303848be5ffa559995c690bd4bd3876fb6",
+      "memory_demo": "b3f091accdca1036fef69a917ac543412b568664ce42d29df39afc2900f064d2",
+      "mmsg_demo": "8a342b47f8f11140ee1befdf65d0faca0e8032134cc1d3aa0d98090c8986e3e6",
+      "numa_demo": "fa903a394b37af5feba756227aa002cb117c614dc75be82da271eff8a4d59565",
+      "offload_demo": "8ed52082f826b9045c44efbfee7d1ead9efebd822374877f40e7cb5fcb2f9343",
+      "pipeline_demo": "e2c1c3fcb2b6d06a3f82d003d4c7aa7b2576a99a7dab8c5a09a11ce11b70e8b8",
+      "profile_demo": "eee3a2b4683ab12cbd6f0ff3f81a1333df6859a1d171d9d5bf38bc68b7e9e974",
+      "recorder_demo": "52cb58415509be4703180bf848a53e91e3c546fab296ce7cbe8af068367dc718",
+      "relay_demo": "9076f2f02a56a096c7f57e2eb0e85585bc98ba884b46a163c3f960ec799f6aa6",
+      "runtime_demo": "610776ac6a21b61262c6c53988099bf85fc8c6633e5aba5f518d6f9a252c87e2",
+      "scale_demo": "112a81091bb3432c74e8f2258f03b80b6911ac6d4eb07f5bfedb83ba078f9ccb",
+      "soak_demo": "1a36ed6572edc741936ebfc6e247d890e6c0005140070ff0cb95b64690f7a02a",
+      "supervisor_demo": "a27a7229d4ee9f0f197a8596f8661bf30a138dfca858a316e01ee8d2c77c4bbe",
+      "threads_demo": "81483011ddc3782579f7dd7358fb5f3cc961b0be7023d3ff0c891bceaae22e68",
+      "topology_demo": "4c7996bad83051c842ed9a496ce1e9f871841c3f7bde4c359329afc8ecf928da"
+    },
+    "soak": {
+      "backend": "ring",
+      "cycles": 327550,
+      "elapsed_ns": 60000043188,
+      "fd_after": 4,
+      "fd_before": 4,
+      "items": 335411200,
+      "seconds": 60,
+      "valid": true,
+      "writes": 2620400
+    },
+    "udp": [
+      "IPv4",
+      "IPv6"
+    ]
+  },
+  "passed": true,
+  "rounds": 10,
+  "runtime": "1.1.0",
+  "soak_seconds": 60,
+  "source_sha256": "44cf2472ef2bdc17c419fb88ea07f269546476d7be2bc6fc594116d9b5f409f2",
+  "static": {
+    "affinity_widths": [
+      1,
+      2
+    ],
+    "benchmark": {
+      "baseline_ns": 14497000,
+      "checksum": 25493856,
+      "lost": 0,
+      "operations": 1000000,
+      "reuse_ns": 2464515,
+      "reuse_p50_ns": 511985,
+      "reuse_p95_ns": 511985,
+      "samples": 5
+    },
+    "numa": {
+      "bytes": 8192,
+      "errno": null,
+      "mask": 1,
+      "node": 0,
+      "policy": "bind",
+      "policy_verified": true,
+      "resident_node": 0,
+      "status": "verified"
+    },
+    "reduced_limit": {
+      "delivered": 480,
+      "elapsed_ns": 1084746,
+      "errors": 0,
+      "registered": 60,
+      "round_p95_ns": 108396,
+      "rounds": 8,
+      "signals": 480,
+      "valid": true
+    },
+    "runs": [
+      {
+        "atomic": {
+          "elapsed_ns": 18381663,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 31,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 1,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20207763,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 37950486,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 245509016,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 2317,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 21637092,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1983640,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 65535,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 231042089,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 18092776,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20219082,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 40753058,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 230756077,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 2110,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 20335558,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1648958,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 226645078,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 16049745,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20175807,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 37693936,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 222639768,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 2016,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 21361980,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1843529,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 226034953,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 17102786,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20191242,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 36785439,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 219904053,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 2064,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 18874600,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1498606,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 217185331,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 14384348,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 31,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 1,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20182773,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 34728985,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 209132828,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 2037,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 18108836,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1450335,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 200438339,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 13700771,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20185925,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 30706034,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 207590823,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 2003,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 18111585,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1443015,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 200606412,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 14247466,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20211678,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 33830149,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 230111525,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 2286,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 18534201,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1427685,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 197196416,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 14438189,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 31,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 1,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20179356,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 32016979,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 206181764,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 1985,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 18988385,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1628797,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 201208028,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 13765306,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20181107,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 31042389,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 233126771,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 2354,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 17845073,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1402414,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 202390920,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      },
+      {
+        "atomic": {
+          "elapsed_ns": 13636619,
+          "mpmc_items": 10000,
+          "passed": true,
+          "shared_items": 10000,
+          "spsc_items": 10000,
+          "suite": "atomic"
+        },
+        "cancellation": {
+          "backend": "ring",
+          "cancel_attempted": 32,
+          "cancel_submitted": 32,
+          "cancelled": 32,
+          "closed": true,
+          "duplicate_rejected": 32,
+          "late_writes": 0,
+          "unknown_rejected": 64,
+          "valid": true
+        },
+        "drain": {
+          "backend": "ring",
+          "cancelled": true,
+          "closed": true,
+          "completion": true,
+          "elapsed_ns": 20185969,
+          "mixed": true,
+          "pending": true,
+          "ready": true,
+          "valid": true
+        },
+        "large": {
+          "capacity": 1024,
+          "elapsed_ns": 31219809,
+          "expected": 120000,
+          "passed": true,
+          "received": 120000,
+          "suite": "atomic-large",
+          "workers": 4
+        },
+        "lifecycle": {
+          "completed": 1000,
+          "errors": 0,
+          "exhausted": true,
+          "fd_after": 4,
+          "fd_before": 4,
+          "recovered": true,
+          "rounds": 1000,
+          "valid": true
+        },
+        "queue": {
+          "checksum": 4999950000,
+          "elapsed_ns": 203414278,
+          "errors": 0,
+          "live_leases": 0,
+          "queued": 0,
+          "received": 100000,
+          "retries": 1967,
+          "sent": 100000,
+          "valid": true
+        },
+        "reactor": {
+          "delivered": 8192,
+          "elapsed_ns": 18688021,
+          "errors": 0,
+          "registered": 1024,
+          "round_p95_ns": 1615227,
+          "rounds": 8,
+          "signals": 8192,
+          "valid": true
+        },
+        "relay": {
+          "batch_p50_ns": 32767,
+          "batch_p95_ns": 65535,
+          "dropped": 0,
+          "elapsed_ns": 202902516,
+          "mismatch": 0,
+          "pending": 0,
+          "received": 100000,
+          "resumes": 6250,
+          "sent": 100000,
+          "valid": true
+        },
+        "ring": "strict"
+      }
+    ],
+    "sha256": {
+      "asyncio_demo": "be7fe987016c209712e74debba6b2e5cfb67111412e1f68922cab651bd28fbe5",
+      "atomic_demo": "328930a1991708ad7d9cd235e9eb7c35dd8fcf01a6a4bf0690768f3f8ba9c02e",
+      "events_demo": "0fd43e9a9d3b7fbac8454ac97ca56b1abe5f6097f3495adf2d0a4cbf0eaf27fd",
+      "flowcount": "bf2279002d6e958849b1646a2f3f762bd770b6be69ccc71abcd89fd34a758bb0",
+      "inspect_runtime": "3ffbed26f07feb1f14db80350bd040d88a1933d1c6ba5c071a7f482082cccc45",
+      "ipc_demo": "9434fbb03278cdd01c7a7d07f0cc5f642141ed9e7295a613b4bcab08890e34e2",
+      "lifecycle_demo": "a29f1ba6773d548d61b48e7f9afcc16ae30f80acee1046b98be562be553a9d48",
+      "memory_demo": "892b91d0a0721c361ad80fe85f10d2ddddbd94646cc77810d03db44bf2351939",
+      "mmsg_demo": "8617ea8e171d94d71aec959e1e3f1b04837d216742b00fff963d937c2f3966eb",
+      "numa_demo": "4df98001a11d0c8b26ac862a5b8da158c14a05ae4be4799b04517b50a1b7a6e4",
+      "offload_demo": "b8422997af96b99209a98f5c8d40c7ead880307544d62c5fcb8264c90d1937a4",
+      "pipeline_demo": "ec27a730703c81b37d564ea45b7ec986917bf30966af62bc18b3b051380d505e",
+      "profile_demo": "bc1252bf615e5257368b0ef036a05aaf217decc3a5804446063017d84af36588",
+      "recorder_demo": "cb7fc90c5b6f5f966dc750e72569d7c6ecbdc96207c9ad19f80625228582cbc4",
+      "relay_demo": "fcf060c5451b3071af312123fa5aec56ea040ece361bb54e6f824b50abb2cb48",
+      "runtime_demo": "0a107f9670b54da9bc1cca1c9610a429ec0211dc9c81160bef4d2c7580dc2ac2",
+      "scale_demo": "12bfa7ccb7ac5cce492630c2494a4e56db2e1c2bfad8433732cf70831b412828",
+      "soak_demo": "687fc0de88395b2ed6434c4b60cefaf4b79ff5d88189c6ac81de62522892b144",
+      "supervisor_demo": "6b2c3392305b64c843e61e385b466078b9de912a8426c0e6160c7e0448cc242f",
+      "threads_demo": "567270894a47bfa10d9235d55aca05dfa33f7fcc2b01ac03f0bd9975b1d06b75",
+      "topology_demo": "4b2439a18552f52096d49683e6574616d0806aa1d3fdbc64cb6ad719c37f7a84"
+    },
+    "soak": {
+      "backend": "ring",
+      "cycles": 286419,
+      "elapsed_ns": 60000074673,
+      "fd_after": 4,
+      "fd_before": 4,
+      "items": 293293056,
+      "seconds": 60,
+      "valid": true,
+      "writes": 2291352
+    },
+    "udp": [
+      "IPv4",
+      "IPv6"
+    ]
+  },
+  "target": "linux-x86_64"
+}

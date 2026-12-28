@@ -2,6 +2,6 @@ Package {
     name: "asyncio_demo"
     entry: "asyncio_demo.main"
     caps: [.Env, .Stdio]
-    ffi: Ffi {}
+    ffi: Ffi { symbols: ["pipe2","write"] }
     deps: [Dep { name: "brt_asyncio", source: .Path { path: "../../packages/asyncio" }, allow_ffi: true }]
 }

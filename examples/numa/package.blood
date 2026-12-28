@@ -1,0 +1,7 @@
+Package {
+ name: "numa_demo"
+ entry: "numa_demo.main"
+ caps: [.Env, .Fs, .Stdio]
+ ffi: Ffi {}
+ deps: [Dep { name: "brt_numa", source: .Path { path: "../../packages/numa" }, allow_ffi: true }]
+}

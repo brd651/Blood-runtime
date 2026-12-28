@@ -1,0 +1,99 @@
+namespace soak_demo
+
+// Exercise repeated allocation and teardown in one process. Verify each
+// completion independently of the order in which the kernel finishes it.
+priv fn batch(mut q: brt_asyncio.Queue, file: brt_io.Handle, mut mapping: brt_numa.Mapping, seed: u64) -> bool
+    needs { brt_asyncio.Linux, brt_io.Native, std.Unsafe } {
+    let .Some(staged) = brt_atomic.MultiQueue.new(1024) else { return false }
+    defer brt_atomic.MultiQueue.release(move staged)
+    for n in 0u64..1024u64 {
+        if !staged.try_push(seed+n) { return false }
+    }
+    let token = [0u8;128]
+    let actual = [0u8;128]
+    let ids = [0u64;8]
+    let seen = [false;8]
+    for i in 0u64..8u64 {
+        for j in 0u64..128u64 {
+            let .Some(n) = staged.try_pop() else { return false }
+            if n != seed+i*128+j { return false }
+            token[j] = ((n+i) & 255).to_u8()
+        }
+        let offset = (i%2)*4096 + (i/2)*128
+        if !mapping.write(offset,token) { return false }
+        ids[i] = q.write(brt_io.raw(file),i*128,token) catch { _ => return false }
+    }
+    if staged.try_pop().is_some() { return false }
+    let end = std.perf.now_ns() + 2000000000
+    let status = q.drain_until(end) catch { _ => return false }
+    if !(status is .Ready) { return false }
+    for _ in 0..8 {
+        let item = q.poll(false) catch { _ => return false }
+        let .Some(c) = item else { return false }
+        if c.result != 128 { return false }
+        let index = 0u64
+        while index < 8 && ids[index] != c.id { index += 1 }
+        if index == 8 || seen[index] { return false }
+        seen[index] = true
+        let offset = (index%2)*4096 + (index/2)*128
+        if !mapping.read(offset,mut token) { return false }
+        brt_io.read_exact_at(file,index*128,mut actual) catch { _ => return false }
+        if !std.bytes.eq(token,actual) || !std.bytes.eq(c.data.view_of(),actual) { return false }
+    }
+    q.pending() == 0
+}
+
+priv fn cycle(strict: bool, seed: u64) -> bool
+    needs { brt_asyncio.Linux, brt_io.Native, brt_numa.Linux, std.Unsafe } {
+    let mapping = brt_numa.Mapping.anonymous(8192) catch { _ => return false }
+    let file = brt_io.memory_file() catch { _ => {
+        let _ = brt_numa.Mapping.close(move mapping)
+        return false
+    } }
+    let q = brt_asyncio.Queue.open(8,!strict) catch { _ => {
+        let _ = try brt_io.close(move file)
+        let _ = brt_numa.Mapping.close(move mapping)
+        return false
+    } }
+    let ok = (!strict || q.backend() is .Ring) && batch(mut q,file,mut mapping,seed)
+    let drained = (try q.close()).is_ok()
+    let closed = (try brt_io.close(move file)).is_ok()
+    let unmapped = brt_numa.Mapping.close(move mapping)
+    ok && drained && closed && unmapped
+}
+
+priv fn descriptors() -> u64 needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list("/proc/self/fd") catch { _ => return 0 }
+    entries.len()
+}
+
+pub fn main() -> u8 {
+    provide { brt_asyncio.Linux, brt_io.Native, brt_numa.Linux, std.Unsafe,
+              std.sys.SystemFs, std.sys.Env.Snapshot, std.sys.SystemStdio } {
+        let args = std.os.args()
+        let seconds = 0u64
+        if args.len() != 0 {
+            if args.len() != 2 || args[0] != "--seconds" { return 2 }
+            seconds = std.num.parse_u64(args[1]) catch { _ => return 2 }
+            if seconds < 1 || seconds > 86400 { return 2 }
+        }
+        let before = descriptors()
+        if before == 0 { return 3 }
+        let start = std.perf.now_ns()
+        let completed = 0u64
+        while completed < 2 || std.perf.now_ns() - start < seconds * 1000000000 {
+            if !cycle(seconds != 0,completed) { return 4 }
+            completed += 1
+        }
+        let elapsed = std.perf.now_ns() - start
+        let after = descriptors()
+        if before != after { return 5 }
+        if seconds != 0 {
+            let items = completed * 1024
+            let writes = completed * 8
+            let json = "{\"backend\":\"ring\",\"seconds\":$seconds,\"elapsed_ns\":$elapsed,\"cycles\":$completed,\"items\":$items,\"writes\":$writes,\"fd_before\":$before,\"fd_after\":$after,\"valid\":true}\n"
+            std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 6 }
+        }
+        0
+    }
+}

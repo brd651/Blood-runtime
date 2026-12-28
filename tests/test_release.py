@@ -20,16 +20,17 @@ class ReleaseTests(unittest.TestCase):
                 check_cancellation({**cancellation(), **invalid})
 
     def test_reports_do_not_change_build_identity(self):
-        files = {"VERSION": (b"1.0.2", 0o644)}
+        files = {"VERSION": (b"1.1.0", 0o644)}
         original = source_id(files)
         files["docs/qualification.json"] = (b"{}", 0o644)
         self.assertEqual(original, source_id(files))
         for name in ("packages/io/offload.blood", "tests/api.py", "host/start.s",
-                     "docs/manifests-1.0.txt", "examples/asyncio/main.blood"):
+                     "docs/manifests-1.0.txt", "docs/api-1.1.txt", "docs/manifests-1.1.txt",
+                     "examples/asyncio/main.blood"):
             self.assertNotEqual(original, source_id({**files, name: (b"changed", 0o644)}))
 
     def test_require_matching_verified_build(self):
-        build = dict(runtime="1.0.2", target="linux-x86_64", blood="0.0.25",
+        build = dict(runtime="1.1.0", target="linux-x86_64", blood="0.0.25",
                      host_sha256="host", source_sha256="source", static={"app": "binary"})
         def scale(n):
             return dict(valid=True, registered=n, rounds=8, signals=n*8, delivered=n*8, errors=0)
@@ -41,22 +42,43 @@ class ReleaseTests(unittest.TestCase):
                       shared_items=10000, elapsed_ns=20)
         lifecycle = dict(valid=True, errors=0, rounds=1000, completed=1000, fd_before=4,
                          fd_after=4, exhausted=True, recovered=True)
-        run = dict(ring="strict", cancellation=cancellation(), queue=queue, relay=relay,
+        drain = dict(backend="ring", valid=True, pending=True, ready=True, completion=True,
+                     mixed=True, cancelled=True, closed=True, elapsed_ns=20000000)
+        large = dict(suite="atomic-large", passed=True, workers=4, capacity=1024,
+                     expected=120000, received=120000, elapsed_ns=100)
+        soak = dict(backend="ring", valid=True, seconds=2, elapsed_ns=2000000000, cycles=1000,
+                    writes=8000, items=1024000, fd_before=4, fd_after=4)
+        numa = dict(status="verified", node=2, mask=4, resident_node=2, policy_verified=True,
+                    policy="bind", bytes=8192, errno=None)
+        run = dict(ring="strict", drain=drain, large=large, cancellation=cancellation(), queue=queue, relay=relay,
                    reactor=scale(1024), atomic=atomic, lifecycle=lifecycle)
         bench = dict(samples=5, operations=1000000, lost=0, checksum=25493856, baseline_ns=20,
                      reuse_p50_ns=1, reuse_p95_ns=2, reuse_ns=10)
-        result = dict(sha256=build["static"], runs=[run], reduced_limit=scale(60), benchmark=bench,
+        result = dict(numa=numa, soak=soak, sha256=build["static"], runs=[run], reduced_limit=scale(60), benchmark=bench,
                       affinity_widths=[1, 2], udp=["IPv4", "IPv6"])
-        report = dict(build, static=result, rounds=1, passed=True)
+        report = dict(build, static=result, rounds=1, soak_seconds=2, passed=True)
         check_report(report, build)
         for key in build:
             with self.assertRaises(AssertionError):
                 check_report(report, {**build, key: "stale"})
         for invalid in ({}, dict(report, passed=False), dict(report, rounds=0),
-                        dict(report, rounds=2), dict(report, static=dict(result, runs=[]))):
+                        dict(report, rounds=2), dict(report, soak_seconds=3),
+                        dict(report, soak_seconds=0), dict(report, static=dict(result, runs=[]))):
             with self.assertRaises(AssertionError):
                 check_report(invalid, build)
-        for key, changes in (("atomic", dict(mpmc_items=9999)), ("atomic", dict(shared_items=0)),
+        for key, changes in (("numa", dict(status="unavailable")), ("numa", dict(mask=1)),
+                             ("numa", dict(resident_node=3)), ("numa", dict(resident_node=None)),
+                             ("numa", dict(errno=1)), ("numa", dict(node=-1)), ("numa", dict(node=64)),
+                             ("soak", dict(cycles=0)), ("soak", dict(writes=1)),
+                             ("soak", dict(fd_after=5)), ("soak", dict(backend="blocking")),
+                             ("soak", dict(elapsed_ns=1999999999))):
+            invalid = {**result, key: {**result[key], **changes}}
+            with self.subTest(changes=changes), self.assertRaises(AssertionError):
+                check_report(dict(report, static=invalid), build)
+        for key, changes in (("large", dict(received=119999)), ("large", dict(workers=1)),
+                             ("large", dict(capacity=8)), ("drain", dict(pending=False)),
+                             ("drain", dict(cancelled=False)), ("drain", dict(mixed=False)),
+                             ("drain", dict(elapsed_ns=1)), ("atomic", dict(mpmc_items=9999)), ("atomic", dict(shared_items=0)),
                              ("lifecycle", dict(exhausted=False)), ("lifecycle", dict(recovered=False)),
                              ("lifecycle", dict(completed=999)), ("lifecycle", dict(fd_after=5))):
             invalid = {**run, key: {**run[key], **changes}}

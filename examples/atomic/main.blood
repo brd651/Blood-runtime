@@ -132,6 +132,7 @@ pub fn main() -> u8 {
         let args = std.os.args()
         if args.len() == 0 { demo() }
         else if args.len() == 1 && args[0] == "--stress" { stress() }
+        else if args.len() == 1 && args[0] == "--large-stress" { large_stress() }
         else { 18 }
     }
 }

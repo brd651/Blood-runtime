@@ -1,0 +1,12 @@
+Package {
+    name: "soak_demo"
+    entry: "soak_demo.main"
+    caps: [.Env, .Fs, .Stdio, .Clock]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "brt_asyncio", source: .Path { path: "../../packages/asyncio" }, allow_ffi: true },
+        Dep { name: "brt_atomic", source: .Path { path: "../../packages/atomic" }, allow_ffi: true },
+        Dep { name: "brt_io", source: .Path { path: "../../packages/io" }, allow_ffi: true },
+        Dep { name: "brt_numa", source: .Path { path: "../../packages/numa" }, allow_ffi: true }
+    ]
+}

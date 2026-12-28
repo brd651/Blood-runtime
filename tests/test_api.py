@@ -34,6 +34,13 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             api.manifest_line(b, "1.0.0")
 
+    def test_minor_release_preserves_prior_contracts(self):
+        original = ["a | one", "b | two"]
+        self.assertEqual(api.additions(["c | three", *original], original, "test"), ["c | three"])
+        for invalid in (original[:1], ["a | one", "b | changed"], ["c | three"]):
+            with self.assertRaisesRegex(ValueError, "Removed or changed"):
+                api.additions(invalid, original, "test")
+
     def test_unknown_syntax_fails_closed(self):
         for source in ('Package { name: "x", version: "1.0.0", mystery: true }',
                        'Package { name: "x", version: "1.0.0", ffi: Ffi { linux: Link {} } }',

@@ -1,6 +1,8 @@
-# blood-runtime 1.0 compatibility
+# blood-runtime 1.1 compatibility
 
-The 14 library manifests share the runtime version. The source contract covers the documented Blood APIs on Linux x86-64 with 4 KiB pages and Blood 0.0.24 or 0.0.25. Build every application and its dependencies with the same Blood compiler and standard library. Rebuild from source when changing the compiler or host. Keep the supplied host object with the build identified in the Linux kit's `prebuilt/build.json`.
+The 15 library manifests share the runtime version. The source contract covers the documented Blood APIs on Linux x86-64 with 4 KiB pages and Blood 0.0.24 or 0.0.25. Build every application and its dependencies with the same Blood compiler and standard library. Rebuild from source when changing the compiler or host. Keep the supplied host object with the build identified in the Linux kit's `prebuilt/build.json`.
+
+Version 1.1 retains the 1.0 declarations, service bindings and package requirements. Rebuild to pick up the new queue storage. Callers that used failure of `Queue.new(16)` or `MultiQueue.new(16)` as a size guard should enforce their own limit. The maximum is now 1,048,576. The new `brt_numa` package is independent of the CPU planner.
 
 ## Version policy
 
@@ -15,14 +17,15 @@ The 14 library manifests share the runtime version. The source contract covers t
 | --- | --- |
 | [Event loop](events.md) | One poller owner. Remove registrations before closing borrowed descriptors. Signal a wake descriptor for cancellation. |
 | [Datagrams](io.md) | Preserve partial batch progress and inspect truncation. UDP offload and timestamps depend on Linux and the network path. |
-| [File I/O](asyncio.md) | One queue owner. Use positioned files. Keep descriptors open until completion. Blocking fallback requires explicit opt-in. |
-| [Shared state](atomic.md) | A shared queue takes one producer and one consumer. MultiQueue uses bounded reservations and can stall behind a paused owner. Use ordinary, naturally aligned memory. |
-| [Placement](topology.md) | Plan within the inherited mask. Pin and restore the same OS thread. NUMA selection guides CPU placement only. |
+| [File I/O](asyncio.md) | One queue owner. Use positioned files. Keep descriptors open until completion. Use `drain_until` to bound a wait. An expired deadline leaves outstanding requests owned by the queue. Blocking fallback requires explicit opt-in. |
+| [Shared state](atomic.md) | A shared queue takes one producer and one consumer. MultiQueue supports multiple producers and consumers but can stall behind a paused owner. Use ordinary, naturally aligned memory. |
+| [Placement](topology.md) | Plan within the inherited mask. Pin and restore the same OS thread. The planner selects CPUs. |
+| [Memory placement](numa.md) | Apply an explicit range policy before access. Check both the effective policy and the residency of touched pages. |
 | [Profiling](metrics.md) | Percentiles are estimates from logarithmic buckets. Compare samples on the same target with the same configuration. |
 
 ## Release checks
 
-Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. The [manifest snapshot](manifests-1.0.txt) also records runtime capabilities, FFI symbol requirements, local dependencies and their capability and FFI grants. Library versions must match VERSION, allowing lockstep patch releases. Test-only capabilities and formatting or list ordering are excluded. Run `python3 tests/test_api.py` for parser and negative regression checks. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on both compilers.
+Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). The [1.1 declaration additions](api-1.1.txt) and [new package manifest](manifests-1.1.txt) supplement the 1.0 snapshots. Even when writing the additions, the checker rejects changed or missing 1.0 entries. The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. The [manifest snapshot](manifests-1.0.txt) also records runtime capabilities, FFI symbol requirements, local dependencies and their capability and FFI grants. Library versions must match VERSION, allowing lockstep patch releases. Test-only capabilities and formatting or list ordering are excluded. Run `python3 tests/test_api.py` for parser and negative regression checks. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on both compilers.
 
 `make verify` checks the API, both scheduler widths, ordinary programs, the native host and the static ELF files. The link audit checks that the generated x86-64 ring code still has 32-bit index transfers and ordering fences. This check is specific to the supported toolchains. It cannot establish correctness on other processors or compilers.
 
@@ -30,10 +33,12 @@ Run `make api` to compare the compiler's package declarations and host wrapper s
 
 Starting with 1.0.2, `make test` and `make verify` build two isolated Blood programs to check an interrupted wait. Only [the deterministic retry test](../tests/poll/main.blood) replaces `poll`. The [signal test](../tests/interrupt/main.blood) uses the real system call and directs SIGUSR1 to the waiting thread. Both tests run with a five-second timeout. Each strict round also runs [atomic queue checks](atomic.md#stress-qualification) with four workers and [descriptor lifecycle checks](lifecycle.md) for 1,000 cycles.
 
+Starting with 1.1.0, strict qualification requires the [pipe drain check](drain-demo.md), the [large concurrent queue](queue-stress.md), and an [8 KiB NUMA probe](numa-demo.md) with a matching bind policy and two resident pages on the chosen node. It needs an allowed memory node with ID 0 through 63. Hosts that deny `mbind` or `get_mempolicy` can run `make verify`. A strict result requires the actual placement observations. The [continuous check](soak.md) runs in each build. Choose one to 86,400 seconds per process with `BRT_SOAK_SECONDS`.
+
 Set `BRT_ROUNDS` to change the number of stress iterations per build. It defaults to three. For example, `BRT_ROUNDS=10 make qualify` runs ten iterations each on the ordinary and static executables. The resulting `qualification.json` in the build directory records the kernel, compiler, executable hashes, workload results and timings. See [validation](validation.md) for the release run and workload limits.
 
 ## Packaging
 
-Starting with 1.0.1, `make package` runs `make qualify`. A failed verification or strict run invalidates the previous qualification in that build directory. The source manifest covers the build inputs, executable modes and both API baselines. Historical reports and user guides can be updated after testing.
+Starting with 1.0.1, `make package` runs `make qualify`. A failed verification or strict run invalidates the previous qualification in that build directory. The source manifest covers the build inputs, executable modes and all 1.0 and 1.1 API baselines. Historical reports and user guides can be updated after testing.
 
 The packager compares those inputs, the compiler versions, host object and executable hashes against the verified and qualified build. It also checks the recorded workload results. A mismatch stops packaging. The Linux archive includes `prebuilt/qualification.json`. Run `sha256sum -c SHA256SUMS` and `make smoke` from the extracted directory to check it against the shipped files. Use a fresh build directory per compiler and avoid concurrent builds sharing that directory.

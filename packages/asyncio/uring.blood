@@ -278,44 +278,16 @@ pub fn Queue.cancel(mut q: Queue, id: u64) -> bool needs { Linux, std.Unsafe } {
     }
 }
 
-/// Poll or wait for one completion. Buffer ownership ends only here.
-pub fn Queue.poll(mut q: Queue, wait: bool) -> Option<Completion> needs { Linux, std.Unsafe } fails { Error } {
-    if q.active == 0 && q.controls == 0 { return .None }
-    while q.ring {
-        let head = acquire(q.cqhead)
-        while head == acquire(q.cqtail) {
-            let pending = acquire(q.sqtail).wrapping_sub(acquire(q.sqhead))
-            let r = Linux.call(426,q.fd,pending.to_u64(),if wait { 1u64 } else { 0u64 },if wait { 1u64 } else { 0u64 },0,0)
-            if r < 0 {
-                let e = err()
-                if e is .Os { code: 4 } { continue }
-                fail e
-            }
-            if !wait && head == acquire(q.cqtail) { return .None }
-        }
-        let c = q.cqes + (head & word(q.cqmask)).to_u64()*16
-        let id = get64(c)
-        let result = std.ffi.Ptr.from_raw<i32>(c+8).read().to_i64()
-        release(q.cqhead,head.wrapping_add(1))
-        if id == 0 {
-            if q.controls == 0 { fail Error.Protocol }
-            q.controls -= 1
-            if q.active == 0 && q.controls == 0 { return .None }
-            continue
-        }
-        let i = 0u32
-        while i < q.capacity {
-            let s = slot(q,i)
-            if word(s+24) == 1 && get64(s) == id {
-                wide(s+16,result.to_u64())
-                put(s+24,2)
-                break
-            }
-            i += 1
-        }
-        if i == q.capacity { fail Error.Protocol }
-        break
-    }
+/// A deadline drain leaves every original result in the queue for poll().
+pub enum Drain {
+    Ready,
+    // Counts original operations plus outstanding cancellation controls.
+    // Queue.pending() counts original requests, including retained results.
+    Pending { remaining: u32 },
+}
+
+// Transfer one completed slot to the caller. Kernel ownership has ended.
+priv fn take_ready(mut q: Queue) -> Option<Completion> needs { Linux, std.Unsafe } {
     for i in 0u32..q.capacity {
         let s = slot(q,i)
         if word(s+24) == 2 {
@@ -332,6 +304,98 @@ pub fn Queue.poll(mut q: Queue, wait: bool) -> Option<Completion> needs { Linux,
         }
     }
     .None
+}
+
+// Process one published CQE. Advance the shared head only after the
+// corresponding slot or control has been accounted for.
+priv fn process_cqe(mut q: Queue) -> bool needs { std.Unsafe } fails { Error } {
+    let head = acquire(q.cqhead)
+    if head == acquire(q.cqtail) { return false }
+    let c = q.cqes + (head & word(q.cqmask)).to_u64()*16
+    let id = get64(c)
+    let result = std.ffi.Ptr.from_raw<i32>(c+8).read().to_i64()
+    if id == 0 {
+        if q.controls == 0 { fail Error.Protocol }
+        q.controls -= 1
+    } else {
+        let found = false
+        for i in 0u32..q.capacity {
+            let s = slot(q,i)
+            if word(s+24) == 1 && get64(s) == id {
+                wide(s+16,result.to_u64())
+                put(s+24,2)
+                found = true
+                break
+            }
+        }
+        if !found { fail Error.Protocol }
+    }
+    release(q.cqhead,head.wrapping_add(1))
+    true
+}
+
+/// Reap kernel completions until the deadline, keeping results in their slots.
+/// A timeout or error leaves the queue owned by the caller and safe to retry.
+/// Cancel individual IDs before calling this if desired.
+pub fn Queue.drain_until(mut q: Queue, deadline: u64) -> Drain needs { Linux, std.Unsafe } fails { Error } {
+    let pollfd = 0u64
+    defer { if pollfd != 0 { Linux.free(pollfd) } }
+    loop {
+        if q.ring {
+            // GETEVENTS with min_complete=0 runs pending task work without
+            // waiting for an operation. Check the deadline on every retry.
+            let r = Linux.call(426,q.fd,0,0,1,0,0)
+            if r < 0 {
+                let e = err()
+                if !(e is .Os { code: 4 }) { fail e }
+            }
+            while process_cqe(mut q)? { }
+        }
+        let pending = q.controls
+        for i in 0u32..q.capacity {
+            if word(slot(q,i)+24) == 1 { pending += 1 }
+        }
+        if pending == 0 { return .Ready }
+        let now = std.perf.now_ns()
+        if now >= deadline { return .Pending { remaining: pending } }
+        if pollfd == 0 {
+            pollfd = Linux.alloc(1,8)
+            if pollfd == 0 { fail err() }
+            put(pollfd,q.fd.to_u32())
+            put(pollfd+4,1) // POLLIN, revents initially zero
+        }
+        // Bound each wait so repeated EINTR and scheduling delays are observed.
+        let ms = std.num.min(10,(deadline - now - 1) / 1000000 + 1)
+        let r = Linux.call(7,pollfd,1,ms,0,0,0)
+        if r < 0 {
+            let e = err()
+            if !(e is .Os { code: 4 }) { fail e }
+        }
+    }
+    .Ready
+}
+
+/// Poll or wait for one completion. Buffer ownership ends only here.
+pub fn Queue.poll(mut q: Queue, wait: bool) -> Option<Completion> needs { Linux, std.Unsafe } fails { Error } {
+    let ready = take_ready(mut q)
+    if ready is .Some(_) { return ready }
+    if q.active == 0 && q.controls == 0 { return .None }
+    while q.ring {
+        if process_cqe(mut q)? {
+            let completed = take_ready(mut q)
+            if completed is .Some(_) { return completed }
+            if q.active == 0 && q.controls == 0 { return .None }
+            continue
+        }
+        let r = Linux.call(426,q.fd,0,if wait { 1u64 } else { 0u64 },if wait { 1u64 } else { 0u64 },0,0)
+        if r < 0 {
+            let e = err()
+            if e is .Os { code: 4 } { continue }
+            fail e
+        }
+        if !wait && acquire(q.cqhead) == acquire(q.cqtail) { return .None }
+    }
+    take_ready(mut q)
 }
 
 /// Drain all original completions before unmapping or freeing payloads.
@@ -498,11 +562,13 @@ test "failed completion drain reports the error and releases mappings" {
         q.cqtail = m.cq+4
         q.cqmask = m.cq+8
         q.cqes = m.cq+16
-        // One completed payload and an unexpected cancellation completion
-        // force an error without ever submitting work to the kernel.
+        // One completed payload and an unexpected request completion
+        // force an error after the ready slot is collected.
         wide(slots+8,payload)
         put(slots+24,2)
         q.active = 1
+        q.controls = 1
+        wide(q.cqes,123)
         put(q.cqtail,1)
         match try q.close() {
             .Err(.Protocol) => (),
@@ -510,5 +576,117 @@ test "failed completion drain reports the error and releases mappings" {
         }
         let after_close = std.sys.Fs.read_text("/proc/self/maps")?
         assert !after_close.contains("memfd:brt-drain-test")
+    }
+}
+
+test "deadline drain retains completed fallback results" {
+    provide { Linux, std.Unsafe } {
+        let fd = Linux.call(319,c"brt-drain-test".as_ptr(),1,0,0,0,0)
+        assert fd >= 0
+        let q = Queue.blocking(2)?
+        let id = q.write(fd.to_i32(),0,b"abc") catch { _ => { assert false; 0u64 } }
+        let status = q.drain_until(0) catch { _ => { assert false; Drain.Pending { remaining: 0 } } }
+        assert status is .Ready && q.pending() == 1
+        let c = q.poll(false) catch { _ => { assert false; .None } }
+        if c is .Some(done) {
+            assert done.id == id && done.result == 3 && std.bytes.eq(done.data.view_of(),b"abc")
+        } else { assert false }
+        let empty = q.drain_until(0) catch { _ => { assert false; Drain.Pending { remaining: 0 } } }
+        assert empty is .Ready && q.pending() == 0
+        q.close() catch { _ => assert false }
+        closefd(fd.to_u64())
+    }
+}
+
+test "expired drain preserves a pending slot for resumption" {
+    provide { Linux, std.Unsafe } {
+        let q = Queue.blocking(1)?
+        let buf = Linux.alloc(1,1)
+        assert buf != 0
+        std.ffi.MutPtr.from_raw<u8>(buf).write(42)
+        let s = slot(q,0)
+        wide(s,123)
+        wide(s+8,buf)
+        wide(s+32,1)
+        put(s+24,1)
+        q.active = 1
+        let first = q.drain_until(0) catch { _ => { assert false; Drain.Ready } }
+        assert first is .Pending { remaining: 1 } && q.pending() == 1
+        // Simulate the backend publishing the original completion.
+        wide(s+16,1)
+        put(s+24,2)
+        let second = q.drain_until(0) catch { _ => { assert false; Drain.Pending { remaining: 0 } } }
+        assert second is .Ready
+        let c = q.poll(false) catch { _ => { assert false; .None } }
+        if c is .Some(done) {
+            assert done.id == 123 && done.result == 1 && done.data.view_of()[0] == 42
+        } else { assert false }
+        q.close() catch { _ => assert false }
+    }
+}
+
+test "drain error keeps queue and buffers owned by caller" {
+    provide { Linux, std.Unsafe } {
+        let q = Queue.blocking(1)?
+        q.ring = true
+        q.fd = 0xffffffffffffffff
+        let status = try q.drain_until(std.perf.now_ns())
+        assert status.is_err()
+        q.ring = false
+        q.close() catch { _ => assert false }
+    }
+}
+
+test "mixed CQEs preserve pending and cancelled originals" {
+    provide { Linux, std.Unsafe } {
+        let q = Queue.blocking(2)?
+        let mem = Linux.alloc(1,96)
+        let a = Linux.alloc(1,1)
+        let b = Linux.alloc(1,1)
+        assert mem != 0 && a != 0 && b != 0
+        let first = slot(q,0)
+        let second = slot(q,1)
+        wide(first,11)
+        wide(first+8,a)
+        wide(first+32,1)
+        put(first+24,1)
+        wide(second,12)
+        wide(second+8,b)
+        wide(second+32,1)
+        put(second+24,1)
+        q.active = 2
+        q.controls = 1
+        q.cqhead = mem
+        q.cqtail = mem+4
+        q.cqmask = mem+8
+        q.cqes = mem+16
+        put(q.cqmask,3)
+        // Control, successful original, cancelled original, invalid ID.
+        wide(q.cqes,0)
+        wide(q.cqes+16,11)
+        put(q.cqes+24,1)
+        wide(q.cqes+32,12)
+        put(q.cqes+40,(-125i32).to_u32())
+        wide(q.cqes+48,999)
+        put(q.cqtail,2)
+        assert (process_cqe(mut q) catch { _ => false })
+        assert (process_cqe(mut q) catch { _ => false })
+        let partial = q.drain_until(0) catch { _ => { assert false; Drain.Ready } }
+        assert partial is .Pending { remaining: 1 } && q.pending() == 2
+        let one = q.poll(false) catch { _ => { assert false; .None } }
+        if one is .Some(c) { assert c.id == 11 && c.result == 1 } else { assert false }
+        assert q.pending() == 1
+        put(q.cqtail,4)
+        assert (process_cqe(mut q) catch { _ => false })
+        match try process_cqe(mut q) {
+            .Err(.Protocol) => (),
+            _ => assert false,
+        }
+        assert word(q.cqhead) == 3
+        let cancelled = q.poll(false) catch { _ => { assert false; .None } }
+        if cancelled is .Some(c) { assert c.id == 12 && c.result == -125 } else { assert false }
+        assert q.pending() == 0
+        q.close() catch { _ => assert false }
+        Linux.free(mem)
     }
 }

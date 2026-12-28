@@ -1,0 +1,67 @@
+namespace brt_numa
+
+priv fn rejected(move result: Result<Mapping, Error>) -> bool needs { Linux } {
+    match move result {
+        .Ok(m) => { let _ = Mapping.close(move m); false },
+        .Err(_) => true,
+    }
+}
+
+test "anonymous mapping bounds and ownership" {
+    provide { Linux, std.Unsafe } {
+        assert rejected(try Mapping.anonymous(0))
+        assert rejected(try Mapping.anonymous(std.u64.MAX))
+        let m = Mapping.anonymous(4097)?
+        assert m.len() == 4097
+        assert m.write(4094, [1u8, 2, 3])
+        match try m.resident_node(4097) {
+            .Err(.Bounds) => (),
+            _ => assert false,
+        }
+        match try m.resident_node(4096) {
+            .Ok(node) => { assert node <= 0xffffffff },
+            .Err(.Os { code }) => { assert code == 1 || code == 13 || code == 38 || code == 95 || code == 22 },
+            .Err(_) => assert false,
+        }
+        assert !m.write(4095, [4u8, 5, 6])
+        assert !m.write(std.u64.MAX, [1u8])
+        let bytes = [0u8; 3]
+        assert m.read(4094, mut bytes) && bytes == [1u8, 2, 3]
+        assert !m.read(4095, mut bytes) && bytes == [1u8, 2, 3]
+        assert m.write(4097, [])
+        assert m.read(4097, mut bytes[0..0])
+        assert Mapping.close(move m)
+    }
+}
+
+test "invalid policies reject before allocation" {
+    provide { Linux, std.Unsafe } {
+        assert rejected(try Mapping.new(4096, .Bind { nodes: 0 }))
+        assert rejected(try Mapping.new(4096, .Interleave { nodes: 0 }))
+        assert rejected(try Mapping.new(4096, .Preferred { node: 64 }))
+    }
+}
+
+test "explicit policy is applied or OS denial is surfaced" {
+    provide { Linux, std.Unsafe } {
+        for policy in [Policy.Default, Policy.Bind { nodes: 1 }, Policy.Preferred { node: 0 },
+                       Policy.Interleave { nodes: 1 }] {
+            match try Mapping.new(4096, policy) {
+                .Ok(m) => {
+                    assert m.write(0, [42u8])
+                    match try m.policy() {
+                        .Ok(actual) => { assert actual == policy },
+                        .Err(.Os { code }) => { assert code == 1 || code == 13 || code == 38 || code == 95 },
+                        .Err(_) => assert false,
+                    }
+                    assert Mapping.close(move m)
+                },
+                .Err(.Os { code }) => {
+                    // Seccomp and container policies commonly deny mbind.
+                    assert code == 1 || code == 13 || code == 38 || code == 95 || code == 22
+                },
+                .Err(_) => assert false,
+            }
+        }
+    }
+}

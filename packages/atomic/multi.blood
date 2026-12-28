@@ -1,14 +1,18 @@
 namespace brt_atomic
 
-priv struct Cell { seq: std.sync.Atomic<u64>, value: std.sync.Atomic<u64> }
-priv struct MultiState { head: std.sync.Atomic<u64>, tail: std.sync.Atomic<u64>,
-a: Cell, b: Cell, c: Cell, d: Cell, e: Cell, f: Cell, g: Cell, h: Cell, mask: u64 }
+priv struct MultiState {
+    head: std.sync.Atomic<u64>, tail: std.sync.Atomic<u64>,
+    seq: Vec<std.sync.Atomic<u64>>, values: Vec<std.sync.Atomic<u64>>, mask: u64
+}
 pub struct MultiQueue { priv inner: std.sync.Shared<MultiState> }
-priv fn cell(i: u64) -> Cell { Cell { seq: std.sync.Atomic.new(i), value: std.sync.Atomic.new<u64>(0) } }
 pub fn MultiQueue.new(capacity: u64) -> Option<MultiQueue> {
-    if capacity < 2 || capacity > 8 || (capacity & (capacity - 1)) != 0 { return .None }
+    if capacity < 2 || capacity > 1048576 || (capacity & (capacity - 1)) != 0 { return .None }
+    let seq: Vec<std.sync.Atomic<u64>> = []
+    seq.reserve(capacity)
+    for i in 0..capacity { seq.push(std.sync.Atomic.new(i)) }
+    let values = Vec.zeroed_atomic_u64(capacity)
     let state = MultiState { head: std.sync.Atomic.new<u64>(0), tail: std.sync.Atomic.new<u64>(0),
-a: cell(0), b: cell(1), c: cell(2), d: cell(3), e: cell(4), f: cell(5), g: cell(6), h: cell(7), mask: capacity - 1 }
+        seq, values, mask: capacity - 1 }
     .Some(MultiQueue { inner: std.sync.Shared.new(move state) })
 }
 pub fn MultiQueue.share(q: MultiQueue) -> MultiQueue { MultiQueue { inner: std.sync.Shared.share(q.inner) } }
@@ -16,66 +20,13 @@ pub fn MultiQueue.release(move q: MultiQueue) {
     let MultiQueue { inner } = move q
     std.sync.Shared.release(move inner)
 }
-priv fn m_seq(s: MultiState, i: u64) -> u64 {
-    match i {
-        0 => { s.a.seq.load(.Acquire) },
-        1 => { s.b.seq.load(.Acquire) },
-        2 => { s.c.seq.load(.Acquire) },
-        3 => { s.d.seq.load(.Acquire) },
-        4 => { s.e.seq.load(.Acquire) },
-        5 => { s.f.seq.load(.Acquire) },
-        6 => { s.g.seq.load(.Acquire) },
-        7 => { s.h.seq.load(.Acquire) },
-        _ => 0,
-    }
+priv fn m_seq(s: MultiState, i: u64) -> u64 { s.seq[i].load(.Acquire) }
+priv fn m_read(s: MultiState, i: u64) -> u64 { s.values[i].load(.Relaxed) }
+priv fn m_publish(s: MultiState, i: u64, value: u64, seq: u64) {
+    s.values[i].store(value, .Relaxed)
+    s.seq[i].store(seq, .Release)
 }
-priv fn m_read(s: MultiState, i: u64) -> u64 {
-    match i {
-        0 => { s.a.value.load(.Relaxed) },
-        1 => { s.b.value.load(.Relaxed) },
-        2 => { s.c.value.load(.Relaxed) },
-        3 => { s.d.value.load(.Relaxed) },
-        4 => { s.e.value.load(.Relaxed) },
-        5 => { s.f.value.load(.Relaxed) },
-        6 => { s.g.value.load(.Relaxed) },
-        7 => { s.h.value.load(.Relaxed) },
-        _ => 0,
-    }
-}
-priv fn m_publish(s: MultiState, i: u64, value: u64, seq: u64) -> () {
-    match i {
-        0 => { s.a.value.store(value, .Relaxed)
-            s.a.seq.store(seq, .Release) },
-        1 => { s.b.value.store(value, .Relaxed)
-            s.b.seq.store(seq, .Release) },
-        2 => { s.c.value.store(value, .Relaxed)
-            s.c.seq.store(seq, .Release) },
-        3 => { s.d.value.store(value, .Relaxed)
-            s.d.seq.store(seq, .Release) },
-        4 => { s.e.value.store(value, .Relaxed)
-            s.e.seq.store(seq, .Release) },
-        5 => { s.f.value.store(value, .Relaxed)
-            s.f.seq.store(seq, .Release) },
-        6 => { s.g.value.store(value, .Relaxed)
-            s.g.seq.store(seq, .Release) },
-        7 => { s.h.value.store(value, .Relaxed)
-            s.h.seq.store(seq, .Release) },
-        _ => (),
-    }
-}
-priv fn m_recycle(s: MultiState, i: u64, seq: u64) -> () {
-    match i {
-        0 => { s.a.seq.store(seq, .Release) },
-        1 => { s.b.seq.store(seq, .Release) },
-        2 => { s.c.seq.store(seq, .Release) },
-        3 => { s.d.seq.store(seq, .Release) },
-        4 => { s.e.seq.store(seq, .Release) },
-        5 => { s.f.seq.store(seq, .Release) },
-        6 => { s.g.seq.store(seq, .Release) },
-        7 => { s.h.seq.store(seq, .Release) },
-        _ => (),
-    }
-}
+priv fn m_recycle(s: MultiState, i: u64, seq: u64) { s.seq[i].store(seq, .Release) }
 
 // Sequence-number reservation queue. A suspended owner of a reserved slot
 // can delay other participants. See the progress guarantees in the guide.

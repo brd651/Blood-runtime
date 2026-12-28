@@ -1,5 +1,28 @@
 # Linux release validation
 
+## 1.1.0
+
+Blood 0.0.24 and 0.0.25 each passed all 114 native tests at scheduler widths one and four, plus all 114 optimized tests at width four with underflow guards. Concurrency cases need four workers. The eight-package legacy subset passed all 66 tests at both widths on 0.0.22. The Linux x86-64 runs used WSL2, 4 KiB pages and Clang 21.1.8.
+
+Both compilers passed `BRT_ROUNDS=10 BRT_SOAK_SECONDS=60 make package`. Each built 20 ordinary programs and 21 static executables, including the direct-entry line counter. The link audit found no dynamic dependencies and verified the shared io_uring completion code used by polling and draining.
+
+| Report | Ordinary cycles in 60 s | Static cycles in 60 s |
+| --- | ---: | ---: |
+| [Blood 0.0.24](releases/1.1.0/qualification-0.0.24.json) | 327,550 | 286,419 |
+| [Blood 0.0.25](releases/1.1.0/qualification-0.0.25.json) | 331,008 | 301,259 |
+
+Across these four [continuous runs](soak.md), the runtime completed 1,246,236 cycles, transferred 1,276,145,664 queue values and checked 9,969,888 writes against the corresponding memory pages and file contents. Every process finished with the same number of open descriptors it started with. These short runs exercise resource reuse. They do not establish long-term memory behavior or production throughput.
+
+| Feature | Evidence |
+| --- | --- |
+| [Local queues](atomic.md) | Both queue types filled and drained at 1,048,576 slots. Tests also advanced counters through unsigned 64-bit rollover. In 40 stress rounds, two producers and two consumers delivered 4,800,000 values. Each round verified all 120,000 IDs exactly once. |
+| [Deadline-aware draining](drain-demo.md) | All 40 runs timed out with a live pipe read, resumed, checked the retained result of a separate fast operation and verified cancellation of a stalled read. The existing cancellation stress test submitted 1,280 requests, with 1,270 cancelled writes and 10 writes that finished first. |
+| [NUMA memory](numa-demo.md) | All four builds bound two pages to node 0 and verified the policy, node mask and reported residency of both pages. The host exposed only that node. Cross-node placement and interleaving performance still need multi-node hardware. |
+
+The API checks retained 325 Blood declarations and all 187 host signatures. The [15 new declarations](api-1.1.txt) and [one new package](manifests-1.1.txt) are recorded separately. Both compilers type-checked all 18 examples from 1.0.2 against the new packages and ran the prior atomic and async stress programs. Attempts to rewrite the additions after changing a 1.0 constant or adding a required capability failed.
+
+Only this runtime repository was built. Physical network devices, capture hardware and production consumers were outside this run. A drain deadline keeps the queue available for retry. Calling the original blocking `close` with outstanding work can still wait indefinitely.
+
 ## 1.0.2
 
 [Blood 0.0.24](releases/1.0.2/qualification-0.0.24.json) and [Blood 0.0.25](releases/1.0.2/qualification-0.0.25.json) passed `BRT_ROUNDS=10 make package` on Linux x86-64 under WSL2. Each passed 105 native tests at scheduler widths one and four and 105 in an optimized build with underflow guards at width four. The four-worker run exercises the concurrent cases. Blood 0.0.22 passed its 66-test legacy subset at both widths.

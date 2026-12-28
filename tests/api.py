@@ -12,6 +12,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "docs/api-1.0.txt"
 MANIFEST_BASELINE = ROOT / "docs/manifests-1.0.txt"
+ADDITIONS = ROOT / "docs/api-1.1.txt"
+NEW_MANIFESTS = ROOT / "docs/manifests-1.1.txt"
 
 
 class ManifestParser:
@@ -186,27 +188,32 @@ def snapshot():
     return sorted(lines + host), len(sigs), len(host)
 
 
+def additions(current, original, name):
+    """The 1.1 snapshot can add entries, never replace a 1.0 contract."""
+    lost = sorted(set(original) - set(current))
+    if lost:
+        raise ValueError(f"Removed or changed 1.0 entries in {name}\n" + "\n".join(lost))
+    return sorted(set(current) - set(original))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="record an intentional, reviewed API change")
+    parser.add_argument("--write", action="store_true", help="record reviewed 1.1 additions only")
     args = parser.parse_args()
-    if not args.write:
-        manifests = manifest_snapshot()
-        old_manifests = MANIFEST_BASELINE.read_text().splitlines()
-        if manifests != old_manifests:
-            print("\n".join(difflib.unified_diff(old_manifests, manifests, fromfile=MANIFEST_BASELINE.name,
-                                                 tofile="workspace manifests", lineterm="")))
-            sys.exit("Package requirements changed. Review compatibility before updating the baseline.")
+    manifests = manifest_snapshot()
+    extra = additions(manifests, MANIFEST_BASELINE.read_text().splitlines(), "package requirements")
     lines, packages, host = snapshot()
-    if args.write:
-        BASELINE.write_text("\n".join(lines) + "\n")
-        MANIFEST_BASELINE.write_text("\n".join(manifest_snapshot()) + "\n")
-    old = BASELINE.read_text().splitlines()
-    if old != lines:
-        print("\n".join(difflib.unified_diff(old, lines, fromfile=BASELINE.name,
-                                             tofile="workspace API", lineterm="")))
-        sys.exit("Public API changed. Review compatibility before updating the baseline.")
+    extension = additions(lines, BASELINE.read_text().splitlines(), "public API")
+    for path, expected in ((NEW_MANIFESTS, extra), (ADDITIONS, extension)):
+        if args.write:
+            path.write_text("".join(line + "\n" for line in expected))
+        old = path.read_text().splitlines()
+        if old != expected:
+            print("\n".join(difflib.unified_diff(old, expected, fromfile=path.name,
+                                                 tofile="workspace additions", lineterm="")))
+            sys.exit("Review the compatibility of the 1.1 additions before changing their baseline.")
     print(f"PASS {packages} Blood API declarations, {host} Linux host exports and package requirements")
+    print(f"PASS retained 1.0 contracts with {len(extension)} new entries and {len(extra)} new package manifest(s)")
 
 
 if __name__ == "__main__":

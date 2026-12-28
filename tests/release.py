@@ -31,7 +31,8 @@ def source_id(files):
     content = {name: (mode, hashlib.sha256(data).hexdigest()) for name, (data, mode) in files.items()
                if name.startswith(("packages/", "examples/", "host/", "tests/", "tools/"))
                or name in ("Makefile", "workspace.blood", "VERSION",
-                           "docs/api-1.0.txt", "docs/manifests-1.0.txt")}
+                           "docs/api-1.0.txt", "docs/manifests-1.0.txt",
+                           "docs/api-1.1.txt", "docs/manifests-1.1.txt")}
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
@@ -89,9 +90,35 @@ def check_lifecycle(result):
     require(result["exhausted"] is True and result["recovered"] is True, result)
 
 
+def check_numa(result):
+    node = result["node"]
+    require(result["status"] == "verified" and result["policy_verified"] is True and
+            result["policy"] == "bind" and result["bytes"] == 8192, result)
+    require(type(node) is int and 0 <= node < 64 and result["mask"] == 1 << node, result)
+    require(type(result["resident_node"]) is int and result["resident_node"] == node and
+            result["errno"] is None, result)
+
+
+def check_soak(result, seconds):
+    cycles = result["cycles"]
+    require(result["valid"] is True and result["backend"] == "ring", result)
+    require(result["seconds"] == seconds and result["elapsed_ns"] >= seconds * 1000000000, result)
+    require(type(cycles) is int and cycles >= 2, result)
+    require(result["writes"] == cycles * 8 and result["items"] == cycles * 1024, result)
+    require(0 < result["fd_before"] == result["fd_after"], result)
+
+
 def check_run(run):
     require(run.get("ring") == "strict", "Strict io_uring results required")
     check_cancellation(run["cancellation"])
+    drain = run["drain"]
+    require(drain["backend"] == "ring" and drain["elapsed_ns"] >= 20000000, drain)
+    for key in ("valid", "pending", "ready", "completion", "mixed", "cancelled", "closed"):
+        require(drain[key] is True, drain)
+    large = run["large"]
+    require(large["suite"] == "atomic-large" and large["passed"] is True, large)
+    require(large["capacity"] == 1024 and large["workers"] == 4, large)
+    require(large["expected"] == large["received"] == 120000 and large["elapsed_ns"] > 0, large)
     check_scale(run["reactor"])
     check_atomic(run["atomic"])
     check_lifecycle(run["lifecycle"])
@@ -105,7 +132,9 @@ def check_run(run):
     require(0 <= relay["batch_p50_ns"] <= relay["batch_p95_ns"] <= relay["elapsed_ns"], relay)
 
 
-def check_mode(mode, rounds):
+def check_mode(mode, rounds, seconds):
+    check_numa(mode["numa"])
+    check_soak(mode["soak"], seconds)
     require(mode["udp"] == ["IPv4", "IPv6"] and mode["affinity_widths"] == [1, 2], mode)
     check_scale(mode["reduced_limit"], constrained=True)
     bench = mode["benchmark"]
@@ -122,9 +151,11 @@ def check_report(report, build):
     require(report.get("passed") is True, "Missing strict qualification result")
     rounds = report.get("rounds")
     require(type(rounds) is int and 1 <= rounds <= 10000, "Invalid qualification round count")
+    seconds = report.get("soak_seconds")
+    require(type(seconds) is int and 1 <= seconds <= 86400, "Invalid soak duration")
     for key, value in build.items():
         if key in ("ordinary", "static"):
             require(report[key]["sha256"] == value, f"Unqualified {key} executables")
-            check_mode(report[key], rounds)
+            check_mode(report[key], rounds, seconds)
         else:
             require(report.get(key) == value, f"Qualification mismatch for {key}. Run make qualify.")

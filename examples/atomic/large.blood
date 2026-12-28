@@ -1,0 +1,94 @@
+namespace atomic_demo
+
+priv fn large_produce(q: brt_atomic.MultiQueue, parity: u64, stop: std.sync.Atomic<bool>, deadline: u64) {
+    for i in 0u64..60000u64 {
+        while !q.try_push(i * 2 + parity) {
+            if stop.load(.Acquire) || std.perf.now_ns() >= deadline {
+                stop.store(true, .Release)
+                return
+            }
+        }
+        if stop.load(.Acquire) { return }
+    }
+}
+
+priv fn large_consume(q: brt_atomic.MultiQueue, seen: [std.sync.Atomic<u64>],
+                      count: std.sync.Atomic<u64>, stop: std.sync.Atomic<bool>, deadline: u64) {
+    while count.load(.Acquire) < 120000 && !stop.load(.Acquire) {
+        if std.perf.now_ns() >= deadline { stop.store(true, .Release); return }
+        if q.try_pop() is .Some(v) {
+            if v >= 120000 { stop.store(true, .Release); return }
+            if seen[v].fetch_add(1, .Relaxed) != 0 { stop.store(true, .Release); return }
+            count.fetch_add(1, .Release)
+        }
+    }
+}
+
+priv fn large_report(valid: bool, width: u64, received: u64, elapsed: u64) -> u8 needs { std.sys.Stdio } {
+    let capacity = 1024u64
+    let json = "{\"suite\":\"atomic-large\",\"passed\":${if valid { "true" } else { "false" }},\"workers\":$width,\"capacity\":$capacity,\"expected\":120000,\"received\":$received,\"elapsed_ns\":$elapsed}\n"
+    std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 17 }
+    if valid { 0 } else { 19 }
+}
+
+priv fn large_stress() -> u8 needs { std.tasks.Tasks, std.sys.Stdio } {
+    let width = std.tasks.Tasks.width()
+    let capacity = 1024u64
+    let count = std.sync.Atomic.new<u64>(0)
+    let stop = std.sync.Atomic.new<bool>(false)
+    let start = std.perf.now_ns()
+    let deadline = stress_deadline(start)
+    let valid = width >= 4
+    let received = 0u64
+    if valid {
+        let .Some(q) = brt_atomic.MultiQueue.new(capacity) else { return large_report(false, width, 0, std.perf.now_ns() - start) }
+        // Verify full, FIFO and empty before starting concurrent traffic.
+        for i in 0u64..capacity {
+            if !q.try_push(i) { valid = false; break }
+        }
+        if q.try_push(capacity) { valid = false }
+        for i in 0u64..capacity {
+            if q.try_pop() is .Some(v) {
+                if v != i { valid = false }
+            } else { valid = false }
+        }
+        if q.try_pop().is_some() { valid = false }
+        if valid {
+            let seen: Vec<std.sync.Atomic<u64>> = []
+            seen.reserve(120000)
+            for _ in 0u64..120000u64 { seen.push(std.sync.Atomic.new<u64>(0)) }
+            scope {
+                let p1 = fork {
+                    let local = q.share()
+                    large_produce(local, 0, stop, deadline)
+                    brt_atomic.MultiQueue.release(move local)
+                }
+                let p2 = fork {
+                    let local = q.share()
+                    large_produce(local, 1, stop, deadline)
+                    brt_atomic.MultiQueue.release(move local)
+                }
+                let c1 = fork {
+                    let local = q.share()
+                    large_consume(local, seen.view_of(), count, stop, deadline)
+                    brt_atomic.MultiQueue.release(move local)
+                }
+                let local = q.share()
+                large_consume(local, seen.view_of(), count, stop, deadline)
+                brt_atomic.MultiQueue.release(move local)
+                std.tasks.Task.join_ok(move p1)
+                std.tasks.Task.join_ok(move p2)
+                std.tasks.Task.join_ok(move c1)
+            }
+            received = count.load(.Acquire)
+            valid = !stop.load(.Acquire) && received == 120000
+            for i in 0u64..120000u64 {
+                if seen[i].load(.Relaxed) != 1 { valid = false }
+            }
+            if q.try_pop().is_some() { valid = false }
+        }
+        brt_atomic.MultiQueue.release(move q)
+    }
+    let elapsed = std.perf.now_ns() - start
+    large_report(valid, width, received, elapsed)
+}
