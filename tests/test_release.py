@@ -45,6 +45,8 @@ def fixture():
         placement_demo=dict(bound=True, leases=64, reused=60, valid=True, page_mode="ordinary", node=2),
         shared_demo=dict(suite="shared", passed=True, frames=10000, bytes=sum(i % 129 for i in range(10000)),
                          elapsed_ns=100),
+        resilience_demo=dict(isolation=True, retry=True, probe=True, stale=True, grace=True, unknown=True,
+                             io=True, valid=True),
     )
 
 

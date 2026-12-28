@@ -2,6 +2,20 @@
 
 These reports record completed releases. Current builds use only the [pinned compiler](compatibility.md#compiler-policy).
 
+## 1.15.0
+
+[Blood 0.0.25 report](releases/1.15.0/qualification-0.0.25.json) on Linux x86-64 under WSL2 with 4 KiB pages and Clang 21.1.8. All 172 native tests passed with one and four scheduler threads. The API check retained the earlier contracts and counted 700 Blood declarations and 187 host exports.
+
+`BRT_ROUNDS=10 BRT_SOAK_SECONDS=120 make package` passed for 37 ordinary programs and 38 static executables. All static link maps passed the audit. The ordinary and static soaks completed 640,793 and 562,898 cycles respectively.
+
+The [supervisor check](resilience.md) exercised group isolation, bounded retries, a single recovery probe, stale completions, grace periods and uncertain results. The failure schedule was deterministic. The eventfd wake used the Linux kernel.
+
+The optimized four-thread build also passed all 172 tests with underflow guards. Each of the 20 stress rounds checked 17 feature probes. Across both soaks, the processes completed 9,629,528 writes and ended with their original descriptor counts. These are bounded checks.
+
+A separate constrained run passed all 17 probes three times per build with one and four scheduler threads. Each process had one allowed CPU except the hardware benchmark, which had two. The descriptor limit was 64 except for the 1,024-wait loop, which received 1,100.
+
+WSL2 exposed one NUMA node. Remote NUMA placement, interleaving, reserved huge pages, physical network devices and application deployments remain unverified. The Linux kit's hardware probe rejected `--require-multi` on this host. The longer `make production` run requires a multi-node system.
+
 ## 1.14.0
 
 [Blood 0.0.25 report](releases/1.14.0/qualification-0.0.25.json) on Linux x86-64 under WSL2 with 4 KiB pages and Clang 21.1.8. All 168 native tests passed with one and four scheduler threads. The API check retained the earlier contracts and counted 680 Blood declarations and 187 host exports.

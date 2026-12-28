@@ -1,0 +1,1 @@
+recovery | {"caps":[],"deps":[{"allow_ffi":false,"caps":[],"name":"brt_executor","path":"../executor"},{"allow_ffi":true,"caps":[],"name":"brt_resources","path":"../resources"}],"entry":null,"ffi":[],"name":"brt_recovery"}

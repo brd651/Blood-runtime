@@ -1,0 +1,12 @@
+Package {
+    name: "resilience_demo", entry: "resilience_demo.main", caps: [.Env,.Stdio]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "brt_recovery", source: .Path { path: "../../packages/recovery" }, allow_ffi: true },
+        Dep { name: "brt_resources", source: .Path { path: "../../packages/resources" }, allow_ffi: true },
+        Dep { name: "brt_loop", source: .Path { path: "../../packages/loop" }, allow_ffi: true },
+        Dep { name: "brt_executor", source: .Path { path: "../../packages/executor" } },
+        Dep { name: "brt_events", source: .Path { path: "../../packages/events" }, allow_ffi: true },
+        Dep { name: "brt_io", source: .Path { path: "../../packages/io" }, allow_ffi: true }
+    ]
+}

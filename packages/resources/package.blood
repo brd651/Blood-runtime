@@ -1,5 +1,5 @@
 Package {
-    name: "brt_resources", version: "1.14.0"
+    name: "brt_resources", version: "1.15.0"
     ffi: Ffi {}
     deps: [
         Dep { name: "brt_system", source: .Path { path: "../system" }, allow_ffi: true }

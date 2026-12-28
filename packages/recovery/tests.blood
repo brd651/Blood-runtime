@@ -1,0 +1,67 @@
+namespace brt_recovery
+
+priv fn limit() -> brt_resources.Limits { brt_resources.Limits { jobs: 3, bytes: 10, fds: 3 } }
+priv fn cost() -> brt_resources.Cost { brt_resources.Cost { bytes: 1, fds: 1 } }
+priv fn policy() -> Policy {
+ Policy { failures: 2, cooldown: 100, grace: 150, backoff: 10, max_backoff: 40, attempts: 3 }
+}
+
+test "old epochs release leases without changing the new circuit" {
+ let s = Supervisor.new(limit(),[limit(),limit()],policy())?
+ let a = s.begin(0,cost(),0,1000)?
+ let b = s.begin(0,cost(),0,1000)?
+ let other = s.begin(1,cost(),0,1000)?
+ let first = s.finish(a,.Failure,1)?
+ assert first is .Done
+ let old = s.begin(0,cost(),1,1000)?
+ assert s.finish(b,.Failure,2)? is .Open
+ assert s.finish(old,.Success,3)? is .Stale
+ assert s.circuit(0) is .Some(.Open { until: 102 })
+ assert s.finish(other,.Success,4)? is .Done
+ assert s.usage().jobs == 0 && s.usage().bytes == 0
+ assert s.finish(old,.Success,5)? is .Stale
+}
+
+test "only one probe and uncertain work retains its lease through grace" {
+ let s = Supervisor.new(limit(),[limit()],policy())?
+ let a = s.begin(0,cost(),0,10)?
+ assert s.advance(10)? == 1
+ assert s.usage().jobs == 1
+ assert (try s.begin(0,cost(),159,1000)).is_err()
+ let p = s.begin(0,cost(),160,170)?
+ assert (try s.begin(0,cost(),160,1000)) is .Err(Error.ProbeBusy)
+ assert s.advance(170)? == 1
+ assert (try s.begin(0,cost(),320,1000)) is .Err(Error.ProbeBusy)
+ assert s.finish(a,.Success,320)? is .Unknown
+ assert s.finish(p,.Failure,320)? is .Unknown
+ assert s.usage().jobs == 0
+ let next = s.begin(0,cost(),320,1000)?
+ assert s.finish(next,.Success,321)? is .Done
+ assert s.circuit(0) is .Some(.Closed)
+}
+
+test "retry permits respect backoff deadline budget and single use" {
+ let s = Supervisor.new(limit(),[limit()],policy())?
+ let a = s.begin(0,cost(),0,1000)?
+ let d = s.finish(a,.SafeFailure,1)?
+ assert d is .Retry { at: 11, attempt: _ }
+ assert s.usage().jobs == 0
+ assert (try s.retry(a,10)) is .Err(Error.TooEarly)
+ let b = s.retry(a,11)?
+ assert (try s.retry(a,11)) is .Err(Error.Stale)
+ assert s.finish(b,.SafeFailure,12)? is .Open
+ assert s.usage().jobs == 0
+ assert (try s.advance(11)) is .Err(Error.Clock)
+}
+
+test "unknown terminal outcomes never produce retry permits" {
+ let s = Supervisor.new(limit(),[limit()],policy())?
+ let a = s.begin(0,cost(),0,1000)?
+ assert s.finish(a,.Unknown,1)? is .Unknown
+ assert s.circuit(0) is .Some(.Open { until: 151 })
+ assert s.usage().jobs == 0
+ let p = FaultPlan.new([.SafeFailure,.Unknown])
+ assert p.next() is .Some(.SafeFailure)
+ assert p.next() is .Some(.Unknown)
+ assert p.next().is_none()
+}

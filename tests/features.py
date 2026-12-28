@@ -18,6 +18,7 @@ PROBES = {
     "resources_demo": "--stress",
     "placement_demo": "--stress",
     "shared_demo": "--stress",
+    "resilience_demo": "--stress",
 }
 
 
@@ -74,6 +75,8 @@ def check_features(results):
     fields(results["shared_demo"], suite="shared", passed=True, frames=10000, bytes=sum(i % 129 for i in
                                    range(10000)))
     require(positive(results["shared_demo"]["elapsed_ns"]), results["shared_demo"])
+    fields(results["resilience_demo"], isolation=True, retry=True, probe=True, stale=True, grace=True,
+                                       unknown=True, io=True, valid=True)
 
 
 def check_hardware(sample, require_multi=False):

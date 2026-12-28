@@ -1,4 +1,4 @@
-# brt_memory 1.14.0
+# brt_memory 1.15.0
 
 Keep a record and its bytes at stable addresses while an operation owns them. Move the handles between queues, hold them through cancellation, and recover them when the operation finishes. The [library](../packages/memory/) uses Blood's standard library only. The [example](../examples/memory/main.blood) pairs a boxed record with a pooled buffer.
 

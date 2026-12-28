@@ -1,6 +1,6 @@
 Package {
  name: "brt_blocking"
- version: "1.14.0"
+ version: "1.15.0"
  caps: [.Scheduler]
  ffi: Ffi { symbols: ["syscall","calloc","free","__errno_location"] }
  deps: [Dep { name: "brt_asyncio", source: .Path { path: "../asyncio" }, allow_ffi: true }]

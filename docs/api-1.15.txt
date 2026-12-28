@@ -1,0 +1,20 @@
+brt_recovery.Attempt | @derive(Copy, std.Eq) pub struct Attempt { priv owner: u64, priv slot: u32, priv serial: u64 }
+brt_recovery.Circuit | @derive(Copy) pub enum Circuit { Closed, Open { until: u64 }, Probe }
+brt_recovery.Decision | @derive(Copy) pub enum Decision { Done, Retry { attempt: Attempt, at: u64 }, Open, Unknown, Stale }
+brt_recovery.Eq_for_Attempt | impl std.Eq for brt_recovery.Attempt
+brt_recovery.Error | pub enum Error { Invalid, Clock, Deadline, Open, ProbeBusy, TooEarly, Stale, Budget { reason: brt_resources.Denied } }
+brt_recovery.FaultPlan | pub struct FaultPlan { priv outcomes: Vec<Outcome>, priv cursor: u64 }
+brt_recovery.FaultPlan.new | pub fn FaultPlan.new(outcomes: [Outcome]) -> FaultPlan
+brt_recovery.FaultPlan.next | pub fn FaultPlan.next(mut p: FaultPlan) -> Option<Outcome>
+brt_recovery.Outcome | @derive(Copy) pub enum Outcome { Success, SafeFailure, Failure, Unknown }
+brt_recovery.Policy | @derive(Copy) pub struct Policy { pub failures: u32, pub cooldown: u64, pub grace: u64, pub backoff: u64, pub max_backoff: u64, pub attempts: u32, }
+brt_recovery.Supervisor | pub struct Supervisor { priv budget: brt_resources.Budget, priv groups: Vec<Group>, priv slots: Vec<Slot>, priv policy: Policy, priv owner: u64, priv next: u64, priv now: u64, }
+brt_recovery.Supervisor.advance | pub fn Supervisor.advance(mut s: Supervisor, now: u64) -> u64 fails { Error }
+brt_recovery.Supervisor.begin | pub fn Supervisor.begin(mut s: Supervisor, group: u64, cost: brt_resources.Cost, now: u64, deadline: u64) -> Attempt fails { Error }
+brt_recovery.Supervisor.circuit | pub fn Supervisor.circuit(s: Supervisor, group: u64) -> Option<Circuit>
+brt_recovery.Supervisor.discard | pub fn Supervisor.discard(mut s: Supervisor, a: Attempt) -> bool
+brt_recovery.Supervisor.finish | pub fn Supervisor.finish(mut s: Supervisor, a: Attempt, outcome: Outcome, now: u64) -> Decision fails { Error }
+brt_recovery.Supervisor.group_usage | pub fn Supervisor.group_usage(s: Supervisor, group: u64) -> Option<brt_resources.Usage>
+brt_recovery.Supervisor.new | pub fn Supervisor.new(total: brt_resources.Limits, limits: [brt_resources.Limits], policy: Policy) -> Supervisor fails { Error }
+brt_recovery.Supervisor.retry | pub fn Supervisor.retry(mut s: Supervisor, a: Attempt, now: u64) -> Attempt fails { Error }
+brt_recovery.Supervisor.usage | pub fn Supervisor.usage(s: Supervisor) -> brt_resources.Usage

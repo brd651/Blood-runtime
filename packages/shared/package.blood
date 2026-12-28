@@ -1,5 +1,5 @@
 Package {
-    name: "brt_shared", version: "1.14.0"
+    name: "brt_shared", version: "1.15.0"
     ffi: Ffi { symbols: ["memfd_create", "ftruncate", "close"] }
     test_caps: [.Fs, .Scheduler]
 }

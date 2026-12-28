@@ -1,0 +1,99 @@
+namespace resilience_demo
+
+struct Checks {
+ isolation: bool = false, retry: bool = false, probe: bool = false,
+ stale: bool = false, grace: bool = false, unknown: bool = false, io: bool = false,
+}
+priv fn limits() -> brt_resources.Limits { brt_resources.Limits { jobs: 4, bytes: 100, fds: 4 } }
+priv fn cost() -> brt_resources.Cost { brt_resources.Cost { bytes: 1, fds: 1 } }
+priv fn scenario(mut c: Checks) -> bool {
+ let policy = brt_recovery.Policy { failures: 2, cooldown: 100, grace: 150, backoff: 10, max_backoff: 40, attempts: 3 }
+ let s = brt_recovery.Supervisor.new(limits(),[limits(),limits()],policy) catch { _ => return false }
+ let plan = brt_recovery.FaultPlan.new([.SafeFailure,.Failure,.Success,.Success,.Unknown])
+ let a = s.begin(0,cost(),0,1000) catch { _ => return false }
+ let b = s.begin(0,cost(),0,1000) catch { _ => return false }
+ let healthy = s.begin(1,cost(),0,1000) catch { _ => return false }
+ let o = plan.next() ?? return false
+ let d = s.finish(a,o,1) catch { _ => return false }
+ if !(d is .Retry { at: 11, .. }) { return false }
+ let old = s.begin(0,cost(),1,1000) catch { _ => return false }
+ let o = plan.next() ?? return false
+ let d = s.finish(b,o,2) catch { _ => return false }
+ if !(d is .Open) { return false }
+ c.isolation = s.circuit(0) is .Some(.Open { until: 102 }) && s.circuit(1) is .Some(.Closed)
+ let o = plan.next() ?? return false
+ let d = s.finish(old,o,3) catch { _ => return false }
+ c.stale = d is .Stale && (s.group_usage(0) is .Some(u) && u.jobs == 0)
+ if !s.discard(a) { return false }
+ let d = s.finish(healthy,.Success,4) catch { _ => return false }
+ if !(d is .Done) { return false }
+ let early = try s.begin(0,cost(),101,1000)
+ if !early.is_err() { return false }
+ let p = s.begin(0,cost(),102,120) catch { _ => return false }
+ let competing = try s.begin(0,cost(),102,1000)
+ c.probe = competing is .Err(brt_recovery.Error.ProbeBusy)
+ let expired = s.advance(120) catch { _ => return false }
+ if expired != 1 { return false }
+ let blocked = try s.begin(0,cost(),270,1000)
+ c.grace = blocked is .Err(brt_recovery.Error.ProbeBusy) && s.usage().jobs == 1
+ let d = s.finish(p,.Success,271) catch { _ => return false }
+ if !(d is .Unknown) { return false }
+ let p2 = s.begin(0,cost(),271,1000) catch { _ => return false }
+ let d = s.finish(p2,.Success,272) catch { _ => return false }
+ if !(d is .Done) || !(s.circuit(0) is .Some(.Closed)) { return false }
+ let t = s.begin(1,cost(),273,1000) catch { _ => return false }
+ let d = s.finish(t,.SafeFailure,274) catch { _ => return false }
+ if !(d is .Retry { at: 284, .. }) { return false }
+ let early = try s.retry(t,283)
+ if !(early is .Err(brt_recovery.Error.TooEarly)) { return false }
+ let t2 = s.retry(t,284) catch { _ => return false }
+ let stale = s.finish(t,.Success,285) catch { _ => return false }
+ let d = s.finish(t2,.Success,286) catch { _ => return false }
+ c.retry = stale is .Stale && d is .Done
+ let t = s.begin(1,cost(),287,1000) catch { _ => return false }
+ let d = s.finish(t,.Unknown,288) catch { _ => return false }
+ c.unknown = d is .Unknown && s.circuit(1) is .Some(.Open { .. })
+ c.isolation && c.retry && c.probe && c.stale && c.grace && c.unknown &&
+ s.usage().jobs == 0 && s.usage().bytes == 0 && s.usage().fds == 0
+}
+priv fn io_step() -> bool needs { brt_events.Native, std.Unsafe } {
+ let wake = brt_events.Wake.new() catch { _ => return false }
+ defer brt_events.Wake.close(move wake)
+ let driver = brt_loop.Driver.new(1) catch { _ => return false }
+ defer brt_loop.Driver.close(move driver)
+ let .Some(task) = driver.spawn(1,.None) else { return false }
+ let first = driver.next(0) catch { _ => return false }
+ if first.is_none() { return false }
+ driver.watch(task,wake.fd(),brt_events.READ,std.perf.now_ns()+1000000000) catch { _ => return false }
+ wake.signal() catch { _ => return false }
+ let step = driver.next(std.perf.now_ns()+1000000000) catch { _ => return false }
+ if step is .Some(s) {
+  if s.task != task || s.timed_out || (s.flags & brt_events.READ) == 0 { return false }
+ } else { return false }
+ let _ = wake.drain() catch { _ => return false }
+ if !(driver.finish(task,.Completed) catch { _ => return false }) { return false }
+ driver.join(task) is .Some(.Completed)
+}
+pub fn main() -> u8 {
+ provide { brt_events.Native, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc } {
+  let args = std.os.args()
+  let stress = args.len() == 1 && args[0] == "--stress"
+  if args.len() != 0 && !stress { return 2 }
+  let c = Checks {}
+  let valid = scenario(mut c)
+  c.io = io_step()
+  valid = valid && c.io
+  if stress {
+   let a = if c.isolation { "true" } else { "false" }
+   let b = if c.retry { "true" } else { "false" }
+   let p = if c.probe { "true" } else { "false" }
+   let s = if c.stale { "true" } else { "false" }
+   let g = if c.grace { "true" } else { "false" }
+   let u = if c.unknown { "true" } else { "false" }
+   let i = if c.io { "true" } else { "false" }
+   let v = if valid { "true" } else { "false" }
+   std.os.print("{\"isolation\":$a,\"retry\":$b,\"probe\":$p,\"stale\":$s,\"grace\":$g,\"unknown\":$u,\"io\":$i,\"valid\":$v}\n") catch { _ => return 3 }
+  }
+  if valid { 0 } else { 1 }
+ }
+}

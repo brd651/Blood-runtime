@@ -1,0 +1,216 @@
+namespace brt_recovery
+
+@derive(Copy)
+pub struct Policy {
+ pub failures: u32, pub cooldown: u64, pub grace: u64,
+ pub backoff: u64, pub max_backoff: u64, pub attempts: u32,
+}
+@derive(Copy)
+pub enum Circuit { Closed, Open { until: u64 }, Probe }
+@derive(Copy)
+pub enum Outcome { Success, SafeFailure, Failure, Unknown }
+@derive(Copy, std.Eq)
+pub struct Attempt { priv owner: u64, priv slot: u32, priv serial: u64 }
+@derive(Copy)
+pub enum Decision { Done, Retry { attempt: Attempt, at: u64 }, Open, Unknown, Stale }
+pub enum Error { Invalid, Clock, Deadline, Open, ProbeBusy, TooEarly, Stale, Budget { reason: brt_resources.Denied } }
+@derive(Copy)
+priv struct Group { circuit: Circuit, epoch: u64, failures: u32 }
+@derive(Copy)
+priv struct Slot {
+ state: u32, serial: u64, group: u64, epoch: u64, lease: Option<brt_resources.Lease>,
+ cost: brt_resources.Cost, deadline: u64, due: u64, tries: u32, probe: bool,
+}
+/// Single-owner supervisor. Timed-out work retains its lease until its
+/// terminal outcome is reported, even when the circuit has moved on.
+pub struct Supervisor {
+ priv budget: brt_resources.Budget, priv groups: Vec<Group>, priv slots: Vec<Slot>,
+ priv policy: Policy, priv owner: u64, priv next: u64, priv now: u64,
+}
+priv fn empty() -> Slot {
+ Slot { state: 0, serial: 0, group: 0, epoch: 0, lease: .None,
+        cost: brt_resources.Cost { bytes: 0, fds: 0 }, deadline: 0, due: 0, tries: 0, probe: false }
+}
+priv fn plus(a: u64, b: u64) -> u64 {
+ if b > 0xffffffffffffffff-a { 0xffffffffffffffff } else { a+b }
+}
+pub fn Supervisor.new(total: brt_resources.Limits, limits: [brt_resources.Limits], policy: Policy)
+ -> Supervisor fails { Error } {
+ if policy.failures == 0 || policy.attempts == 0 || policy.backoff == 0 ||
+    policy.max_backoff < policy.backoff || policy.cooldown == 0 { fail Error.Invalid }
+ let budget = brt_resources.Budget.new(total,limits) ?? fail Error.Invalid
+ let groups: Vec<Group> = []
+ for _ in limits { groups.push(Group { circuit: .Closed, epoch: 1, failures: 0 }) }
+ let slots: Vec<Slot> = []
+ Supervisor { budget: move budget, groups, slots, policy, owner: std.sync.next_unique_id(), next: 1, now: 0 }
+}
+pub fn Supervisor.circuit(s: Supervisor, group: u64) -> Option<Circuit> {
+ if group >= s.groups.len() { .None } else { .Some(s.groups[group].circuit) }
+}
+pub fn Supervisor.usage(s: Supervisor) -> brt_resources.Usage { s.budget.usage() }
+pub fn Supervisor.group_usage(s: Supervisor, group: u64) -> Option<brt_resources.Usage> { s.budget.group_usage(group) }
+
+priv fn open_group(mut s: Supervisor, group: u64, until: u64) {
+ let g = s.groups[group]
+ // Saturation leaves this group permanently open.
+ if g.epoch == 0xffffffffffffffff {
+  s.groups[group].circuit = .Open { until: 0xffffffffffffffff }
+  return
+ }
+ s.groups[group].epoch += 1
+ s.groups[group].circuit = .Open { until }
+}
+priv fn delay(s: Supervisor, tries: u32) -> u64 {
+ let d = s.policy.backoff
+ let i = 1u32
+ while i < tries && d < s.policy.max_backoff {
+  d = if d > s.policy.max_backoff / 2 { s.policy.max_backoff } else { d*2 }
+  i += 1
+ }
+ d
+}
+/// Advance the caller's monotonic clock. A deadline makes the result
+/// uncertain and opens its circuit. The lease stays owned until finish.
+pub fn Supervisor.advance(mut s: Supervisor, now: u64) -> u64 fails { Error } {
+ if now < s.now { fail Error.Clock }
+ s.now = now
+ let expired = 0u64
+ for i in 0u64..s.slots.len() {
+  let slot = s.slots[i]
+  if slot.state == 1 && now >= slot.deadline {
+   s.slots[i].state = 2
+   expired += 1
+   if s.groups[slot.group].epoch == slot.epoch {
+    open_group(mut s,slot.group,plus(now,std.num.max(s.policy.grace,s.policy.cooldown)))
+   }
+  } else if slot.state == 3 && now >= slot.deadline {
+   s.slots[i] = empty()
+  }
+ }
+ expired
+}
+priv fn reserve(mut s: Supervisor, group: u64, cost: brt_resources.Cost, deadline: u64, tries: u32, index: u64)
+ -> Attempt fails { Error } {
+ if s.next >= 0x7fffffffffffffff { fail Error.Invalid }
+ let g = s.groups[group]
+ let probe = false
+ match g.circuit {
+  .Closed => (),
+  .Open { until } => {
+   if s.now < until || until == 0xffffffffffffffff { fail Error.Open }
+   if g.epoch == 0xffffffffffffffff { fail Error.Open }
+   for i in 0u64..s.slots.len() {
+    let slot = s.slots[i]
+    if slot.group == group && slot.state == 2 && slot.probe { fail Error.ProbeBusy }
+   }
+   probe = true
+  },
+  .Probe => { fail Error.ProbeBusy },
+ }
+ let lease = s.budget.reserve(group,cost) catch { reason => fail Error.Budget { reason } }
+ if probe {
+  s.groups[group].epoch += 1
+  s.groups[group].circuit = .Probe
+ }
+ let serial = s.next
+ s.next += 1
+ s.slots[index] = Slot { state: 1, serial, group, epoch: s.groups[group].epoch,
+                         lease: .Some(lease), cost, deadline, due: 0, tries, probe }
+ Attempt { owner: s.owner, slot: index.to_u32(), serial }
+}
+pub fn Supervisor.begin(mut s: Supervisor, group: u64, cost: brt_resources.Cost, now: u64, deadline: u64)
+ -> Attempt fails { Error } {
+ let _ = s.advance(now)?
+ if group >= s.groups.len() { fail Error.Invalid }
+ if now >= deadline { fail Error.Deadline }
+ let index = 0u64
+ while index < s.slots.len() && s.slots[index].state != 0 { index += 1 }
+ if index == s.slots.len() {
+  if index >= 65536 { fail Error.Invalid }
+  s.slots.push(empty())
+ }
+ reserve(mut s,group,cost,deadline,1,index)?
+}
+priv fn current(s: Supervisor, a: Attempt) -> bool {
+ a.owner == s.owner && a.slot.to_u64() < s.slots.len() &&
+ s.slots[a.slot.to_u64()].serial == a.serial && s.slots[a.slot.to_u64()].state != 0
+}
+/// Report a terminal outcome exactly once. SafeFailure means the caller has
+/// confirmed retrying cannot duplicate an effect. Unknown is never retried.
+pub fn Supervisor.finish(mut s: Supervisor, a: Attempt, outcome: Outcome, now: u64) -> Decision fails { Error } {
+ let _ = s.advance(now)?
+ if !current(s,a) { return .Stale }
+ let i = a.slot.to_u64()
+ let slot = s.slots[i]
+ if slot.state == 3 { return .Stale }
+ if slot.lease is .Some(l) {
+  if !s.budget.release(l) { fail Error.Invalid }
+ }
+ s.slots[i] = empty()
+ if slot.state == 2 { return .Unknown }
+ if s.groups[slot.group].epoch != slot.epoch { return .Stale }
+ if outcome is .Unknown {
+  open_group(mut s,slot.group,plus(now,std.num.max(s.policy.grace,s.policy.cooldown)))
+  return .Unknown
+ }
+ if outcome is .Success {
+  if s.groups[slot.group].circuit is .Probe {
+   if s.groups[slot.group].epoch == 0xffffffffffffffff {
+    open_group(mut s,slot.group,0xffffffffffffffff)
+   } else {
+    s.groups[slot.group].epoch += 1
+    s.groups[slot.group].circuit = .Closed
+   }
+  }
+  s.groups[slot.group].failures = 0
+  return .Done
+ }
+ if s.groups[slot.group].failures < 0xffffffff { s.groups[slot.group].failures += 1 }
+ if s.groups[slot.group].circuit is .Probe || s.groups[slot.group].failures >= s.policy.failures {
+  open_group(mut s,slot.group,plus(now,s.policy.cooldown))
+  return .Open
+ }
+ if outcome is .SafeFailure && slot.tries < s.policy.attempts {
+  let due = plus(now,delay(s,slot.tries))
+  if due < slot.deadline {
+   s.slots[i] = Slot { state: 3, serial: slot.serial, group: slot.group, epoch: slot.epoch,
+                       lease: .None, cost: slot.cost, deadline: slot.deadline, due,
+                       tries: slot.tries, probe: slot.probe }
+   return .Retry { attempt: a, at: due }
+  }
+ }
+ .Done
+}
+/// Retry permits are single-use and do not hold budget while waiting.
+pub fn Supervisor.retry(mut s: Supervisor, a: Attempt, now: u64) -> Attempt fails { Error } {
+ let _ = s.advance(now)?
+ if !current(s,a) { fail Error.Stale }
+ let i = a.slot.to_u64()
+ let slot = s.slots[i]
+ if slot.state != 3 || slot.epoch != s.groups[slot.group].epoch { fail Error.Stale }
+ if now < slot.due { fail Error.TooEarly }
+ // Leave the permit intact when budget is temporarily unavailable.
+ reserve(mut s,slot.group,slot.cost,slot.deadline,slot.tries+1,i)?
+}
+pub fn Supervisor.discard(mut s: Supervisor, a: Attempt) -> bool {
+ if !current(s,a) { return false }
+ let i = a.slot.to_u64()
+ if s.slots[i].state != 3 { return false }
+ s.slots[i] = empty()
+ true
+}
+
+/// A deterministic sequence for simulations and fault-injection tests.
+/// The supervisor itself never fabricates outcomes.
+pub struct FaultPlan { priv outcomes: Vec<Outcome>, priv cursor: u64 }
+pub fn FaultPlan.new(outcomes: [Outcome]) -> FaultPlan {
+ let values: Vec<Outcome> = []
+ for o in outcomes { values.push(o) }
+ FaultPlan { outcomes: values, cursor: 0 }
+}
+pub fn FaultPlan.next(mut p: FaultPlan) -> Option<Outcome> {
+ if p.cursor >= p.outcomes.len() { return .None }
+ let o = p.outcomes[p.cursor]
+ p.cursor += 1
+ .Some(o)
+}
