@@ -1,0 +1,13 @@
+Package {
+ name: "transport_demo"
+ version: "1.15.0"
+ entry: "transport_demo.main"
+ caps: [.Env, .Stdio]
+ ffi: Ffi {}
+ deps: [
+  Dep { name: "brt_transport", source: .Path { path: "../../packages/transport" }, allow_ffi: true },
+  Dep { name: "brt_asyncio", source: .Path { path: "../../packages/asyncio" }, allow_ffi: true },
+  Dep { name: "brt_io", source: .Path { path: "../../packages/io" }, allow_ffi: true },
+  Dep { name: "brt_net", source: .Path { path: "../../packages/net" }, allow_ffi: true }
+ ]
+}

@@ -1,0 +1,41 @@
+brt_asyncio.Accepted | pub linear struct Accepted { priv fd: i32 }
+brt_asyncio.Accepted.close | pub fn Accepted.close(move a: Accepted) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Accepted.raw | pub fn Accepted.raw(a: Accepted) -> i32
+brt_asyncio.Acceptor | pub linear struct Acceptor { priv ring: Queue, priv listener: i32, priv active: bool, priv cancelling: bool, priv controls: u32, }
+brt_asyncio.Acceptor.active | pub fn Acceptor.active(a: Acceptor) -> bool
+brt_asyncio.Acceptor.cancel | pub fn Acceptor.cancel(mut a: Acceptor) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Acceptor.close | pub fn Acceptor.close(move a: Acceptor) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Acceptor.controls | pub fn Acceptor.controls(a: Acceptor) -> u32
+brt_asyncio.Acceptor.next | pub fn Acceptor.next(mut a: Acceptor, deadline: u64) -> Option<Accepted> from {} needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Acceptor.open | pub fn Acceptor.open(listener: i32, depth: u32) -> Acceptor needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Acceptor.start | pub fn Acceptor.start(mut a: Acceptor) needs { Linux, std.Unsafe } fails { Error }
+brt_transport.BufferLease | @derive(Copy) pub struct BufferLease { priv owner: u64, priv slot: u32, priv generation: u64 }
+brt_transport.BufferPool | pub linear struct BufferPool { priv owner: u64, priv data: u64, priv tags: u64, priv used: u64, priv count: u32, priv size: u32 }
+brt_transport.BufferPool.acquire | pub fn BufferPool.acquire(mut p: BufferPool) -> BufferLease needs { std.Unsafe } fails { Error }
+brt_transport.BufferPool.close | pub fn BufferPool.close(move p: BufferPool) needs { Linux, std.Unsafe } fails { Error }
+brt_transport.BufferPool.open | pub fn BufferPool.open(count: u32, size: u32) -> BufferPool needs { Linux } fails { Error }
+brt_transport.BufferPool.release | pub fn BufferPool.release(mut p: BufferPool, l: BufferLease) needs { std.Unsafe } fails { Error }
+brt_transport.BufferPool.store | pub fn BufferPool.store(p: BufferPool, l: BufferLease, bytes: [u8]) needs { std.Unsafe } fails { Error }
+brt_transport.BufferPool.to_copy | pub fn BufferPool.to_copy(p: BufferPool, l: BufferLease, len: u32) -> std.bytes.Bytes needs { std.Unsafe } fails { Error }
+brt_transport.Error | pub enum Error { Invalid, Busy, Stale, Os { code: i32 } }
+brt_transport.Linux | pub extern service Linux { fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall" fn alloc(n: u64, size: u64) -> u64 = "calloc" fn free(p: u64) = "free" fn errno() -> u64 = "__errno_location" }
+brt_transport.Pacer | pub struct Pacer { priv rate: u64, priv burst: u64, priv tokens: u64, priv last: u64, priv fraction: u64 }
+brt_transport.Pacer.new | pub fn Pacer.new(rate: u64, burst: u64, now: u64) -> Pacer fails { Error }
+brt_transport.Pacer.take | pub fn Pacer.take(mut p: Pacer, requested: u64, now: u64) -> u64
+brt_transport.Pool | pub linear struct Pool { priv owner: u64, priv fds: u64, priv generations: u64, priv busy: u64, priv capacity: u32 }
+brt_transport.Pool.checkout | pub fn Pool.checkout(mut p: Pool) -> Ticket needs { std.Unsafe } fails { Error }
+brt_transport.Pool.close | pub fn Pool.close(move p: Pool) needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Pool.fd | pub fn Pool.fd(p: Pool, t: Ticket) -> i32 needs { std.Unsafe } fails { Error }
+brt_transport.Pool.insert | pub fn Pool.insert(mut p: Pool, fd: i32) -> u32 needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Pool.open | pub fn Pool.open(capacity: u32) -> Pool needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Pool.release | pub fn Pool.release(mut p: Pool, t: Ticket) needs { std.Unsafe } fails { Error }
+brt_transport.Pool.remove | pub fn Pool.remove(mut p: Pool, i: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Progress | pub struct Progress { pub received: u64, pub sent: u64, pub pending: u64, pub finished: bool }
+brt_transport.Relay | pub linear struct Relay { priv read_pipe: i32, priv write_pipe: i32, priv source: i32, priv destination: i32, priv queued: u64, priv eof: bool, priv limit: u64 }
+brt_transport.Relay.close | pub fn Relay.close(move r: Relay) needs { Linux }
+brt_transport.Relay.open | pub fn Relay.open(source: i32, destination: i32, limit: u64) -> Relay needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Relay.step | pub fn Relay.step(mut r: Relay, budget: u64) -> Progress needs { Linux, std.Unsafe } fails { Error }
+brt_transport.Ticket | @derive(Copy) pub struct Ticket { priv owner: u64, priv index: u32, priv generation: u64 }
+brt_transport.busy_poll | pub fn busy_poll(fd: i32, us: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_transport.notsent_lowat | pub fn notsent_lowat(fd: i32, bytes: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_transport.user_timeout | pub fn user_timeout(fd: i32, ms: u32) needs { Linux, std.Unsafe } fails { Error }

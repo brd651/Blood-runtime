@@ -1,0 +1,168 @@
+namespace brt_asyncio
+
+/// A dedicated ring owns the multishot accept request. The listening descriptor
+/// remains the caller's responsibility. Accepted sockets are nonblocking.
+pub linear struct Acceptor {
+    priv ring: Queue,
+    priv listener: i32,
+    priv active: bool,
+    priv cancelling: bool,
+    priv controls: u32,
+}
+pub linear struct Accepted { priv fd: i32 }
+pub fn Accepted.raw(a: Accepted) -> i32 { a.fd }
+pub fn Accepted.close(move a: Accepted) needs { Linux, std.Unsafe } fails { Error } {
+    let Accepted { fd } = move a
+    if Linux.call(3,fd.to_u64(),0,0,0,0,0) < 0 { fail err() }
+}
+pub fn Acceptor.open(listener: i32, depth: u32) -> Acceptor needs { Linux, std.Unsafe } fails { Error } {
+    if listener < 0 { fail Error.Invalid }
+    let ring = Queue.open(depth,false)?
+    Acceptor { ring: move ring, listener, active: false, cancelling: false, controls: 0 }
+}
+
+priv fn accept_submit(q: Queue, fd: i32) needs { Linux, std.Unsafe } fails { Error } {
+    let tail = acquire(q.sqtail)
+    if tail.wrapping_sub(acquire(q.sqhead)) >= q.entries { fail Error.Busy }
+    let index = tail & word(q.sqmask)
+    let sqe = q.sqes + index.to_u64()*64
+    for j in 0u64..8u64 { wide(sqe+j*8,0) }
+    byte_put(sqe,13) // IORING_OP_ACCEPT
+    half_put(sqe+2,1) // IORING_ACCEPT_MULTISHOT
+    put(sqe+4,fd.to_u32())
+    put(sqe+28,0x80800) // SOCK_NONBLOCK | SOCK_CLOEXEC
+    wide(sqe+32,1)
+    put(q.array+index.to_u64()*4,index)
+    release(q.sqtail,tail.wrapping_add(1))
+    submit_one(q,tail)?
+}
+pub fn Acceptor.start(mut a: Acceptor) needs { Linux, std.Unsafe } fails { Error } {
+    if a.active || a.controls != 0 { fail Error.Busy }
+    accept_submit(a.ring,a.listener)?
+    a.active = true
+    a.cancelling = false
+}
+pub fn Acceptor.cancel(mut a: Acceptor) -> bool needs { Linux, std.Unsafe } fails { Error } {
+    if !a.active || a.cancelling { return false }
+    net_submit(a.ring,14,0,0,0,0,1,0,0,2)?
+    a.cancelling = true
+    a.controls += 1
+    true
+}
+pub fn Acceptor.active(a: Acceptor) -> bool { a.active }
+pub fn Acceptor.controls(a: Acceptor) -> u32 { a.controls }
+/// A deadline leaves the request active. Each returned socket is owned by the
+/// caller and must be closed explicitly.
+pub fn Acceptor.next(mut a: Acceptor, deadline: u64) -> Option<Accepted> from {}
+    needs { Linux, std.Unsafe } fails { Error } {
+    loop {
+        if !a.active && a.controls == 0 { return .None }
+        let c = net_next(a.ring,deadline)?
+        if c is .None { return .None }
+        if c is .Some(item) {
+            if item.id == 2 {
+                if a.controls == 0 { fail Error.Protocol }
+                a.controls -= 1
+                if item.result < 0 && item.result != -2 {
+                    a.cancelling = false
+                    fail Error.Os { code: -item.result }
+                }
+                continue
+            }
+            if item.id != 1 { fail Error.Protocol }
+            if !has_more(item.flags) { a.active = false; a.cancelling = false }
+            if item.result >= 0 { return .Some(Accepted { fd: item.result }) }
+            if item.result == -125 && !a.active { continue }
+            fail Error.Os { code: -item.result }
+        }
+    }
+    .None
+}
+// A failed cancel or allocation must not strand descriptors already
+// installed in the process. Sweep the visible CQ without allocating or
+// waiting. Only accept results, never control completions, own a descriptor.
+priv fn close_visible_accepts(q: Queue) needs { Linux, std.Unsafe } {
+    let head = acquire(q.cqhead)
+    let tail = acquire(q.cqtail)
+    while head != tail {
+        let c = q.cqes + (head & word(q.cqmask)).to_u64()*16
+        let fd = std.ffi.Ptr.from_raw<i32>(c+8).read()
+        if get64(c) == 1 && fd >= 0 { closefd(fd.to_u64()) }
+        head = head.wrapping_add(1)
+        release(q.cqhead,head)
+    }
+}
+
+/// Cancel and dispose of any accepted sockets still waiting in the CQ.
+pub fn Acceptor.close(move a: Acceptor) needs { Linux, std.Unsafe } fails { Error } {
+    let failure: Option<Error> = .None
+    let deadline = std.perf.now_ns()+5000000000
+    let errors = 0u32
+    while a.active || a.controls != 0 {
+        if errors >= 3 || std.perf.now_ns() >= deadline {
+            if failure is .None { failure = .Some(Error.Busy) }
+            break
+        }
+        if a.active && !a.cancelling {
+            match try a.cancel() {
+                .Err(e) => {
+                    if failure is .None { failure = .Some(e) }
+                    errors += 1
+                    continue
+                },
+                .Ok(_) => (),
+            }
+        }
+        match try a.next(deadline) {
+            .Ok(.Some(client)) => {
+                match try client.close() {
+                    .Err(e) => { if failure is .None { failure = .Some(e) } },
+                    .Ok(_) => (),
+                }
+            },
+            .Ok(.None) => (),
+            .Err(e) => {
+                if failure is .None { failure = .Some(e) }
+                errors += 1
+            },
+        }
+    }
+    if failure is .Some(_) { close_visible_accepts(a.ring) }
+    let Acceptor { ring, .. } = move a
+    match try ring.close() { .Err(e) => { if failure is .None { failure = .Some(e) } }, .Ok(_) => () }
+    if failure is .Some(e) { fail e }
+}
+
+test "accept multishot flag and cancellation decoding" {
+    assert has_more(2) && !has_more(0)
+}
+
+test "accept cleanup closes queued sockets and ignores cancellation results" {
+    provide { Linux, std.Unsafe } {
+        let p = Linux.alloc(1,48)
+        assert p != 0
+        defer Linux.free(p)
+        let metadata = Linux.alloc(1,40)
+        assert metadata != 0
+        let q = empty_queue(metadata,1)
+        defer { let _ = try q.close() }
+        let client = Linux.call(290,0,0x80800,0,0,0,0)
+        let unrelated = Linux.call(290,0,0x80800,0,0,0,0)
+        assert client >= 0 && unrelated >= 0
+        defer closefd(unrelated.to_u64())
+        q.cqhead = p
+        q.cqtail = p+4
+        q.cqmask = p+8
+        q.cqes = p+16
+        put(p+4,2)
+        put(p+8,1)
+        wide(p+16,1)
+        put(p+24,client.to_u32())
+        wide(p+32,2)
+        put(p+40,unrelated.to_u32())
+        close_visible_accepts(q)
+        assert acquire(q.cqhead) == 2
+        assert Linux.call(72,client.to_u64(),1,0,0,0,0) < 0
+        assert Linux.call(72,unrelated.to_u64(),1,0,0,0,0) >= 0
+    }
+}

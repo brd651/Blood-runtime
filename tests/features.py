@@ -11,6 +11,7 @@ PROBES = {
     "loop_demo": "--stress",
     "scheduler_demo": "--stress",
     "sync_demo": "--stress",
+    "transport_demo": "--stress",
 }
 
 
@@ -46,6 +47,8 @@ def check_features(results):
             type(sched["stolen"]) is int and 0 <= sched["stolen"] <= 4096 and positive(sched["elapsed_ns"]), sched)
     fields(results["sync_demo"], suite="sync", passed=True, operations=400, notifications=300, cancelled=100)
     require(positive(results["sync_demo"]["elapsed_ns"]), results["sync_demo"])
+    fields(results["transport_demo"], suite="transport", passed=True, relay_rounds=1000, bytes=5000,
+                                      accepted=8, buffer_leases=1000, cancelled=True)
 
 
 def check_hardware(sample, require_multi=False):

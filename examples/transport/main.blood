@@ -1,0 +1,107 @@
+namespace transport_demo
+
+priv fn relay_run(rounds: u64) -> u8 needs { brt_io.Native, brt_transport.Linux, std.Unsafe } {
+ let (a,b) = brt_io.socket_pair() catch { _ => return 1 }
+ defer { let _ = try brt_io.close(move a) }
+ defer { let _ = try brt_io.close(move b) }
+ let (c,d) = brt_io.socket_pair() catch { _ => return 1 }
+ defer { let _ = try brt_io.close(move c) }
+ defer { let _ = try brt_io.close(move d) }
+ if !pool_check(brt_io.raw(b)) { return 1 }
+ let relay = brt_transport.Relay.open(brt_io.raw(b),brt_io.raw(c),4096) catch { _ => return 1 }
+ let result = relay_loop(mut relay,d,a,rounds)
+ brt_transport.Relay.close(move relay)
+ result
+}
+priv fn pool_check(fd: i32) -> bool needs { brt_transport.Linux, std.Unsafe } {
+ let p = brt_transport.Pool.open(1) catch { _ => return false }
+ let ok = pool_ticket(mut p,fd)
+ brt_transport.Pool.close(move p) catch { _ => return false }
+ ok
+}
+priv fn pool_ticket(mut p: brt_transport.Pool, fd: i32) -> bool needs { std.Unsafe, brt_transport.Linux } {
+ let _ = p.insert(fd) catch { _ => return false }
+ let ticket = p.checkout() catch { _ => return false }
+ let valid = (p.fd(ticket) catch { _ => return false }) >= 0
+ p.release(ticket) catch { _ => return false }
+ valid && (try p.fd(ticket)).is_err()
+}
+priv fn relay_loop(mut relay: brt_transport.Relay, output: brt_io.Handle, input: brt_io.Handle, rounds: u64) -> u8
+ needs { brt_io.Native, brt_transport.Linux, std.Unsafe } {
+ let pacer = brt_transport.Pacer.new(1000000,8,0) catch { _ => return 1 }
+ let buffers = brt_transport.BufferPool.open(2,64) catch { _ => return 1 }
+ let ok = relay_iterations(mut relay,mut buffers,mut pacer,output,input,rounds)
+ brt_transport.BufferPool.close(move buffers) catch { _ => return 1 }
+ if ok { 0 } else { 1 }
+}
+priv fn relay_iterations(mut relay: brt_transport.Relay, mut buffers: brt_transport.BufferPool,
+ mut pacer: brt_transport.Pacer, output: brt_io.Handle, input: brt_io.Handle, rounds: u64) -> bool
+ needs { brt_io.Native, brt_transport.Linux, std.Unsafe } {
+ for i in 0u64..rounds {
+  let lease = buffers.acquire() catch { _ => return false }
+  buffers.store(lease,b"blood") catch { _ => return false }
+  let data = buffers.to_copy(lease,5) catch { _ => return false }
+  buffers.release(lease) catch { _ => return false }
+  if pacer.take(5,i*10000) != 5 { return false }
+  if (brt_io.write_some(input,data.view_of()) catch { _ => return false }) != 5 { return false }
+  let progress = relay.step(5) catch { _ => return false }
+  if progress.received != 5 || progress.sent != 5 || progress.pending != 0 { return false }
+  let out = [0u8;5]
+  if (brt_io.read_some(output,mut out) catch { _ => return false }) != 5 || !std.bytes.eq(out,b"blood") { return false }
+ }
+ true
+}
+priv fn accept_run() -> bool
+ needs { brt_io.Native, brt_net.Linux, brt_asyncio.Linux, std.Unsafe } {
+ let listener = brt_net.tcp(.V4) catch { _ => return false }
+ defer { let _ = try brt_io.close(move listener) }
+ brt_net.bind(listener,brt_net.Address.V4 { ip: 0x7f000001, port: 0 }) catch { _ => return false }
+ brt_net.listen(listener,16) catch { _ => return false }
+ let addr = brt_net.local_addr(listener) catch { _ => return false }
+ let acceptor = brt_asyncio.Acceptor.open(brt_io.raw(listener),16) catch { _ => return false }
+ let ok = accept_many(mut acceptor,listener)
+ brt_asyncio.Acceptor.close(move acceptor) catch { _ => return false }
+ ok
+}
+priv fn accept_many(mut a: brt_asyncio.Acceptor, listener: brt_io.Handle) -> bool
+ needs { brt_io.Native, brt_net.Linux, brt_asyncio.Linux, std.Unsafe } {
+ let addr = brt_net.local_addr(listener) catch { _ => return false }
+ let deadline = std.perf.now_ns()+5000000000
+ a.start() catch { _ => return false }
+ for _ in 0u64..8u64 {
+  let client = brt_net.tcp(.V4) catch { _ => return false }
+  let connected = try brt_net.connect(client,addr)
+  if connected.is_err() { let _ = try brt_io.close(move client); return false }
+  let result = try a.next(deadline)
+  let _ = try brt_io.close(move client)
+  match move result {
+   .Ok(.Some(server)) => {
+   let valid = server.raw() >= 0
+   server.close() catch { _ => return false }
+   if !valid || !a.active() { return false }
+   },
+   .Ok(.None) => return false,
+   .Err(_) => return false,
+  }
+ }
+ if !(a.cancel() catch { _ => return false }) { return false }
+ while a.active() || a.controls() != 0 {
+  let result = a.next(deadline) catch { _ => return false }
+  match move result {
+   .Some(extra) => { let _ = try extra.close(); return false },
+   .None => (),
+  }
+  if std.perf.now_ns() >= deadline { return false }
+ }
+ true
+}
+pub fn main() -> u8 {
+ provide { brt_io.Native, brt_transport.Linux, brt_net.Linux, brt_asyncio.Linux, std.Unsafe, std.os.Libc, std.sys.Env.Snapshot } {
+  let args = std.os.args()
+  if args.len() == 0 { return relay_run(1) }
+  if args.len() != 1 || args[0] != "--stress" { return 2 }
+  if relay_run(1000) != 0 || !accept_run() { return 1 }
+  std.os.print("{\"suite\":\"transport\",\"passed\":true,\"relay_rounds\":1000,\"bytes\":5000,\"accepted\":8,\"buffer_leases\":1000,\"cancelled\":true}\n") catch { _ => return 1 }
+  0
+ }
+}

@@ -32,6 +32,8 @@ def fixture():
                             workers=4, elapsed_ns=100),
         sync_demo=dict(suite="sync", passed=True, operations=400, notifications=300, cancelled=100,
                        elapsed_ns=100),
+        transport_demo=dict(suite="transport", passed=True, relay_rounds=1000, bytes=5000, accepted=8,
+                            buffer_leases=1000, cancelled=True),
     )
 
 
