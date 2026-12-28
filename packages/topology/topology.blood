@@ -12,11 +12,11 @@ pub struct Topology { pub cpus: Vec<Cpu> }
 // Sysfs exposes a decimal number followed by a newline.
 priv fn number(s: str) -> Option<u64> {
     let trimmed = s.trim()
-    let value = std.num.parse_u64(trimmed) catch { _ => return .None }
+    let value = std.num.parse_u64(trimmed) catch { std.Malformed { .. } => return .None, std.Overflow {} => return .None }
     .Some(value)
 }
 priv fn read_number(path: str) -> Option<u64> needs { std.sys.Fs } {
-    let value = std.sys.Fs.read_text(path) catch { _ => return .None }
+    let value = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } => return .None, std.Malformed { .. } => return .None }
     number(value)
 }
 
@@ -28,7 +28,7 @@ pub fn discover(mask: brt_system.CpuMask) -> Topology needs { std.sys.Fs } {
         let package_id = read_number("${base}/topology/physical_package_id")
         let core = read_number("${base}/topology/core_id")
         let node: Option<u64> = .None
-        let paths = std.sys.Fs.list(base) catch { _ => [] }
+        let paths = std.sys.Fs.list(base) catch { std.sys.IoError { .. } => [] }
         for path in paths {
             // Directory entries are strings naming children.
             let name = path.name

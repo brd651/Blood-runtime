@@ -1,36 +1,40 @@
 namespace supervisor_demo
 
+priv fn report_failure(message: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(message)
+}
+
 priv fn guard_mode(expected: i32) -> u8
-    needs { brt_guard.Linux, std.os.Libc, std.sys.Clock } {
-    let sid = brt_guard.new_session() catch { _ => return 2 }
+    needs { std.sys.Stdio, brt_guard.Linux, std.os.Libc, std.sys.Clock } {
+    let sid = brt_guard.new_session() catch { _ => { report_failure("supervisor: brt_guard.new_session failed"); return 2 } }
     if sid <= 0 { return 3 }
-    let armed = brt_guard.arm_parent_death(expected) catch { _ => return 4 }
+    let armed = brt_guard.arm_parent_death(expected) catch { _ => { report_failure("supervisor: brt_guard.arm_parent_death failed"); return 4 } }
     if !armed { return 5 }
-    std.os.print("ready\n") catch { _ => return 6 }
+    std.os.print("ready\n") catch { _ => { report_failure("supervisor: writing readiness failed"); return 6 } }
     std.sys.Clock.sleep(std.time.nanos(10000000000))
     7
 }
 
-priv fn supervise() -> u8 needs { std.sys.Process, std.sys.Clock } {
+priv fn supervise() -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Clock } {
     let cmd = std.sys.command("/bin/true")
-    let report = brt_process.run(cmd, brt_process.RetryPolicy {}) catch { _ => return 8 }
+    let report = brt_process.run(cmd, brt_process.RetryPolicy {}) catch { _ => { report_failure("supervisor: brt_process.run failed"); return 8 } }
     if !brt_process.success(report.output.status) { return 9 }
     let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
         stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true
-    }) catch { _ => return 10 }
-    let _ = brt_process.stop(move child, 1000000000) catch { _ => return 11 }
+    }) catch { _ => { report_failure("supervisor: spawn_io failed"); return 10 } }
+    let _ = brt_process.stop(move child, 1000000000) catch { _ => { report_failure("supervisor: brt_process.stop failed"); return 11 } }
     0
 }
 
-priv fn signal_mode() -> u8 needs { std.sys.Process, std.sys.Signals } {
-    let watcher = std.sys.Signals.open([std.sys.Signal.Usr1].to_vec()) catch { _ => return 20 }
+priv fn signal_mode() -> u8 needs { std.sys.Stdio, std.sys.Process, std.sys.Signals } {
+    let watcher = std.sys.Signals.open([std.sys.Signal.Usr1].to_vec()) catch { _ => { report_failure("supervisor: std.sys.Signals.open failed"); return 20 } }
     let _ = try { std.sys.Process.kill(std.sys.Process.pid().to_u64(), std.sys.Signal.number(.Usr1))? } catch {
-        _ => { let _ = (try std.sys.SignalWatcher.close(move watcher)).ok(); return 21 }
+        _ => { report_failure("supervisor: Process.kill failed"); let _ = (try std.sys.SignalWatcher.close(move watcher)).ok(); return 21 }
     }
     let received = try { std.sys.Signals.wait(watcher, .Some { value: 1000000000 })? } catch {
-        _ => { let _ = (try std.sys.SignalWatcher.close(move watcher)).ok(); return 22 }
+        _ => { report_failure("supervisor: Signals.wait failed"); let _ = (try std.sys.SignalWatcher.close(move watcher)).ok(); return 22 }
     }
-    std.sys.SignalWatcher.close(move watcher) catch { _ => return 23 }
+    std.sys.SignalWatcher.close(move watcher) catch { _ => { report_failure("supervisor: std.sys.SignalWatcher.close failed"); return 23 } }
     if received is .Some(signal) {
         if signal.number() == std.sys.Signal.number(.Usr1) { return 0 }
     }
@@ -38,13 +42,13 @@ priv fn signal_mode() -> u8 needs { std.sys.Process, std.sys.Signals } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Env.Snapshot, std.sys.SystemProcess, std.sys.Clock.Live, std.os.Libc, brt_guard.Linux } {
+    provide { std.sys.SystemStdio, std.sys.Env.Snapshot, std.sys.SystemProcess, std.sys.Clock.Live, std.os.Libc, brt_guard.Linux } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "signal" {
             return provide { std.sys.Signals.Live } { signal_mode() }
         }
         if args.len() == 2 && args[0] == "guard" {
-            let pid = std.num.parse_i32(args[1]) catch { _ => return 1 }
+            let pid = std.num.parse_i32(args[1]) catch { _ => { report_failure("supervisor: std.num.parse_i32 failed"); return 1 } }
             return guard_mode(pid)
         }
         supervise()

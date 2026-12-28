@@ -17,7 +17,7 @@ struct DrainStats {
 
 // Closing the writer also releases the read on any failure path.
 priv fn drain_demo(move q: brt_asyncio.Queue, mut stats: DrainStats) -> bool
-    needs { brt_asyncio.Linux, std.Unsafe, Pipe } {
+    needs { std.sys.Stdio, brt_asyncio.Linux, std.Unsafe, Pipe } {
     let pipes = [0u8; 8]
     if Pipe.create(mut pipes,0x80000) != 0 {
         stats.closed = (try q.close()).is_ok()
@@ -36,30 +36,30 @@ priv fn drain_demo(move q: brt_asyncio.Queue, mut stats: DrainStats) -> bool
 }
 
 priv fn drain_mixed(mut q: brt_asyncio.Queue, rd: i32, fd: i32, mut stats: DrainStats) -> bool
-    needs { brt_asyncio.Linux, std.Unsafe } {
-    let slow = q.read(rd,0,5) catch { _ => return false }
-    let fast = q.write(fd,0,b"fast") catch { _ => return false }
+    needs { std.sys.Stdio, brt_asyncio.Linux, std.Unsafe } {
+    let slow = q.read(rd,0,5) catch { e => { report_async("q.read",e); return false } }
+    let fast = q.write(fd,0,b"fast") catch { e => { report_async("q.write",e); return false } }
     // Allow the file operation time to complete while the pipe remains empty.
     let deadline = std.perf.now_ns() + 1000000000
     let retained = false
     while std.perf.now_ns() < deadline {
         let now = std.perf.now_ns()
-        let state = q.drain_until(std.num.min(deadline,now + 50000000)) catch { _ => return false }
+        let state = q.drain_until(std.num.min(deadline,now + 50000000)) catch { e => { report_async("q.drain_until",e); return false } }
         if state is .Pending { remaining: 1 } { retained = true; break }
         if !(state is .Pending { remaining: 2 }) { return false }
     }
     if !retained { return false }
-    let c = q.poll(false) catch { _ => return false }
+    let c = q.poll(false) catch { e => { report_async("q.poll",e); return false } }
     if c is .Some(done) {
         stats.mixed = done.id == fast && done.result == 4 && std.bytes.eq(done.data.view_of(),b"fast")
     }
     if !stats.mixed { return false }
-    let state = q.drain_until(std.perf.now_ns() + 10000000) catch { _ => return false }
+    let state = q.drain_until(std.perf.now_ns() + 10000000) catch { e => { report_async("q.drain_until",e); return false } }
     if !(state is .Pending { remaining: 1 }) { return false }
     if !q.cancel(slow) || q.cancel(slow) || q.cancel(0) { return false }
-    let state = q.drain_until(std.perf.now_ns() + 1000000000) catch { _ => return false }
+    let state = q.drain_until(std.perf.now_ns() + 1000000000) catch { e => { report_async("q.drain_until",e); return false } }
     if !(state is .Ready) { return false }
-    let c = q.poll(false) catch { _ => return false }
+    let c = q.poll(false) catch { e => { report_async("q.poll",e); return false } }
     if c is .Some(done) {
         stats.cancelled = done.id == slow && done.result == -125 && done.data.len() == 0
     }
@@ -67,31 +67,31 @@ priv fn drain_mixed(mut q: brt_asyncio.Queue, rd: i32, fd: i32, mut stats: Drain
 }
 
 priv fn drain_pipe(mut q: brt_asyncio.Queue, rd: i32, wr: i32, mut stats: DrainStats) -> bool
-    needs { brt_asyncio.Linux, std.Unsafe, Pipe } {
-    let id = q.read(rd,0,5) catch { _ => return false }
+    needs { std.sys.Stdio, brt_asyncio.Linux, std.Unsafe, Pipe } {
+    let id = q.read(rd,0,5) catch { e => { report_async("q.read",e); return false } }
     let start = std.perf.now_ns()
-    let state = q.drain_until(start + 20000000) catch { _ => return false }
+    let state = q.drain_until(start + 20000000) catch { e => { report_async("q.drain_until",e); return false } }
     stats.elapsed_ns = std.perf.now_ns() - start
     if state is .Pending { remaining } { stats.pending = remaining == 1 && stats.elapsed_ns >= 20000000 }
     if !stats.pending { return false }
     if Pipe.write(wr,b"hello",5) != 5 { return false }
-    let state = q.drain_until(std.perf.now_ns() + 1000000000) catch { _ => return false }
+    let state = q.drain_until(std.perf.now_ns() + 1000000000) catch { e => { report_async("q.drain_until",e); return false } }
     stats.ready = state is .Ready
     if !stats.ready { return false }
-    let c = q.poll(false) catch { _ => return false }
+    let c = q.poll(false) catch { e => { report_async("q.poll",e); return false } }
     if c is .Some(done) {
         stats.completion = done.id == id && done.result == 5 && std.bytes.eq(done.data.view_of(),b"hello")
     }
     stats.completion && q.pending() == 0
 }
 priv fn exercise(mut q: brt_asyncio.Queue, fd: i32) -> bool
-    needs { brt_asyncio.Linux, std.Unsafe } {
-    let a = q.write(fd,0,b"hello") catch { _ => return false }
-    let b = q.write(fd,5,b"world") catch { _ => return false }
+    needs { std.sys.Stdio, brt_asyncio.Linux, std.Unsafe } {
+    let a = q.write(fd,0,b"hello") catch { e => { report_async("q.write",e); return false } }
+    let b = q.write(fd,5,b"world") catch { e => { report_async("q.write",e); return false } }
     let got_a = false
     let got_b = false
     while q.pending() > 0 {
-        let c = q.poll(true) catch { _ => return false }
+        let c = q.poll(true) catch { e => { report_async("q.poll",e); return false } }
         if c is .Some(done) {
             if done.result != 5 { return false }
             if done.id == a && !got_a { got_a = true }
@@ -99,8 +99,8 @@ priv fn exercise(mut q: brt_asyncio.Queue, fd: i32) -> bool
             else { return false }
         } else { return false }
     }
-    let r = q.read(fd,0,10) catch { _ => return false }
-    let c = q.poll(true) catch { _ => return false }
+    let r = q.read(fd,0,10) catch { e => { report_async("q.read",e); return false } }
+    let c = q.poll(true) catch { e => { report_async("q.poll",e); return false } }
     if c is .Some(done) {
         return got_a && got_b && done.id == r && done.result == 10 && std.bytes.eq(done.data.view_of(),b"helloworld")
     }
@@ -117,18 +117,18 @@ struct CancelStats {
 }
 
 priv fn stress(mut q: brt_asyncio.Queue, fd: i32, mut stats: CancelStats) -> bool
-    needs { brt_asyncio.Linux, std.Unsafe } {
+    needs { std.sys.Stdio, brt_asyncio.Linux, std.Unsafe } {
     for round in 0u64..32u64 {
         let ids = [0u64; 32]
         let seen = [false; 32]
         for i in 0u64..32u64 {
             let payload = [i.to_u8(), round.to_u8()]
-            ids[i] = q.write(fd,i*2,payload) catch { _ => return false }
+            ids[i] = q.write(fd,i*2,payload) catch { e => { report_async("q.write",e); return false } }
             // Submission must own a copy after the caller changes its buffer.
             payload[0] = 255
         }
         for _ in 0u64..32u64 {
-            let c = q.poll(true) catch { _ => return false }
+            let c = q.poll(true) catch { e => { report_async("q.poll",e); return false } }
             if c is .Some(done) {
                 let found = false
                 for i in 0u64..32u64 {
@@ -142,8 +142,8 @@ priv fn stress(mut q: brt_asyncio.Queue, fd: i32, mut stats: CancelStats) -> boo
                 if !found { return false }
             } else { return false }
         }
-        let read_id = q.read(fd,0,64) catch { _ => return false }
-        let c = q.poll(true) catch { _ => return false }
+        let read_id = q.read(fd,0,64) catch { e => { report_async("q.read",e); return false } }
+        let c = q.poll(true) catch { e => { report_async("q.poll",e); return false } }
         if c is .Some(done) {
             if done.id != read_id || done.result != 64 { return false }
             let bytes = done.data.view_of()
@@ -151,14 +151,14 @@ priv fn stress(mut q: brt_asyncio.Queue, fd: i32, mut stats: CancelStats) -> boo
                 if bytes[i*2] != i.to_u8() || bytes[i*2+1] != round.to_u8() { return false }
             }
         } else { return false }
-        let cancel = q.write(fd,4096,[round.to_u8()]) catch { _ => return false }
+        let cancel = q.write(fd,4096,[round.to_u8()]) catch { e => { report_async("q.write",e); return false } }
         stats.attempted += 1
         let submitted = q.cancel(cancel)
         if submitted { stats.submitted += 1 }
         if q.backend() is .Ring && !submitted { return false }
         if !q.cancel(cancel) { stats.duplicate_rejected += 1 } else { return false }
         if !q.cancel(0) && !q.cancel(cancel + 1) { stats.unknown_rejected += 2 } else { return false }
-        let c = q.poll(true) catch { _ => return false }
+        let c = q.poll(true) catch { e => { report_async("q.poll",e); return false } }
         if c is .Some(done) {
             if done.id != cancel || (done.result != 1 && done.result != -125) { return false }
             if submitted {
@@ -169,19 +169,19 @@ priv fn stress(mut q: brt_asyncio.Queue, fd: i32, mut stats: CancelStats) -> boo
         if q.cancel(cancel) { return false }
     }
     // The anonymous file has a hole before the final cancellation write.
-    let eof = q.read(fd,8192,16) catch { _ => return false }
-    let c = q.poll(true) catch { _ => return false }
+    let eof = q.read(fd,8192,16) catch { e => { report_async("q.read",e); return false } }
+    let c = q.poll(true) catch { e => { report_async("q.poll",e); return false } }
     if c is .Some(done) {
         if done.id != eof || done.result != 0 || done.data.len() != 0 { return false }
     } else { return false }
-    let bad = q.write(2147483647,0,b"x") catch { _ => return false }
-    let c = q.poll(true) catch { _ => return false }
+    let bad = q.write(2147483647,0,b"x") catch { e => { report_async("q.write",e); return false } }
+    let c = q.poll(true) catch { e => { report_async("q.poll",e); return false } }
     if c is .Some(done) { return done.id == bad && done.result == -9 }
     false
 }
 
 pub fn main() -> u8 {
-    provide { brt_asyncio.Linux, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc, Pipe } {
+    provide { std.sys.SystemStdio, brt_asyncio.Linux, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc, Pipe } {
         let args = std.os.args()
         let strict = false
         let heavy = false
@@ -210,7 +210,7 @@ pub fn main() -> u8 {
             let cancelled = if stats.cancelled { "true" } else { "false" }
             let closed = if stats.closed { "true" } else { "false" }
             let validity = if valid { "true" } else { "false" }
-            std.os.print("{\"backend\":\"$backend\",\"pending\":$pending,\"ready\":$ready,\"completion\":$completion,\"elapsed_ns\":${stats.elapsed_ns},\"mixed\":$mixed,\"cancelled\":$cancelled,\"closed\":$closed,\"valid\":$validity}\n") catch { _ => return 6 }
+            std.os.print("{\"backend\":\"$backend\",\"pending\":$pending,\"ready\":$ready,\"completion\":$completion,\"elapsed_ns\":${stats.elapsed_ns},\"mixed\":$mixed,\"cancelled\":$cancelled,\"closed\":$closed,\"valid\":$validity}\n") catch { _ => { report_output(); return 6 } }
             return if valid { 0 } else { 5 }
         }
         let fd = brt_asyncio.Linux.call(319,c"brt-async-demo".as_ptr(),1,0,0,0,0)
@@ -231,8 +231,23 @@ pub fn main() -> u8 {
             let backend = if ring { "ring" } else { "blocking" }
             let validity = if valid && closed { "true" } else { "false" }
             let closure = if closed { "true" } else { "false" }
-            std.os.print("{\"backend\":\"$backend\",\"cancel_attempted\":${stats.attempted},\"cancel_submitted\":${stats.submitted},\"cancelled\":${stats.cancelled},\"late_writes\":${stats.late_writes},\"duplicate_rejected\":${stats.duplicate_rejected},\"unknown_rejected\":${stats.unknown_rejected},\"closed\":$closure,\"valid\":$validity}\n") catch { _ => return 6 }
+            std.os.print("{\"backend\":\"$backend\",\"cancel_attempted\":${stats.attempted},\"cancel_submitted\":${stats.submitted},\"cancelled\":${stats.cancelled},\"late_writes\":${stats.late_writes},\"duplicate_rejected\":${stats.duplicate_rejected},\"unknown_rejected\":${stats.unknown_rejected},\"closed\":$closure,\"valid\":$validity}\n") catch { _ => { report_output(); return 6 } }
         }
         if valid && closed { 0 } else { 5 }
     }
+}
+
+priv fn report_async(op: str, e: brt_asyncio.Error) needs { std.sys.Stdio } {
+ let detail = match e {
+  .Os { code } => "OS error $code",
+  .Invalid => "invalid request",
+  .Busy => "resource busy",
+  .Protocol => "protocol error",
+  .Closed => "queue closed",
+ }
+ std.sys.Stdio.eprintln("$op failed: $detail")
+}
+
+priv fn report_output() needs { std.sys.Stdio } {
+ std.sys.Stdio.eprintln("writing demo output failed")
 }

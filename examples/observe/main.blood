@@ -66,7 +66,12 @@ pub fn main() -> u8 {
    let retained = t.len()
    let wait_total = t.wait_total_ns()
    let json = "{\"suite\":\"observe\",\"passed\":true,\"rounds\":$rounds,\"dispatches\":$dispatch,\"waits\":$waits,\"completed\":$completed,\"cancelled\":$cancelled,\"failures\":$failures,\"contentions\":$contentions,\"peak_bytes\":$peak,\"live_bytes\":$live,\"retained\":$retained,\"latency_p50_ns\":$p50,\"latency_p99_ns\":$p99,\"wait_p99_ns\":$wait99,\"wait_total_ns\":$wait_total,\"elapsed_ns\":$elapsed}\n"
-   std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 3 }
+   std.sys.Stdio.write_out(std.bytes.of_str(json)) catch {
+       std.sys.IoError { kind, .. } => {
+           std.sys.Stdio.eprintln("Writing observe output failed. ${kind.message()}")
+           return 3
+       }
+   }
    0
   } else { 4 }
  }

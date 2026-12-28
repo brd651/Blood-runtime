@@ -1,9 +1,9 @@
 namespace brt_executor
 
 test "failure is terminal and join consumes the record" {
-    let .Some(e) = Executor.new(1) else { return }
-    let .Some(t) = e.spawn(42,.None) else { return }
-    let .Some(d) = e.dispatch() else { return }
+    let e = Executor.new(1) ?? fail std.NotFound {}
+    let t = e.spawn(42,.None) ?? fail std.NotFound {}
+    let d = e.dispatch() ?? fail std.NotFound {}
     assert d.task == t
     assert e.finish(t,.Failed)
     assert e.join(t) is .Some(.Failed)
@@ -14,17 +14,17 @@ test "failure is terminal and join consumes the record" {
 }
 
 test "FIFO notifications timers and stale handles" {
-    let .Some(e) = Executor.new(3) else { return }
-    let .Some(a) = e.spawn(1,.None) else { return }
-    let .Some(b) = e.spawn(2,.None) else { return }
-    let .Some(c) = e.spawn(3,.None) else { return }
-    let .Some(da) = e.dispatch() else { return }
+    let e = Executor.new(3) ?? fail std.NotFound {}
+    let a = e.spawn(1,.None) ?? fail std.NotFound {}
+    let b = e.spawn(2,.None) ?? fail std.NotFound {}
+    let c = e.spawn(3,.None) ?? fail std.NotFound {}
+    let da = e.dispatch() ?? fail std.NotFound {}
     assert da.task == a
     assert e.wait(a,9)
-    let .Some(db) = e.dispatch() else { return }
+    let db = e.dispatch() ?? fail std.NotFound {}
     assert db.task == b
     assert e.wait(b,9)
-    let .Some(dc) = e.dispatch() else { return }
+    let dc = e.dispatch() ?? fail std.NotFound {}
     assert dc.task == c
     assert e.sleep_until(c,100)
     assert e.advance(99)
@@ -33,19 +33,19 @@ test "FIFO notifications timers and stale handles" {
     assert e.notify_one(9)
     assert e.notify_one(9)
     assert !e.notify_one(9)
-    let .Some(first) = e.dispatch() else { return }
-    let .Some(second) = e.dispatch() else { return }
+    let first = e.dispatch() ?? fail std.NotFound {}
+    let second = e.dispatch() ?? fail std.NotFound {}
     assert first.task == a && second.task == b
     assert e.finish(a,.Completed)
     assert e.finish(b,.Completed)
     assert e.advance(100)
-    let .Some(third) = e.dispatch() else { return }
+    let third = e.dispatch() ?? fail std.NotFound {}
     assert third.task == c
     assert e.finish(c,.Completed)
     assert e.join(a) is .Some(.Completed)
     assert e.join(b) is .Some(.Completed)
     assert e.join(c) is .Some(.Completed)
-    let .Some(new_task) = e.spawn(4,.None) else { return }
+    let new_task = e.spawn(4,.None) ?? fail std.NotFound {}
     assert !e.cancel(a)
     assert !e.is_cancelled(new_task)
     e.shutdown()
@@ -54,13 +54,13 @@ test "FIFO notifications timers and stale handles" {
 }
 
 test "cancellation propagates and running tasks acknowledge" {
-    let .Some(e) = Executor.new(4) else { return }
-    let .Some(parent) = e.spawn(0,.None) else { return }
-    let .Some(child) = e.spawn(1,.Some(parent)) else { return }
-    let .Some(grandchild) = e.spawn(2,.Some(child)) else { return }
-    let .Some(d) = e.dispatch() else { return }
+    let e = Executor.new(4) ?? fail std.NotFound {}
+    let parent = e.spawn(0,.None) ?? fail std.NotFound {}
+    let child = e.spawn(1,.Some(parent)) ?? fail std.NotFound {}
+    let grandchild = e.spawn(2,.Some(child)) ?? fail std.NotFound {}
+    let d = e.dispatch() ?? fail std.NotFound {}
     assert d.task == parent
-    let .Some(d2) = e.dispatch() else { return }
+    let d2 = e.dispatch() ?? fail std.NotFound {}
     assert d2.task == child
     assert e.cancel(parent)
     assert e.is_cancelled(parent) && e.is_cancelled(child)
@@ -74,9 +74,9 @@ test "cancellation propagates and running tasks acknowledge" {
 }
 
 test "foreign handles capacity and saturating deadlines" {
-    let .Some(a) = Executor.new(1) else { return }
-    let .Some(b) = Executor.new(1) else { return }
-    let .Some(t) = a.spawn(0,.None) else { return }
+    let a = Executor.new(1) ?? fail std.NotFound {}
+    let b = Executor.new(1) ?? fail std.NotFound {}
+    let t = a.spawn(0,.None) ?? fail std.NotFound {}
     assert a.spawn(0,.None).is_none()
     assert !b.cancel(t)
     assert b.spawn(0,.Some(t)).is_none()
@@ -86,10 +86,10 @@ test "foreign handles capacity and saturating deadlines" {
 }
 
 test "timed waits preserve FIFO and notification wins before expiry" {
-    let .Some(e) = Executor.new(3) else { return }
-    let .Some(a) = e.spawn(1,.None) else { return }
-    let .Some(b) = e.spawn(2,.None) else { return }
-    let .Some(c) = e.spawn(3,.None) else { return }
+    let e = Executor.new(3) ?? fail std.NotFound {}
+    let a = e.spawn(1,.None) ?? fail std.NotFound {}
+    let b = e.spawn(2,.None) ?? fail std.NotFound {}
+    let c = e.spawn(3,.None) ?? fail std.NotFound {}
     assert e.dispatch().is_some()
     assert e.wait_until(a,5,100)
     assert e.dispatch().is_some()
@@ -100,8 +100,8 @@ test "timed waits preserve FIFO and notification wins before expiry" {
     assert e.advance(99)
     assert e.notify_one(5)
     assert e.advance(100)
-    let .Some(first) = e.dispatch() else { return }
-    let .Some(second) = e.dispatch() else { return }
+    let first = e.dispatch() ?? fail std.NotFound {}
+    let second = e.dispatch() ?? fail std.NotFound {}
     assert first.task == a && second.task == c
     assert e.take_wake(a) is .Some(.Notification)
     assert e.take_wake(a).is_none()
@@ -109,7 +109,7 @@ test "timed waits preserve FIFO and notification wins before expiry" {
     assert e.finish(a,.Completed)
     assert e.finish(c,.Completed)
     assert e.notify_one(5)
-    let .Some(last) = e.dispatch() else { return }
+    let last = e.dispatch() ?? fail std.NotFound {}
     assert last.task == b
     assert e.take_wake(b) is .Some(.Notification)
     assert e.finish(b,.Completed)
@@ -117,8 +117,8 @@ test "timed waits preserve FIFO and notification wins before expiry" {
 }
 
 test "timeout wins after clock advance and expired waits wake immediately" {
-    let .Some(e) = Executor.new(1) else { return }
-    let .Some(t) = e.spawn(1,.None) else { return }
+    let e = Executor.new(1) ?? fail std.NotFound {}
+    let t = e.spawn(1,.None) ?? fail std.NotFound {}
     assert e.dispatch().is_some()
     assert e.wait_until(t,8,10)
     assert e.advance(10)
@@ -133,10 +133,10 @@ test "timeout wins after clock advance and expired waits wake immediately" {
 }
 
 test "finishing parent cancels timed and running children" {
-    let .Some(e) = Executor.new(3) else { return }
-    let .Some(parent) = e.spawn(0,.None) else { return }
-    let .Some(timed) = e.spawn(1,.Some(parent)) else { return }
-    let .Some(running) = e.spawn(2,.Some(parent)) else { return }
+    let e = Executor.new(3) ?? fail std.NotFound {}
+    let parent = e.spawn(0,.None) ?? fail std.NotFound {}
+    let timed = e.spawn(1,.Some(parent)) ?? fail std.NotFound {}
+    let running = e.spawn(2,.Some(parent)) ?? fail std.NotFound {}
     assert e.dispatch().is_some()
     assert e.dispatch().is_some()
     assert e.wait_until(timed,4,100)
@@ -153,10 +153,10 @@ test "finishing parent cancels timed and running children" {
 }
 
 test "deadline heap preserves slot order and removes cancelled timers" {
-    let .Some(e) = Executor.new(3) else { return }
-    let .Some(a) = e.spawn(1,.None) else { return }
-    let .Some(b) = e.spawn(2,.None) else { return }
-    let .Some(c) = e.spawn(3,.None) else { return }
+    let e = Executor.new(3) ?? fail std.NotFound {}
+    let a = e.spawn(1,.None) ?? fail std.NotFound {}
+    let b = e.spawn(2,.None) ?? fail std.NotFound {}
+    let c = e.spawn(3,.None) ?? fail std.NotFound {}
     let _ = e.dispatch()
     assert e.sleep_until(a,30)
     let _ = e.dispatch()
@@ -166,8 +166,8 @@ test "deadline heap preserves slot order and removes cancelled timers" {
     assert e.cancel(c)
     assert e.next_deadline() is .Some(10)
     assert e.advance(30)
-    let .Some(first) = e.dispatch() else { assert false; return }
-    let .Some(second) = e.dispatch() else { assert false; return }
+    let first = e.dispatch() ?? fail std.NotFound {}
+    let second = e.dispatch() ?? fail std.NotFound {}
     assert first.task == a && second.task == b
     assert e.next_deadline().is_none()
 }

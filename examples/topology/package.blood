@@ -1,7 +1,7 @@
 Package {
  name: "topology_demo"
  entry: "topology_demo.main"
- caps: [.Fs]
+ caps: [.Stdio, .Fs]
  ffi: Ffi {}
  deps: [
   Dep { name: "brt_topology", source: .Path { path: "../../packages/topology" }, allow_ffi: true, caps: [.Fs] },

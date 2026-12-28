@@ -61,7 +61,12 @@ priv fn run(stress: bool) -> u8 needs { std.sys.Clock, std.sys.Stdio } {
     if stress {
         let elapsed = std.sys.Clock.now() - start
         let json = "{\"suite\":\"sync\",\"passed\":true,\"operations\":${s.completed},\"notifications\":${s.notifications},\"cancelled\":${s.cancelled},\"elapsed_ns\":$elapsed}\n"
-        std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 7 }
+        std.sys.Stdio.write_out(std.bytes.of_str(json)) catch {
+            std.sys.IoError { kind, .. } => {
+                std.sys.Stdio.eprintln("Writing sync output failed. ${kind.message()}")
+                return 7
+            }
+        }
     }
     0
 }

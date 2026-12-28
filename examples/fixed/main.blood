@@ -1,32 +1,32 @@
 namespace fixed_demo
 
 priv fn workload(mut q: brt_asyncio.FixedQueue, fd: i32) -> bool
-    needs { brt_asyncio.Linux, std.Unsafe } {
+    needs { std.sys.Stdio, brt_asyncio.Linux, std.Unsafe } {
     let expected = [0u8;128]
     let actual = brt_asyncio.Linux.alloc(1,128)
     if actual == 0 { return false }
     defer brt_asyncio.Linux.free(actual)
     for i in 0u64..64u64 {
-        let b = q.reserve() catch { _ => return false }
+        let b = q.reserve() catch { e => { report_async("q.reserve",e); return false } }
         for j in 0u64..128u64 { expected[j] = ((i*17+j) & 255).to_u8() }
-        q.fill(b,expected) catch { _ => return false }
+        q.fill(b,expected) catch { e => { report_async("q.fill",e); return false } }
         let normal = brt_asyncio.FixedFile.Descriptor { fd }
         let registered = brt_asyncio.FixedFile.Registered { index: 0 }
-        q.write(b,normal,i*128,128) catch { _ => return false }
+        q.write(b,normal,i*128,128) catch { e => { report_async("q.write",e); return false } }
         if !(try q.recycle(b)).is_err() { return false }
         if !(try q.read(b,registered,0,128)).is_err() { return false }
-        let seed = q.poll(true) catch { _ => return false }
+        let seed = q.poll(true) catch { e => { report_async("q.poll",e); return false } }
         if seed is .Some(c) {
             if c.result != 128 { return false }
         } else { return false }
-        q.read(b,registered,i*128,128) catch { _ => return false }
-        let read = q.poll(true) catch { _ => return false }
+        q.read(b,registered,i*128,128) catch { e => { report_async("q.read",e); return false } }
+        let read = q.poll(true) catch { e => { report_async("q.poll",e); return false } }
         if read is .Some(c) {
             if c.result != 128 { return false }
         } else { return false }
         // Forward directly from the same registered buffer without copying.
-        q.write(b,registered,8192+i*128,128) catch { _ => return false }
-        let written = q.poll(true) catch { _ => return false }
+        q.write(b,registered,8192+i*128,128) catch { e => { report_async("q.write",e); return false } }
+        let written = q.poll(true) catch { e => { report_async("q.poll",e); return false } }
         if written is .Some(c) {
             if c.result != 128 { return false }
         } else { return false }
@@ -36,11 +36,11 @@ priv fn workload(mut q: brt_asyncio.FixedQueue, fd: i32) -> bool
         for j in 0u64..128u64 {
             if std.ffi.Ptr.from_raw<u8>(actual+j).read() != expected[j] { return false }
         }
-        q.recycle(b) catch { _ => return false }
+        q.recycle(b) catch { e => { report_async("q.recycle",e); return false } }
         if !(try q.recycle(b)).is_err() { return false }
-        let next = q.reserve() catch { _ => return false }
+        let next = q.reserve() catch { e => { report_async("q.reserve",e); return false } }
         if !(try q.fill(b,expected)).is_err() { return false }
-        q.recycle(next) catch { _ => return false }
+        q.recycle(next) catch { e => { report_async("q.recycle",e); return false } }
     }
     true
 }
@@ -75,8 +75,23 @@ pub fn main() -> u8 {
         if strict {
             let validity = if valid && closed { "true" } else { "false" }
             let iterations = if valid { 64u64 } else { 0u64 }
-            std.sys.Stdio.write_out(std.bytes.of_str("{\"backend\":\"ring\",\"iterations\":$iterations,\"fixed_reads\":$iterations,\"fixed_writes\":$iterations,\"registered_files\":1,\"normal_writes\":$iterations,\"forwarded\":$iterations,\"valid\":$validity}\n")) catch { _ => return 6 }
+            std.sys.Stdio.write_out(std.bytes.of_str("{\"backend\":\"ring\",\"iterations\":$iterations,\"fixed_reads\":$iterations,\"fixed_writes\":$iterations,\"registered_files\":1,\"normal_writes\":$iterations,\"forwarded\":$iterations,\"valid\":$validity}\n")) catch { _ => { report_output(); return 6 } }
         }
         if valid && closed { 0 } else { 5 }
     }
+}
+
+priv fn report_async(op: str, e: brt_asyncio.Error) needs { std.sys.Stdio } {
+ let detail = match e {
+  .Os { code } => "OS error $code",
+  .Invalid => "invalid request",
+  .Busy => "resource busy",
+  .Protocol => "protocol error",
+  .Closed => "queue closed",
+ }
+ std.sys.Stdio.eprintln("$op failed: $detail")
+}
+
+priv fn report_output() needs { std.sys.Stdio } {
+ std.sys.Stdio.eprintln("writing demo output failed")
 }

@@ -11,7 +11,12 @@ pub fn main() -> u8 {
         for i in 0..4 {
             if group.values[i] != (i + 1) * 2 { return 2 }
         }
-        std.sys.Stdio.write_out(std.bytes.of_str("${std.json.encode(group.values)}\n")) catch { _ => return 3 }
+        std.sys.Stdio.write_out(std.bytes.of_str("${std.json.encode(group.values)}\n")) catch {
+            std.sys.IoError { kind, .. } => {
+                std.sys.Stdio.eprintln("Writing threads output failed. ${kind.message()}")
+                return 3
+            }
+        }
         0
     }
 }

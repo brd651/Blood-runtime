@@ -28,6 +28,11 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
     let remaining = pool.live()
     assert remaining == 0
     let report = "{\"bytes\":$count,\"held_after_cancel\":$held,\"held_after_release\":$remaining}\n"
-    std.sys.Stdio.write_out(std.bytes.of_str(report)) catch { _ => return 3 }
+    std.sys.Stdio.write_out(std.bytes.of_str(report)) catch {
+        std.sys.IoError { kind, .. } => {
+            std.sys.Stdio.eprintln("Writing memory output failed. ${kind.message()}")
+            return 3
+        }
+    }
     0
 }

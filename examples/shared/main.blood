@@ -15,7 +15,7 @@ priv fn send(r: brt_shared.FrameRing, pin: std.SharedRwPin, count: u64,
             if !(result is .Full) || stop.load(.Acquire) || std.perf.now_ns() >= deadline {
                 stop.store(true,.Release); return
             }
-            std.tasks.sleep(std.time.nanos(10000)) catch { _ => { stop.store(true,.Release); return } }
+            std.tasks.sleep(std.time.nanos(10000)) catch { std.tasks.Cancelled {} => { stop.store(true,.Release); return } }
         }
         if stop.load(.Acquire) { return }
     }
@@ -24,11 +24,11 @@ priv fn run(stress: bool) -> u8 needs { brt_shared.FrameLinux, std.sys.Fs, std.t
     let start = std.perf.now_ns()
     let count = if stress { 10000u64 } else { 16u64 }
     let size = brt_shared.frame_bytes(64,128) ?? return 1
-    let fd = brt_shared.frame_memfd(size) catch { _ => return 2 }
+    let fd = brt_shared.frame_memfd(size) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("shared: brt_shared.frame_memfd: ${kind.message()}"); return 2 } }
     defer std.sys.close_quiet(move fd)
-    let a = std.sys.mmap_shm_rw_fd(fd) catch { _ => return 3 }
+    let a = std.sys.mmap_shm_rw_fd(fd) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("shared: std.sys.mmap_shm_rw_fd: ${kind.message()}"); return 3 } }
     defer { let _ = (try std.SharedReadWriteMap.close(move a)).ok() }
-    let b = std.sys.mmap_shm_rw_fd(fd) catch { _ => return 4 }
+    let b = std.sys.mmap_shm_rw_fd(fd) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("shared: std.sys.mmap_shm_rw_fd: ${kind.message()}"); return 4 } }
     defer { let _ = (try std.SharedReadWriteMap.close(move b)).ok() }
     let .Some(p) = a.handle().try_pin() else { return 5 }
     defer std.SharedRwPin.release(move p)
@@ -74,7 +74,7 @@ priv fn run(stress: bool) -> u8 needs { brt_shared.FrameLinux, std.sys.Fs, std.t
                         received += 1
                     },
                     .Empty => {
-                        std.tasks.sleep(std.time.nanos(10000)) catch { _ => { stop.store(true,.Release); break } }
+                        std.tasks.sleep(std.time.nanos(10000)) catch { std.tasks.Cancelled {} => { stop.store(true,.Release); break } }
                     },
                     _ => { stop.store(true,.Release); break },
                 }
@@ -86,7 +86,7 @@ priv fn run(stress: bool) -> u8 needs { brt_shared.FrameLinux, std.sys.Fs, std.t
     if stress {
         let elapsed = std.perf.now_ns() - start
         let json = "{\"suite\":\"shared\",\"passed\":true,\"frames\":$received,\"bytes\":$bytes,\"elapsed_ns\":$elapsed}\n"
-        std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 13 }
+        std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("shared: write_out: ${kind.message()}"); return 13 } }
     }
     0
 }

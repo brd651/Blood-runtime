@@ -82,7 +82,12 @@ pub fn main() -> u8 {
             let .Some(s) = run(100) else { return 2 }
             let elapsed = std.sys.Clock.now() - start
             let json = "{\"suite\":\"executor\",\"passed\":true,\"tasks\":${s.spawned},\"completed\":${s.completed},\"cancelled\":${s.cancelled},\"timer_wakes\":${s.timer_wakes},\"notifications\":${s.notifications},\"elapsed_ns\":$elapsed}\n"
-            std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 3 }
+            std.sys.Stdio.write_out(std.bytes.of_str(json)) catch {
+                std.sys.IoError { kind, .. } => {
+                    std.sys.Stdio.eprintln("Writing executor output failed. ${kind.message()}")
+                    return 3
+                }
+            }
             0
         } else { 4 }
     }

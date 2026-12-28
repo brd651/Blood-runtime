@@ -116,6 +116,12 @@ def check_affinity(exe):
 
 def exercise(directory):
     check_affinity(directory / "inspect_runtime")
+    # Force a real write failure and check both the exit status and its diagnostic.
+    with open("/dev/full", "wb") as full:
+        failed = subprocess.run([directory / "memory_demo"], cwd=ROOT, stdout=full,
+                                stderr=subprocess.PIPE, text=True, timeout=10)
+    require(failed.returncode == 3 and "Writing memory output failed." in failed.stderr, failed)
+    print("PASS output failure reported on stderr", flush=True)
     for name in DEMOS:
         for width in (WIDTHS + (5,) if name == "recorder_demo" else WIDTHS):
             result = run(directory / name, threads=width, capture=True, timeout=20)
@@ -240,6 +246,8 @@ def main(stage):
         check_output("memory_demo", run(demo, capture=True, timeout=20), 1)
     if stage in ("verify", "test", "check"):
         run(blood, "check")
+        run(blood, "lint")
+        print("PASS workspace check and lint", flush=True)
     if stage == "verify":
         run(sys.executable, "tests/api.py")
         run(sys.executable, "tests/test_api.py")

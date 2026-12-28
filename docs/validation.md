@@ -10,7 +10,9 @@ The 37 ordinary programs and 38 static executables passed verification. The link
 
 All six tagged extension libraries at v2.0.0 built and ran their static demos with this host. A separate workspace exercised the capture, DNS, HTTP and storage runtime adapters. All seven adapter tests passed in each native configuration.
 
-The separate `make lint` check reports 479 warnings, including 426 from example programs. Most warnings concern catch-all handling. The original 1.15 workspace produced 476 warnings under the same compiler. Both counts include test code.
+Blood 0.0.25 reported zero warnings across the workspace, down from 479 before the cleanup. No lint rules were disabled. The compiler also emitted 70 nonblocking suggestions, down from 72. Both the standalone lint target and the lint step in verification passed.
+
+Verification now rejects a lint failure before building or packaging. In an isolated copy, introducing one unused binding stopped verification and left no valid records. The ordinary and static runs also sent the memory example's output to `/dev/full` and verified its failure status and diagnostic on standard error. Additional checks covered four more output failures and two invalid arguments in each build mode.
 
 ## 1.15.0
 

@@ -3,8 +3,8 @@ namespace brt_buffers
 // A valid offset may end exactly at u64.MAX. Reject overflow before use.
 priv fn extent(count: u64, stride: u64, header: u64) -> Option<u64> {
     if stride == 0 { return .None }
-    let size = std.u64.checked_mul(count, stride) catch { _ => return .None }
-    let end = std.u64.checked_add(header, size) catch { _ => return .None }
+    let size = std.u64.checked_mul(count, stride) catch { std.Overflow {} => return .None }
+    let end = std.u64.checked_add(header, size) catch { std.Overflow {} => return .None }
     .Some(end)
 }
 

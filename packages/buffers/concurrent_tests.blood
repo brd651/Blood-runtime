@@ -1,39 +1,41 @@
 namespace brt_buffers
 
 test "concurrent producers drain a bounded queue" {
-    provide { std.tasks.PoolTasks } {
-        let q = match Queue.new(4, 8) { .Some(x) => x, .None => fail std.NotFound {} }
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live } {
+        let q = Queue.new(4, 8) ?? fail std.NotFound {}
         defer Queue.release(move q)
-        let (_, total) = all {
+        let source = std.tasks.CancelSource.new()
+        defer std.tasks.CancelSource.close(move source)
+        let token = source.token()
+        let deadline = std.u64.saturating_add(std.sys.Clock.now(), 10000000000)
+        let (sent, total) = all {
             {
                 let producer = Queue.share(q)
                 defer Queue.release(move producer)
+                let count = 0u64
                 for i in 0..500 {
-                    while producer.try_push(Entry { value: i, bytes: 2 }) is .Full {
-                        std.tasks.sleep(std.time.nanos(100000)) catch { _ => {} }
-                    }
+                    let status = producer.push_until(Entry { value: i, bytes: 2 }, deadline, token)
+                    if !(status is .Accepted) { break }
+                    count += 1
                 }
                 producer.close()
-                0u64
+                count
             },
             {
                 let consumer = Queue.share(q)
                 defer Queue.release(move consumer)
                 let sum = 0u64
-                while true {
-                    match consumer.pop() {
-                        .Some(e) => { sum += e.value },
-                        .None => {
-                            let state = consumer.stats()
-                            if state.closed && state.items == 0 { break }
-                            std.tasks.sleep(std.time.nanos(100000)) catch { _ => {} }
-                        }
+                loop {
+                    match consumer.pop_until(deadline, token) {
+                        .Item { entry } => { sum += entry.value },
+                        .Closed => break,
+                        _ => { assert false; break },
                     }
                 }
                 sum
             }
         }
-        assert total == 124750
+        assert sent == 500 && total == 124750
     }
 }
 

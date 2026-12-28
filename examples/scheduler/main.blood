@@ -23,7 +23,12 @@ priv fn run(stress: bool) -> u8 needs { std.tasks.Tasks, brt_system.Affinity, st
     if stress {
         let elapsed = std.sys.Clock.now() - start
         let json = "{\"suite\":\"scheduler\",\"passed\":true,\"submitted\":$size,\"completed\":${r.completed},\"stolen\":${r.stolen},\"workers\":${r.workers},\"elapsed_ns\":$elapsed}\n"
-        std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 5 }
+        std.sys.Stdio.write_out(std.bytes.of_str(json)) catch {
+            std.sys.IoError { kind, .. } => {
+                std.sys.Stdio.eprintln("Writing scheduler output failed. ${kind.message()}")
+                return 5
+            }
+        }
     }
     0
 }

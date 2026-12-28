@@ -1,18 +1,56 @@
 namespace recovery_demo
 
+priv fn close_checked(move h: brt_io.Handle) needs { std.os.Libc, std.sys.Stdio } {
+    brt_io.close(move h) catch { err => { report_io("brt_io.close",err); () } }
+}
+
+priv fn report_code(operation: str, code: i32) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("Failed: $operation (errno $code)")
+}
+priv fn report_net(operation: str, err: brt_net.Error) needs { std.sys.Stdio } {
+    match err {
+        .Os { code } => report_code(operation,code),
+        .Invalid => report_failure("$operation invalid argument"),
+        .Protocol => report_failure("$operation protocol error"),
+    }
+}
+priv fn report_io(operation: str, err: brt_io.Error) needs { std.sys.Stdio } {
+    match err {
+        .Os { code } => report_code(operation,code),
+        .Invalid => report_failure("$operation invalid argument"),
+        .End => report_failure("$operation end of input"),
+        .Timeout => report_failure("$operation timeout"),
+        .Cancelled => report_failure("$operation cancelled"),
+        .Protocol => report_failure("$operation protocol error"),
+    }
+}
+priv fn report_reactor(operation: str, err: brt_reactor.Error) needs { std.sys.Stdio } {
+    match err {
+        .Os { code, transferred: _ } => report_code(operation,code),
+        .Invalid => report_failure("$operation invalid argument"),
+        .Timeout { transferred: _ } => report_failure("$operation timeout"),
+        .Cancelled { transferred: _ } => report_failure("$operation cancelled"),
+        .End { transferred: _ } => report_failure("$operation end of input"),
+        .Protocol { transferred: _ } => report_failure("$operation protocol error"),
+    }
+}
+priv fn report_failure(operation: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("Failed: $operation")
+}
+
 priv fn deadline() -> u64 { brt_executor.after(std.perf.now_ns(),2000000000) }
 
-priv fn descriptors() -> u64 needs { std.sys.Fs } {
-    let entries = std.sys.Fs.list("/proc/self/fd") catch { _ => return 0 }
+priv fn descriptors() -> u64 needs { std.sys.Stdio, std.sys.Fs } {
+    let entries = std.sys.Fs.list("/proc/self/fd") catch { _ => { report_failure("std.sys.Fs.list"); return 0 } }
     entries.len()
 }
 
 // Hold a bound loopback port without listening on it. The kernel should
 // refuse this connect and the reactor must forget the failed descriptor.
 priv fn refused(mut r: brt_reactor.Reactor, addr: std.sys.SocketAddr) -> bool
-    needs { std.os.Libc, brt_net.Linux, brt_events.Native, brt_io.Native, std.Unsafe } {
-    let h = brt_net.tcp(.V4) catch { _ => return false }
-    defer { let _ = try brt_io.close(move h) }
+    needs { std.sys.Stdio, std.os.Libc, brt_net.Linux, brt_events.Native, brt_io.Native, std.Unsafe } {
+    let h = brt_net.tcp(.V4) catch { err => { report_net("brt_net.tcp",err); return false } }
+    defer { close_checked(move h) }
     match try r.connect(h,addr,deadline()) {
         .Err(.Os { code: 111, transferred: 0 }) => true,
         _ => false,
@@ -41,14 +79,14 @@ priv fn delay_retry(mut e: brt_executor.Executor, id: u64) -> bool needs { std.s
 // Exercise cancellation, timeout, and a peer going away partway through
 // a record. These are independent failures on the same socket.
 priv fn interrupted(mut r: brt_reactor.Reactor, listener: brt_io.Handle, addr: std.sys.SocketAddr) -> bool
-    needs { std.os.Libc, brt_net.Linux, brt_events.Native, brt_io.Native, std.Unsafe } {
-    let client = brt_net.tcp(.V4) catch { _ => return false }
-    defer { let _ = try brt_io.close(move client) }
-    r.connect(client,addr,deadline()) catch { _ => return false }
-    let (peer,_) = r.accept(listener,deadline()) catch { _ => return false }
-    defer { let _ = try brt_io.close(move peer) }
+    needs { std.sys.Stdio, std.os.Libc, brt_net.Linux, brt_events.Native, brt_io.Native, std.Unsafe } {
+    let client = brt_net.tcp(.V4) catch { err => { report_net("brt_net.tcp",err); return false } }
+    defer { close_checked(move client) }
+    r.connect(client,addr,deadline()) catch { err => { report_reactor("r.connect",err); return false } }
+    let (peer,_) = r.accept(listener,deadline()) catch { err => { report_reactor("r.accept",err); return false } }
+    defer { close_checked(move peer) }
     let data = [0u8;8]
-    brt_reactor.cancel(r.cancel_fd()) catch { _ => return false }
+    brt_reactor.cancel(r.cancel_fd()) catch { _ => { report_failure("brt_reactor.cancel"); return false } }
     match try r.read_exact(peer,mut data,deadline()) {
         .Err(.Cancelled { transferred: 0 }) => (),
         _ => return false,
@@ -57,8 +95,8 @@ priv fn interrupted(mut r: brt_reactor.Reactor, listener: brt_io.Handle, addr: s
         .Err(.Timeout { transferred: 0 }) => (),
         _ => return false,
     }
-    r.write_all(client,b"abc",deadline()) catch { _ => return false }
-    brt_net.shutdown(client,.Write) catch { _ => return false }
+    r.write_all(client,b"abc",deadline()) catch { err => { report_reactor("r.write_all",err); return false } }
+    brt_net.shutdown(client,.Write) catch { err => { report_net("brt_net.shutdown",err); return false } }
     match try r.read_exact(peer,mut data,deadline()) {
         .Err(.End { transferred: 3 }) => std.bytes.eq(data[0..3],b"abc"),
         _ => false,
@@ -66,29 +104,29 @@ priv fn interrupted(mut r: brt_reactor.Reactor, listener: brt_io.Handle, addr: s
 }
 
 priv fn recover(mut r: brt_reactor.Reactor, mut e: brt_executor.Executor, id: u64) -> bool
-    needs { std.os.Libc, brt_net.Linux, brt_events.Native, brt_io.Native, std.sys.Clock, std.Unsafe } {
-    let listener = brt_net.tcp(.V4) catch { _ => return false }
-    defer { let _ = try brt_io.close(move listener) }
-    brt_net.bind(listener,std.sys.SocketAddr.localhost(0)) catch { _ => return false }
-    let addr = brt_net.local_addr(listener) catch { _ => return false }
+    needs { std.sys.Stdio, std.os.Libc, brt_net.Linux, brt_events.Native, brt_io.Native, std.sys.Clock, std.Unsafe } {
+    let listener = brt_net.tcp(.V4) catch { err => { report_net("brt_net.tcp",err); return false } }
+    defer { close_checked(move listener) }
+    brt_net.bind(listener,std.sys.SocketAddr.localhost(0)) catch { err => { report_net("brt_net.bind",err); return false } }
+    let addr = brt_net.local_addr(listener) catch { err => { report_net("brt_net.local_addr",err); return false } }
     if !refused(mut r,addr) || !delay_retry(mut e,id) { return false }
-    brt_net.listen(listener,4) catch { _ => return false }
+    brt_net.listen(listener,4) catch { err => { report_net("brt_net.listen",err); return false } }
     if !interrupted(mut r,listener,addr) { return false }
 
-    let client = brt_net.tcp(.V4) catch { _ => return false }
-    defer { let _ = try brt_io.close(move client) }
-    r.connect(client,addr,deadline()) catch { _ => return false }
-    let (peer,_) = r.accept(listener,deadline()) catch { _ => return false }
-    defer { let _ = try brt_io.close(move peer) }
+    let client = brt_net.tcp(.V4) catch { err => { report_net("brt_net.tcp",err); return false } }
+    defer { close_checked(move client) }
+    r.connect(client,addr,deadline()) catch { err => { report_reactor("r.connect",err); return false } }
+    let (peer,_) = r.accept(listener,deadline()) catch { err => { report_reactor("r.accept",err); return false } }
+    defer { close_checked(move peer) }
     let frame = [0u8;4096]
     let copy = [0u8;4096]
     for i in 0u64..4096u64 { frame[i] = ((id+i) & 255).to_u8() }
-    r.write_all(client,frame,deadline()) catch { _ => return false }
-    r.read_exact(peer,mut copy,deadline()) catch { _ => return false }
+    r.write_all(client,frame,deadline()) catch { err => { report_reactor("r.write_all",err); return false } }
+    r.read_exact(peer,mut copy,deadline()) catch { err => { report_reactor("r.read_exact",err); return false } }
     if !std.bytes.eq(frame,copy) { return false }
-    r.write_all(peer,copy,deadline()) catch { _ => return false }
+    r.write_all(peer,copy,deadline()) catch { err => { report_reactor("r.write_all",err); return false } }
     let reply = [0u8;4096]
-    r.read_exact(client,mut reply,deadline()) catch { _ => return false }
+    r.read_exact(client,mut reply,deadline()) catch { err => { report_reactor("r.read_exact",err); return false } }
     std.bytes.eq(frame,reply)
 }
 
@@ -98,7 +136,7 @@ pub fn main() -> u8 {
         let args = std.os.args()
         let before = descriptors()
         if before == 0 { return 1 }
-        let r = brt_reactor.Reactor.new() catch { _ => return 2 }
+        let r = brt_reactor.Reactor.new() catch { _ => { report_failure("brt_reactor.Reactor.new"); return 2 } }
         let .Some(e) = brt_executor.Executor.new(1) else {
             brt_reactor.Reactor.close(move r)
             return 3
@@ -125,7 +163,7 @@ pub fn main() -> u8 {
         if done != 32 || before != after || stats.timer_wakes != done || stats.live != 0 || stats.completed != done { return 6 }
         let bytes = done * 8192
         let line = "{\"cycles\":$done,\"retries\":${stats.timer_wakes},\"bytes\":$bytes,\"fd_before\":$before,\"fd_after\":$after,\"elapsed_ns\":$elapsed,\"valid\":true}\n"
-        std.sys.Stdio.write_out(std.bytes.of_str(line)) catch { _ => return 7 }
+        std.sys.Stdio.write_out(std.bytes.of_str(line)) catch { _ => { report_failure("std.sys.Stdio.write_out"); return 7 } }
         0
     }
 }

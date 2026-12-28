@@ -1,19 +1,19 @@
 namespace relay_demo
 
 priv fn run(rounds: u64, verbose: bool) -> u8
-    needs { brt_events.Native, brt_io.Native, std.Unsafe, std.os.Libc } {
-    let (txfd, rxfd) = brt_io.datagram_pair() catch { _ => return 1 }
+    needs { std.sys.Stdio, brt_events.Native, brt_io.Native, std.Unsafe, std.os.Libc } {
+    let (txfd, rxfd) = brt_io.datagram_pair() catch { error => { report_io_failure(error,"relay: brt_io.datagram_pair"); return 1 } }
     defer { let _ = try brt_io.close(move txfd) }
     defer { let _ = try brt_io.close(move rxfd) }
-    let poller = brt_events.Poller.new(3) catch { _ => return 1 }
+    let poller = brt_events.Poller.new(3) catch { error => { report_event_failure(error,"relay: brt_events.Poller.new"); return 1 } }
     defer brt_events.Poller.close(move poller)
-    let wake = brt_events.Wake.new() catch { _ => return 1 }
+    let wake = brt_events.Wake.new() catch { error => { report_event_failure(error,"relay: brt_events.Wake.new"); return 1 } }
     defer brt_events.Wake.close(move wake)
-    let read = poller.add(brt_io.raw(rxfd), brt_events.READ) catch { _ => return 1 }
-    let signal = poller.add(wake.fd(), brt_events.READ) catch { _ => return 1 }
+    let read = poller.add(brt_io.raw(rxfd), brt_events.READ) catch { error => { report_event_failure(error,"relay: poller.add"); return 1 } }
+    let signal = poller.add(wake.fd(), brt_events.READ) catch { error => { report_event_failure(error,"relay: poller.add"); return 1 } }
     let events: Vec<brt_events.Event> = []
-    let tx = brt_io.MessageBatch.new(16, 8) catch { _ => return 1 }
-    let rx = brt_io.MessageBatch.new(16, 8) catch { _ => return 1 }
+    let tx = brt_io.MessageBatch.new(16, 8) catch { error => { report_io_failure(error,"relay: brt_io.MessageBatch.new"); return 1 } }
+    let rx = brt_io.MessageBatch.new(16, 8) catch { error => { report_io_failure(error,"relay: brt_io.MessageBatch.new"); return 1 } }
     let latency = brt_metrics.Histogram.new()
     let sent = 0u64
     let received = 0u64
@@ -22,47 +22,47 @@ priv fn run(rounds: u64, verbose: bool) -> u8
     let resumes = 0u64
     let start = std.perf.now_ns()
     // Verify an idle poll does not return a stale event.
-    if (poller.poll(0, mut events) catch { _ => return 1 }) != 0 { return 1 }
+    if (poller.poll(0, mut events) catch { error => { report_event_failure(error,"relay: poller.poll"); return 1 } }) != 0 { return 1 }
     for _ in 0..rounds {
         tx.clear()
         for i in 0u64..16u64 {
             let seq = sent + i
             let bytes = [0u8; 8]
             std.bytes.store_u64_le_slice(mut bytes, 0, seq)
-            tx.push(bytes, .None) catch { _ => return 1 }
+            tx.push(bytes, .None) catch { error => { report_io_failure(error,"relay: tx.push"); return 1 } }
         }
         // Disable read readiness while the batch is queued.
-        poller.modify(read, 0) catch { _ => return 1 }
+        poller.modify(read, 0) catch { error => { report_event_failure(error,"relay: poller.modify"); return 1 } }
         let stamp = std.perf.now_ns()
         let offset = 0u64
         while offset < 16 {
-            let n = brt_io.sendmmsg(txfd, mut tx, offset, brt_io.MSG_DONTWAIT) catch { _ => return 1 }
+            let n = brt_io.sendmmsg(txfd, mut tx, offset, brt_io.MSG_DONTWAIT) catch { error => { report_io_failure(error,"relay: brt_io.sendmmsg"); return 1 } }
             if n == 0 { return 1 }
             offset += n
             sent += n
         }
-        wake.signal() catch { _ => return 1 }
-        let n = poller.poll(1000, mut events) catch { _ => return 1 }
+        wake.signal() catch { error => { report_event_failure(error,"relay: wake.signal"); return 1 } }
+        let n = poller.poll(1000, mut events) catch { error => { report_event_failure(error,"relay: poller.poll"); return 1 } }
         if n != 1 || events[0].registration != signal { return 1 }
-        let wakes = wake.drain() catch { _ => return 1 }
+        let wakes = wake.drain() catch { error => { report_event_failure(error,"relay: wake.drain"); return 1 } }
         if wakes == 0 { return 1 }
-        poller.modify(read, brt_events.READ) catch { _ => return 1 }
+        poller.modify(read, brt_events.READ) catch { error => { report_event_failure(error,"relay: poller.modify"); return 1 } }
         resumes += 1
         while received < sent {
-            let ready = poller.poll(1000, mut events) catch { _ => return 1 }
+            let ready = poller.poll(1000, mut events) catch { error => { report_event_failure(error,"relay: poller.poll"); return 1 } }
             if ready == 0 { dropped += sent - received; return 1 }
             if events[0].registration != read { return 1 }
-            let count = brt_io.recvmmsg(rxfd, mut rx, brt_io.MSG_DONTWAIT) catch { _ => return 1 }
+            let count = brt_io.recvmmsg(rxfd, mut rx, brt_io.MSG_DONTWAIT) catch { error => { report_io_failure(error,"relay: brt_io.recvmmsg"); return 1 } }
             if count == 0 { return 1 }
             for i in 0..count {
-                let bytes = rx.payload(i) catch { _ => return 1 }
+                let bytes = rx.payload(i) catch { error => { report_io_failure(error,"relay: rx.payload"); return 1 } }
                 if bytes.len() != 8 || std.bytes.load_u64_le(bytes, 0) != received { mismatch += 1 }
                 received += 1
             }
         }
         latency.record(std.perf.now_ns() - stamp)
         // A drained socket should no longer be readable.
-        if (poller.poll(0, mut events) catch { _ => return 1 }) != 0 { return 1 }
+        if (poller.poll(0, mut events) catch { error => { report_event_failure(error,"relay: poller.poll"); return 1 } }) != 0 { return 1 }
     }
     let pending = sent - received
     let valid = sent == rounds * 16 && received == sent && mismatch == 0 && dropped == 0 && pending == 0
@@ -70,16 +70,40 @@ priv fn run(rounds: u64, verbose: bool) -> u8
         let elapsed = std.perf.now_ns() - start
         let p50 = latency.percentile(50).unwrap_or(0)
         let p95 = latency.percentile(95).unwrap_or(0)
-        std.os.print("{\"sent\":${sent},\"received\":${received},\"mismatch\":${mismatch},\"dropped\":${dropped},\"pending\":${pending},\"resumes\":${resumes},\"elapsed_ns\":${elapsed},\"batch_p50_ns\":${p50},\"batch_p95_ns\":${p95},\"valid\":${if valid { "true" } else { "false" }}}\n") catch { _ => return 1 }
+        std.os.print("{\"sent\":${sent},\"received\":${received},\"mismatch\":${mismatch},\"dropped\":${dropped},\"pending\":${pending},\"resumes\":${resumes},\"elapsed_ns\":${elapsed},\"batch_p50_ns\":${p50},\"batch_p95_ns\":${p95},\"valid\":${if valid { "true" } else { "false" }}}\n") catch { _error => { report_failure("relay: std.os.print"); return 1 } }
     }
     if valid { 0 } else { 1 }
 }
 
 pub fn main() -> u8 {
- provide { brt_events.Native, brt_io.Native, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc } {
+ provide { std.sys.SystemStdio, brt_events.Native, brt_io.Native, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc } {
     let args = std.os.args()
     if args.len() == 0 { return run(4, false) }
     if args.len() == 1 && args[0] == "--stress" { return run(6250, true) }
     2
  }
+}
+
+priv fn report_failure(operation: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("${operation} failed")
+}
+
+priv fn report_event_failure(error: brt_events.Error, operation: str) needs { std.sys.Stdio } {
+    match error {
+        .Os { code } => report_failure("${operation}: errno ${code}"),
+        .Invalid => report_failure("${operation}: invalid"),
+        .Full => report_failure("${operation}: full"),
+        .Stale => report_failure("${operation}: stale"),
+    }
+}
+
+priv fn report_io_failure(error: brt_io.Error, operation: str) needs { std.sys.Stdio } {
+    match error {
+        .Os { code } => report_failure("${operation}: errno ${code}"),
+        .Invalid => report_failure("${operation}: invalid"),
+        .End => report_failure("${operation}: end"),
+        .Timeout => report_failure("${operation}: timeout"),
+        .Cancelled => report_failure("${operation}: cancelled"),
+        .Protocol => report_failure("${operation}: protocol"),
+    }
 }

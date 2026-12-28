@@ -2,8 +2,9 @@ namespace brt_asyncio
 
 test "queue bounds and fallback file completion" {
     provide { Linux, std.Unsafe } {
-        match try Queue.blocking(0) { .Err(_) => (), .Ok(q) => { q.close() catch { _ => () }; assert false } }
-        match try Queue.open(257,true) { .Err(_) => (), .Ok(q) => { q.close() catch { _ => () }; assert false } }
+        let invalid_blocking = match try Queue.blocking(0) { .Err(.Invalid) => true, .Err(_) => false, .Ok(q) => { q.close()?; false } }
+        let invalid_open = match try Queue.open(257,true) { .Err(.Invalid) => true, .Err(_) => false, .Ok(q) => { q.close()?; false } }
+        assert invalid_blocking && invalid_open
         let fd = Linux.call(319,c"brt-async-test".as_ptr(),1,0,0,0,0)
         assert fd >= 0
         let q = Queue.blocking(2)?

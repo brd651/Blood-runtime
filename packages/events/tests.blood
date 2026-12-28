@@ -134,9 +134,9 @@ test "worker cancellation wakes a blocked poller" {
     signal_fd(fd) catch { _ => assert false }
    }
    let events: Vec<Event> = []
-   let n = p.poll(1000,mut events) catch { _ => 0 }
+   let result = try p.poll(1000,mut events)
    std.tasks.Task.join_ok(move worker)
-   assert n == 1 && events[0].registration == r
+   assert result is .Ok(1) && events[0].registration == r
   } }
   assert stop.load(.Acquire)
   assert w.drain()? == 1

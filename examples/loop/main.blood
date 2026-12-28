@@ -1,29 +1,29 @@
 namespace loop_demo
 
 priv fn pressure(mut d: brt_loop.Driver, wakes: [brt_events.Wake], mut q: brt_asyncio.Queue, file: brt_io.Handle) -> bool
-    needs { std.os.Libc, brt_events.Native, brt_asyncio.Linux, std.Unsafe } {
+    needs { std.sys.Stdio, std.os.Libc, brt_events.Native, brt_asyncio.Linux, std.Unsafe } {
     let due = std.perf.now_ns()+10000000000
     for i in 0..wakes.len() {
         let .Some(task) = d.spawn(i,.None) else { return false }
-        let ready = d.next(0) catch { _ => return false }
+        let ready = d.next(0) catch { error => { report_event_failure(error,"loop: d.next"); return false } }
         let .Some(step) = ready else { return false }
         if step.task != task { return false }
-        d.watch(task,wakes[i].fd(),brt_events.READ,due) catch { _ => return false }
+        d.watch(task,wakes[i].fd(),brt_events.READ,due) catch { error => { report_event_failure(error,"loop: d.watch"); return false } }
     }
     let .Some(timer) = d.spawn(wakes.len(),.None) else { return false }
     let .Some(ring) = d.spawn(wakes.len()+1,.None) else { return false }
-    let a = d.next(0) catch { _ => return false }
-    let b = d.next(0) catch { _ => return false }
+    let a = d.next(0) catch { error => { report_event_failure(error,"loop: d.next"); return false } }
+    let b = d.next(0) catch { error => { report_event_failure(error,"loop: d.next"); return false } }
     if !a.is_some() || !b.is_some() || !d.sleep_until(timer,std.perf.now_ns()+1000000) { return false }
-    let id = q.write(brt_io.raw(file),0,b"loop") catch { _ => return false }
-    d.watch_ring(ring,q,due) catch { _ => return false }
+    let id = q.write(brt_io.raw(file),0,b"loop") catch { error => { report_ring_failure(error,"loop: q.write"); return false } }
+    d.watch_ring(ring,q,due) catch { error => { report_event_failure(error,"loop: d.watch_ring"); return false } }
     if d.registered() != wakes.len()+1 { return false }
-    for i in 0..wakes.len() { wakes[i].signal() catch { _ => return false } }
+    for i in 0..wakes.len() { wakes[i].signal() catch { error => { report_event_failure(error,"loop: wakes.len"); return false } } }
     let seen = 0u64
     let file_ok = false
     let timer_ok = false
     for _ in 0..(wakes.len()+2) {
-        let next = d.next(due) catch { _ => return false }
+        let next = d.next(due) catch { error => { report_event_failure(error,"loop: d.next"); return false } }
         let .Some(step) = next else { return false }
         if step.timed_out { return false }
         if step.task == timer {
@@ -32,18 +32,18 @@ priv fn pressure(mut d: brt_loop.Driver, wakes: [brt_events.Wake], mut q: brt_as
         } else {
             if (step.flags & brt_events.READ) == 0 { return false }
             if step.task == ring {
-                let item = q.poll(false) catch { _ => return false }
+                let item = q.poll(false) catch { error => { report_ring_failure(error,"loop: q.poll"); return false } }
                 let .Some(c) = item else { return false }
                 if file_ok || c.id != id || c.result != 4 || !std.bytes.eq(c.data.view_of(),b"loop") { return false }
                 file_ok = true
             } else {
                 if step.value >= wakes.len() { return false }
-                let events = wakes[step.value].drain() catch { _ => return false }
+                let events = wakes[step.value].drain() catch { _error => { report_failure("loop: drain"); return false } }
                 if events != 1 { return false }
                 seen += 1
             }
         }
-        if !(d.finish(step.task,.Completed) catch { _ => return false }) { return false }
+        if !(d.finish(step.task,.Completed) catch { error => { report_event_failure(error,"loop: d.finish"); return false } }) { return false }
         if !(d.join(step.task) is .Some(.Completed)) { return false }
     }
     file_ok && timer_ok && seen == wakes.len() && d.registered() == 0 &&
@@ -51,11 +51,12 @@ priv fn pressure(mut d: brt_loop.Driver, wakes: [brt_events.Wake], mut q: brt_as
 }
 
 priv fn run(wakes: [brt_events.Wake]) -> bool
-    needs { std.os.Libc, brt_io.Native, brt_events.Native, brt_asyncio.Linux, std.Unsafe } {
-    let f = brt_io.memory_file() catch { _ => return false }
+    needs { std.sys.Stdio, std.os.Libc, brt_io.Native, brt_events.Native, brt_asyncio.Linux, std.Unsafe } {
+    let f = brt_io.memory_file() catch { error => { report_io_failure(error,"loop: brt_io.memory_file"); return false } }
     defer { let _ = try brt_io.close(move f) }
-    let q = brt_asyncio.Queue.open(8,false) catch { _ => return false }
-    let d = brt_loop.Driver.new(wakes.len()+2) catch { _ => {
+    let q = brt_asyncio.Queue.open(8,false) catch { error => { report_ring_failure(error,"loop: brt_asyncio.Queue.open"); return false } }
+    let d = brt_loop.Driver.new(wakes.len()+2) catch { _error => {
+        report_failure("loop: Driver.new")
         let _ = try q.close()
         return false
     } }
@@ -66,14 +67,14 @@ priv fn run(wakes: [brt_events.Wake]) -> bool
 }
 
 pub fn main() -> u8 {
-    provide { brt_events.Native, brt_io.Native, brt_asyncio.Linux, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc } {
+    provide { std.sys.SystemStdio, brt_events.Native, brt_io.Native, brt_asyncio.Linux, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc } {
         let args = std.os.args()
         if args.len() == 0 {
-            let d = brt_loop.Driver.new(1) catch { _ => return 1 }
+            let d = brt_loop.Driver.new(1) catch { error => { report_event_failure(error,"loop: brt_loop.Driver.new"); return 1 } }
             defer brt_loop.Driver.close(move d)
             let .Some(t) = d.spawn(0,.None) else { return 2 }
-            if (d.next(0) catch { _ => return 3 }).is_none() { return 4 }
-            if !(d.finish(t,.Completed) catch { _ => return 5 }) { return 6 }
+            if (d.next(0) catch { error => { report_event_failure(error,"loop: d.next"); return 3 } }).is_none() { return 4 }
+            if !(d.finish(t,.Completed) catch { error => { report_event_failure(error,"loop: d.finish"); return 5 } }) { return 6 }
             return if d.join(t) is .Some(.Completed) { 0 } else { 7 }
         }
         if args.len() != 1 || args[0] != "--stress" { return 8 }
@@ -87,7 +88,7 @@ pub fn main() -> u8 {
         let ok = wakes.len() == 1024 && run(wakes.view_linear())
         Vec.drain_with<brt_events.Wake>(move wakes) { move w => brt_events.Wake.close(move w) }
         if !ok { return 9 }
-        std.os.print("{\"ready\":1024,\"ring\":1,\"timer\":1,\"completed\":1026,\"valid\":true}\n") catch { _ => return 10 }
+        std.os.print("{\"ready\":1024,\"ring\":1,\"timer\":1,\"completed\":1026,\"valid\":true}\n") catch { _error => { report_failure("loop: std.os.print"); return 10 } }
         0
     }
 }
@@ -116,5 +117,39 @@ test "readable streams resume their owner and a timeout leaves the other active"
         brt_io.read_exact(a,mut buf)?
         assert std.bytes.eq(buf,b"event") && d.finish(x,.Completed)?
         assert d.registered() == 0 && d.snapshot().live == 0
+    }
+}
+
+priv fn report_failure(operation: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("${operation} failed")
+}
+
+priv fn report_event_failure(error: brt_events.Error, operation: str) needs { std.sys.Stdio } {
+    match error {
+        .Os { code } => report_failure("${operation}: errno ${code}"),
+        .Invalid => report_failure("${operation}: invalid"),
+        .Full => report_failure("${operation}: full"),
+        .Stale => report_failure("${operation}: stale"),
+    }
+}
+
+priv fn report_io_failure(error: brt_io.Error, operation: str) needs { std.sys.Stdio } {
+    match error {
+        .Os { code } => report_failure("${operation}: errno ${code}"),
+        .Invalid => report_failure("${operation}: invalid"),
+        .End => report_failure("${operation}: end"),
+        .Timeout => report_failure("${operation}: timeout"),
+        .Cancelled => report_failure("${operation}: cancelled"),
+        .Protocol => report_failure("${operation}: protocol"),
+    }
+}
+
+priv fn report_ring_failure(error: brt_asyncio.Error, operation: str) needs { std.sys.Stdio } {
+    match error {
+        .Os { code } => report_failure("${operation}: errno ${code}"),
+        .Invalid => report_failure("${operation}: invalid"),
+        .Busy => report_failure("${operation}: busy"),
+        .Protocol => report_failure("${operation}: protocol"),
+        .Closed => report_failure("${operation}: closed"),
     }
 }

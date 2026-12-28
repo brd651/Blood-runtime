@@ -233,15 +233,15 @@ test "mixed CQEs preserve pending and cancelled originals" {
         put(q.cqes+40,(-125i32).to_u32())
         wide(q.cqes+48,999)
         put(q.cqtail,2)
-        assert (process_cqe(mut q) catch { _ => false })
-        assert (process_cqe(mut q) catch { _ => false })
+        assert (try process_cqe(mut q)) is .Ok(true)
+        assert (try process_cqe(mut q)) is .Ok(true)
         let partial = q.drain_until(0) catch { _ => { assert false; Drain.Ready } }
         assert partial is .Pending { remaining: 1 } && q.pending() == 2
         let one = q.poll(false) catch { _ => { assert false; .None } }
         if one is .Some(c) { assert c.id == 11 && c.result == 1 } else { assert false }
         assert q.pending() == 1
         put(q.cqtail,4)
-        assert (process_cqe(mut q) catch { _ => false })
+        assert (try process_cqe(mut q)) is .Ok(true)
         match try process_cqe(mut q) {
             .Err(.Protocol) => (),
             _ => assert false,

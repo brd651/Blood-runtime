@@ -1,9 +1,16 @@
 namespace numa_demo
 
+priv fn report_output() needs { std.sys.Stdio } {
+ std.sys.Stdio.eprintln("writing demo output failed")
+}
+
 // Select the first allowed memory node from procfs. The runtime mask covers
 // nodes 0..63. The first ID in a range is its lower bound.
-priv fn first_node() -> Option<u64> needs { std.sys.Fs } {
- let status = std.sys.Fs.read_text("/proc/self/status") catch { _ => return .None }
+priv fn first_node() -> Option<u64> needs { std.sys.Stdio, std.sys.Fs } {
+ let status = std.sys.Fs.read_text("/proc/self/status") catch {
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("Reading $path failed. ${kind.message()}"); return .None },
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("Malformed /proc/self/status"); return .None },
+    }
  let key = "Mems_allowed_list:"
  if status.len() < key.len() { return .None }
  for i in 0..status.len()-key.len()+1 {
@@ -36,7 +43,7 @@ priv fn output(status: str, node: Option<u64>, verified: bool, resident: Option<
  if resident is .Some(v) { r = "$v" }
  let ok = if verified { "true" } else { "false" }
  let line = "{\"status\":\"$status\",\"node\":$n,\"mask\":$mask,\"bytes\":8192,\"policy\":\"bind\",\"policy_verified\":$ok,\"resident_node\":$r,\"errno\":$e}\n"
- std.sys.Stdio.write_out(std.bytes.of_str(line)) catch { _ => return 1 }
+ std.sys.Stdio.write_out(std.bytes.of_str(line)) catch { std.sys.IoError { .. } => { report_output(); return 1 } }
  0
 }
 
@@ -92,7 +99,7 @@ priv fn run(probe: bool) -> u8 needs { brt_numa.Linux, std.Unsafe, std.sys.Fs, s
 }
 
 pub fn main() -> u8 {
- provide { brt_numa.Linux, std.Unsafe, std.sys.SystemFs, std.sys.Env.Snapshot, std.sys.SystemStdio } {
+ provide { std.sys.SystemStdio, brt_numa.Linux, std.Unsafe, std.sys.SystemFs, std.sys.Env.Snapshot } {
   let args = std.os.args()
   if args.len() == 0 { return run(false) }
   if args.len() == 1 && args[0] == "--probe" { return run(true) }

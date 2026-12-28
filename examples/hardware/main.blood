@@ -1,5 +1,9 @@
 namespace hardware_demo
 
+priv fn report_failure(message: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(message)
+}
+
 priv const SIZE: u64 = 1048576
 priv const ROUNDS: u64 = 32
 priv const BYTES: u64 = (SIZE / 4096) * 8 * ROUNDS
@@ -48,8 +52,8 @@ priv fn parse_nodes(text: str) -> Option<u64> {
  .None
 }
 
-priv fn allowed_nodes() -> Option<u64> needs { std.sys.Fs } {
- let text = std.sys.Fs.read_text("/proc/self/status") catch { _ => return .None }
+priv fn allowed_nodes() -> Option<u64> needs { std.sys.Stdio, std.sys.Fs } {
+ let text = std.sys.Fs.read_text("/proc/self/status") catch { _ => { report_failure("hardware: std.sys.Fs.read_text failed"); return .None } }
  parse_nodes(text)
 }
 
@@ -121,26 +125,24 @@ priv fn measure(job: Job) -> Outcome needs { brt_numa.Linux, std.Unsafe } {
 
 // Each trial runs synchronously on the calling OS thread. The same thread
 // restores its original affinity before returning, including on denial.
-priv fn launch(job: Job) -> Outcome needs { brt_system.Affinity, brt_numa.Linux, std.Unsafe } {
- let before = brt_system.allowed() catch { _ => return failed(.None) }
- let old = brt_system.pin(job.cpu) catch { _ => return failed(.None) }
+priv fn launch(job: Job) -> Outcome needs { std.sys.Stdio, brt_system.Affinity, brt_numa.Linux, std.Unsafe } {
+ let before = brt_system.allowed() catch { _ => { report_failure("hardware: brt_system.allowed failed"); return failed(.None) } }
+ let old = brt_system.pin(job.cpu) catch { _ => { report_failure("hardware: brt_system.pin failed"); return failed(.None) } }
  let result = measure(job)
  result.restored = (try brt_system.restore(old)).is_ok()
  if result.restored {
-  let after = brt_system.allowed() catch { _ => { result.restored = false; result.ok = false; return result } }
+  let after = brt_system.allowed() catch { _ => { report_failure("hardware: affinity verification failed"); result.restored = false; result.ok = false; return result } }
   result.restored = after.bytes == before.bytes
  }
  if !result.restored { result.ok = false }
  result
 }
 
-priv fn run(report: bool, require_multi: bool) -> u8 needs {
- std.sys.Fs, std.sys.Stdio, brt_system.Affinity, brt_numa.Linux, std.Unsafe
-} {
+priv fn run(report: bool, require_multi: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio, brt_system.Affinity, brt_numa.Linux, std.Unsafe } {
  if !parser_self_check() { return 1 }
  let allowed = 0u64
  if allowed_nodes() is .Some(mask) { allowed = mask }
- let mask = brt_system.allowed() catch { _ => return 1 }
+ let mask = brt_system.allowed() catch { _ => { report_failure("hardware: brt_system.allowed failed"); return 1 } }
  let topology = brt_topology.discover(mask)
  let cpus = [std.u64.MAX;64]
  let fallback = std.u64.MAX
@@ -220,7 +222,7 @@ priv fn run(report: bool, require_multi: bool) -> u8 needs {
   if errno is .Some(v) { error_text = "$v" }
   let restored_text = if restored { "true" } else { "false" }
   let line = "{\"status\":\"$status\",\"allowed_nodes\":$allowed,\"nodes\":$nodes,\"verified_nodes\":$verified,\"cross_node\":\"$cross\",\"interleave\":\"$interleave\",\"trials\":$trials,\"cpu_nodes\":$cpu_nodes,\"affinity_restored\":$restored_text,\"local_ns\":$local_text,\"remote_ns\":$remote_text,\"bytes_per_run\":$BYTES,\"checksum\":$checksum,\"errno\":$error_text}\n"
-  std.sys.Stdio.write_out(std.bytes.of_str(line)) catch { _ => return 1 }
+  std.sys.Stdio.write_out(std.bytes.of_str(line)) catch { _ => { report_failure("hardware: writing report failed"); return 1 } }
  }
  if !valid || !restored { return 1 }
  if require_multi && (status != "verified" || cross != "verified" || interleave != "verified") { return 2 }

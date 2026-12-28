@@ -101,7 +101,7 @@ test "frame ring publishes variable payloads through separate mappings" {
                                 if !(result is .Full) || stop.load(.Acquire) || std.perf.now_ns() >= deadline {
                                     stop.store(true,.Release); break
                                 }
-                                std.tasks.sleep(std.time.nanos(10000)) catch { _ => { stop.store(true,.Release); break } }
+                                // Retry only while the reader is live and the deadline has not elapsed.
                             }
                             if stop.load(.Acquire) { break }
                         }
@@ -117,9 +117,7 @@ test "frame ring publishes variable payloads through separate mappings" {
                         if bytes != frame_test_data(received) { stop.store(true,.Release); break }
                         received += 1
                     },
-                    .Empty => {
-                        std.tasks.sleep(std.time.nanos(10000)) catch { _ => { stop.store(true,.Release); break } }
-                    },
+                    .Empty => continue,
                     _ => { stop.store(true,.Release); break },
                 }
             }

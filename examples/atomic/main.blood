@@ -80,13 +80,13 @@ priv fn stress() -> u8 needs { std.tasks.Tasks, std.sys.Stdio, std.sys.Fs, std.o
     }
     brt_atomic.MultiQueue.release(move multi)
     if stop.load(.Acquire) || even != 5000 || odd != 5000 { return 7 }
-    let dir = std.os.temp_dir("/tmp", "brt-atomic-stress") catch { _ => return 8 }
+    let dir = std.os.temp_dir("/tmp", "brt-atomic-stress") catch { std.os.Errno { code } => { std.sys.Stdio.eprintln("atomic: temp_dir errno ${code}"); return 8 } }
     defer { let _ = (try std.os.remove_all(dir)).ok() }
-    let fd = std.sys.Fs.open(std.path.join(dir, "map"), std.sys.OpenHow.ReadWriteCreate) catch { _ => return 9 }
+    let fd = std.sys.Fs.open(std.path.join(dir, "map"), std.sys.OpenHow.ReadWriteCreate) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("atomic: std.sys.Fs.open: ${kind.message()}"); return 9 } }
     defer std.sys.close_quiet(move fd)
-    let written = std.sys.Fs.write_at(fd, 0, [0u8; 8216]) catch { _ => return 10 }
+    let written = std.sys.Fs.write_at(fd, 0, [0u8; 8216]) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("atomic: std.sys.Fs.write_at: ${kind.message()}"); return 10 } }
     if written != 8216 { return 11 }
-    let map = std.sys.mmap_shm_rw_fd(fd) catch { _ => return 12 }
+    let map = std.sys.mmap_shm_rw_fd(fd) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("atomic: std.sys.mmap_shm_rw_fd: ${kind.message()}"); return 12 } }
     defer { let _ = (try std.SharedReadWriteMap.close(move map)).ok() }
     let handle = map.handle()
     let .Some(pin) = handle.try_pin() else { return 13 }
@@ -123,7 +123,7 @@ priv fn stress() -> u8 needs { std.tasks.Tasks, std.sys.Stdio, std.sys.Fs, std.o
     let elapsed = std.perf.now_ns() - start
     let m = count
     let json = "{\"suite\":\"atomic\",\"passed\":true,\"spsc_items\":$received,\"mpmc_items\":$m,\"shared_items\":$shared_received,\"elapsed_ns\":$elapsed}\n"
-    std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 17 }
+    std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("atomic: write_out: ${kind.message()}"); return 17 } }
     0
 }
 

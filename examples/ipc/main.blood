@@ -1,18 +1,30 @@
 namespace ipc_demo
 
+priv fn report_io(op: str, e: brt_io.Error) needs { std.sys.Stdio } {
+ let detail = match e {
+  .Os { code } => "OS error $code",
+  .Invalid => "invalid request",
+  .End => "end of input",
+  .Timeout => "timeout",
+  .Cancelled => "cancelled",
+  .Protocol => "protocol error",
+ }
+ std.sys.Stdio.eprintln("$op failed: $detail")
+}
+
 pub fn main() -> u8 {
-    provide { std.os.Libc, brt_io.Native, std.Unsafe } {
-        let file = brt_io.memory_file() catch { _ => return 1 }
+    provide { std.sys.SystemStdio, std.os.Libc, brt_io.Native, std.Unsafe } {
+        let file = brt_io.memory_file() catch { e => { report_io("brt_io.memory_file",e); return 1 } }
         defer { let _ = try brt_io.close(move file) }
-        brt_io.write_all_at(file, 0, [42u8]) catch { _ => return 2 }
-        let (a, b) = brt_io.socket_pair() catch { _ => return 3 }
+        brt_io.write_all_at(file, 0, [42u8]) catch { e => { report_io("brt_io.write_all_at",e); return 2 } }
+        let (a, b) = brt_io.socket_pair() catch { e => { report_io("brt_io.socket_pair",e); return 3 } }
         defer { let _ = try brt_io.close(move a) }
         defer { let _ = try brt_io.close(move b) }
-        brt_io.send_handle(a, file) catch { _ => return 4 }
-        let copy = brt_io.receive_handle(b) catch { _ => return 5 }
+        brt_io.send_handle(a, file) catch { e => { report_io("brt_io.send_handle",e); return 4 } }
+        let copy = brt_io.receive_handle(b) catch { e => { report_io("brt_io.receive_handle",e); return 5 } }
         defer { let _ = try brt_io.close(move copy) }
         let buf = [0u8]
-        brt_io.read_exact_at(copy, 0, mut buf) catch { _ => return 6 }
+        brt_io.read_exact_at(copy, 0, mut buf) catch { e => { report_io("brt_io.read_exact_at",e); return 6 } }
         if buf[0] == 42 { 0 } else { 7 }
     }
 }

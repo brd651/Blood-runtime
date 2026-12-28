@@ -123,7 +123,8 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 | Command | What it does |
 | --- | --- |
 | `make api` | Compare declarations, capabilities, dependency grants, FFI symbols and host signatures with the 2.0 baselines and reviewed additions. |
-| `make check` | Type-check the workspace. |
+| `make lint` | Run the Blood linter across the entire workspace. |
+| `make check` | Type-check and lint all packages, tests and demos. |
 | `make test` | Check the workspace and run the native tests at scheduler widths one and four. Check interrupted waits in two isolated programs. |
 | `make memory` | Exercise the memory package and demo, verify rejected programs and run the native checks in development and release modes. Blood workers exercise cooperative cancellation and writes to an anonymous memory file. |
 | `make mmsg` | Run the datagram tests and host checks, then build, audit and run the static example using local Unix socket pairs. |
@@ -136,7 +137,7 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 | `make package` | Run strict qualification and package the source, memory-only workspace and Linux kit with SHA-256 checksums in `.work/dist/`. |
 | `make smoke` | Match the Linux kit to its qualification record, then check and run the static executables. |
 
-Run `make lint` separately for compiler diagnostics on libraries, tests and demos. It returns a nonzero status on warnings, including catch-all error handling in the demo programs.
+`make check`, `make test` and `make verify` stop on any Blood lint warning. Qualification and packaging require a successful verification. Compiler advice remains visible.
 
 Build results go in `.work/<blood-version>/` under `ordinary/` and `static/`, with `bfhost.o`, `links.json` and `linkmaps/` alongside them. Set `BRT_WORK` to override the build directory or `BRT_DIST` for archives. Use separate build directories per compiler.
 

@@ -1,15 +1,15 @@
 namespace brt_filesystem
 
-priv fn round_trip(mut fs: Filesystem, f: File) -> bool needs { brt_asyncio.Linux, std.Unsafe } {
- let w = fs.write(f,0,b"test") catch { _ => return false }
- if !(fs.drain_until(std.perf.now_ns()+2000000000) catch { _ => return false }) { return false }
- let c = fs.poll(false) catch { _ => return false }
+priv fn round_trip(mut fs: Filesystem, f: File) -> bool needs { brt_asyncio.Linux, std.Unsafe } fails { brt_asyncio.Error } {
+ let w = fs.write(f,0,b"test")?
+ if !(fs.drain_until(std.perf.now_ns()+2000000000)?) { return false }
+ let c = fs.poll(false)?
  if c is .Some(d) { if d.token != w || d.result != 4 { return false } } else { return false }
- let flush = fs.flush(f,true) catch { _ => return false }
- let c = fs.poll(true) catch { _ => return false }
+ let flush = fs.flush(f,true)?
+ let c = fs.poll(true)?
  if c is .Some(d) { if d.token != flush || d.result != 0 { return false } } else { return false }
- let r = fs.read(f,0,4) catch { _ => return false }
- let c = fs.poll(true) catch { _ => return false }
+ let r = fs.read(f,0,4)?
+ let c = fs.poll(true)?
  if c is .Some(d) { return d.token == r && d.result == 4 && std.bytes.eq(d.data.view_of(),b"test") }
  false
 }
@@ -26,10 +26,10 @@ test "buffered asynchronous write flush and read" {
    },
    .Err(_) => { let _ = try File.close(move f); assert false },
    .Ok(fs) => {
-    let ok = round_trip(mut fs,f)
+    let ok = try round_trip(mut fs,f)
     let a = try Filesystem.close(move fs)
     let b = try File.close(move f)
-    assert ok && a.is_ok() && b.is_ok()
+    assert ok is .Ok(true) && a.is_ok() && b.is_ok()
    },
   }
  }

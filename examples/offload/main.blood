@@ -1,28 +1,28 @@
 namespace offload_demo
 
 priv fn udp(addr: std.sys.SocketAddr) -> u8
-    needs { std.os.Libc, brt_io.Native, std.Unsafe, std.sys.Net } {
-    let receiver = std.sys.bind_udp(addr) catch { _ => return 20 }
-    let port = std.sys.Net.local_port(receiver) catch { _ => { std.sys.Net.close_quiet(move receiver); return 21 } }
-    let rx = brt_io.adopt(std.os.into_raw(move receiver)) catch { _ => return 23 }
+    needs { std.sys.Stdio, std.os.Libc, brt_io.Native, std.Unsafe, std.sys.Net } {
+    let receiver = std.sys.bind_udp(addr) catch { _error => { report_failure("offload: std.sys.bind_udp"); return 20 } }
+    let port = std.sys.Net.local_port(receiver) catch { _error => { report_failure("offload: std.sys.Net.local_port"); std.sys.Net.close_quiet(move receiver); return 21 } }
+    let rx = brt_io.adopt(std.os.into_raw(move receiver)) catch { error => { report_io_failure(error,"offload: brt_io.adopt"); return 23 } }
     defer { let _ = try brt_io.close(move rx) }
-    let txfd = std.sys.dial_udp(addr.with_port(port)) catch { _ => return 22 }
-    let tx = brt_io.adopt(std.os.into_raw(move txfd)) catch { _ => return 24 }
+    let txfd = std.sys.dial_udp(addr.with_port(port)) catch { _error => { report_failure("offload: std.sys.dial_udp"); return 22 } }
+    let tx = brt_io.adopt(std.os.into_raw(move txfd)) catch { error => { report_io_failure(error,"offload: brt_io.adopt"); return 24 } }
     defer { let _ = try brt_io.close(move tx) }
-    brt_io.timestamp_ns(rx,true) catch { _ => return 25 }
-    brt_io.udp_gro(rx,true) catch { _ => return 26 }
-    brt_io.udp_segment_size(tx,4) catch { _ => return 27 }
-    let parts = brt_io.Segments.new(2,4) catch { _ => return 28 }
-    parts.push(b"abcd") catch { _ => return 29 }
-    parts.push(b"efgh") catch { _ => return 30 }
-    let sent = brt_io.send_segments(tx,mut parts) catch { _ => return 31 }
+    brt_io.timestamp_ns(rx,true) catch { error => { report_io_failure(error,"offload: brt_io.timestamp_ns"); return 25 } }
+    brt_io.udp_gro(rx,true) catch { error => { report_io_failure(error,"offload: brt_io.udp_gro"); return 26 } }
+    brt_io.udp_segment_size(tx,4) catch { error => { report_io_failure(error,"offload: brt_io.udp_segment_size"); return 27 } }
+    let parts = brt_io.Segments.new(2,4) catch { error => { report_io_failure(error,"offload: brt_io.Segments.new"); return 28 } }
+    parts.push(b"abcd") catch { _error => { report_failure("offload: parts.push"); return 29 } }
+    parts.push(b"efgh") catch { _error => { report_failure("offload: parts.push"); return 30 } }
+    let sent = brt_io.send_segments(tx,mut parts) catch { error => { report_io_failure(error,"offload: brt_io.send_segments"); return 31 } }
     if sent != 8 { return 32 }
     let stop = std.sync.Atomic.new<bool>(false)
     let buf = [0u8;64]
     let got = 0u64
     while got < 8 {
-        let _ = brt_io.wait_ready(rx,1,std.perf.now_ns()+2000000000,stop) catch { _ => return 33 }
-        let (n,flags,meta) = brt_io.receive_metadata(rx,mut buf) catch { _ => return 34 }
+        let _ = brt_io.wait_ready(rx,1,std.perf.now_ns()+2000000000,stop) catch { error => { report_io_failure(error,"offload: brt_io.wait_ready"); return 33 } }
+        let (n,flags,meta) = brt_io.receive_metadata(rx,mut buf) catch { error => { report_io_failure(error,"offload: brt_io.receive_metadata"); return 34 } }
         if flags != 0 || meta.timestamp_ns.is_none() || n == 0 || n > 8-got { return 35 }
         if n > 4 && !(meta.gro_size is .Some(4)) { return 36 }
         for i in 0..n { if buf[i] != b"abcdefgh"[got+i] { return 37 } }
@@ -32,37 +32,52 @@ priv fn udp(addr: std.sys.SocketAddr) -> u8
 }
 
 pub fn main() -> u8 {
-    provide { brt_io.Native, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc, std.sys.Net.Live } {
+    provide { std.sys.SystemStdio, brt_io.Native, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc, std.sys.Net.Live } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "--udp4" { return udp(std.sys.SocketAddr.localhost(0)) }
         if args.len() == 1 && args[0] == "--udp6" { return udp(std.sys.SocketAddr.localhost_v6(0)) }
-        let (a,b) = brt_io.datagram_pair() catch { _ => return 1 }
+        let (a,b) = brt_io.datagram_pair() catch { error => { report_io_failure(error,"offload: brt_io.datagram_pair"); return 1 } }
         defer { let _ = try brt_io.close(move a) }
         defer { let _ = try brt_io.close(move b) }
-        let file = brt_io.memory_file() catch { _ => return 40 }
+        let file = brt_io.memory_file() catch { error => { report_io_failure(error,"offload: brt_io.memory_file"); return 40 } }
         defer { let _ = try brt_io.close(move file) }
-        let probe = brt_io.memory_file() catch { _ => return 41 }
+        let probe = brt_io.memory_file() catch { error => { report_io_failure(error,"offload: brt_io.memory_file"); return 41 } }
         let next = brt_io.raw(probe)
-        brt_io.close(move probe) catch { _ => return 42 }
+        brt_io.close(move probe) catch { error => { report_io_failure(error,"offload: brt_io.close"); return 42 } }
         let scratch = [0u8;8]
         for _ in 0u64..8u64 {
-            brt_io.send_handle(a,file) catch { _ => return 43 }
-            let _ = brt_io.receive_metadata(b,mut scratch) catch { _ => return 44 }
+            brt_io.send_handle(a,file) catch { error => { report_io_failure(error,"offload: brt_io.send_handle"); return 43 } }
+            let _ = brt_io.receive_metadata(b,mut scratch) catch { error => { report_io_failure(error,"offload: brt_io.receive_metadata"); return 44 } }
         }
-        let after = brt_io.memory_file() catch { _ => return 45 }
+        let after = brt_io.memory_file() catch { error => { report_io_failure(error,"offload: brt_io.memory_file"); return 45 } }
         defer { let _ = try brt_io.close(move after) }
         if brt_io.raw(after) != next { return 46 }
-        brt_io.resize(file,1) catch { _ => return 47 }
-        let tx = brt_io.Segments.new(2,4) catch { _ => return 2 }
-        let rx = brt_io.Segments.new(2,4) catch { _ => return 3 }
-        tx.push(b"abcd") catch { _ => return 4 }
-        tx.push(b"ef") catch { _ => return 5 }
-        let n = brt_io.send_segments(a,mut tx) catch { _ => return 6 }
-        let (got,flags) = brt_io.receive_segments(b,mut rx) catch { _ => return 7 }
+        brt_io.resize(file,1) catch { error => { report_io_failure(error,"offload: brt_io.resize"); return 47 } }
+        let tx = brt_io.Segments.new(2,4) catch { error => { report_io_failure(error,"offload: brt_io.Segments.new"); return 2 } }
+        let rx = brt_io.Segments.new(2,4) catch { error => { report_io_failure(error,"offload: brt_io.Segments.new"); return 3 } }
+        tx.push(b"abcd") catch { _error => { report_failure("offload: tx.push"); return 4 } }
+        tx.push(b"ef") catch { _error => { report_failure("offload: tx.push"); return 5 } }
+        let n = brt_io.send_segments(a,mut tx) catch { error => { report_io_failure(error,"offload: brt_io.send_segments"); return 6 } }
+        let (got,flags) = brt_io.receive_segments(b,mut rx) catch { error => { report_io_failure(error,"offload: brt_io.receive_segments"); return 7 } }
         if n != 6 || got != 6 || flags != 0 { return 8 }
         if !(try rx.part(0)).is_ok() { return 9 }
-        if !std.bytes.eq(rx.part(0) catch { _ => return 10 },b"abcd") { return 11 }
-        if !std.bytes.eq(rx.part(1) catch { _ => return 12 },b"ef") { return 13 }
+        if !std.bytes.eq(rx.part(0) catch { _error => { report_failure("offload: std.bytes.eq"); return 10 } },b"abcd") { return 11 }
+        if !std.bytes.eq(rx.part(1) catch { _error => { report_failure("offload: std.bytes.eq"); return 12 } },b"ef") { return 13 }
         0
+    }
+}
+
+priv fn report_failure(operation: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("${operation} failed")
+}
+
+priv fn report_io_failure(error: brt_io.Error, operation: str) needs { std.sys.Stdio } {
+    match error {
+        .Os { code } => report_failure("${operation}: errno ${code}"),
+        .Invalid => report_failure("${operation}: invalid"),
+        .End => report_failure("${operation}: end"),
+        .Timeout => report_failure("${operation}: timeout"),
+        .Cancelled => report_failure("${operation}: cancelled"),
+        .Protocol => report_failure("${operation}: protocol"),
     }
 }

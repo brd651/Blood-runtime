@@ -25,14 +25,14 @@ priv fn consume(q: brt_buffers.Queue, pool: brt_buffers.BufferPool, leases: [brt
                     .Some(bytes) => { if bytes[0] != entry.value.to_u8() { errors += 1 } },
                     .None => { errors += 1 }
                 }
-                std.tasks.sleep(std.time.nanos(100000)) catch { _ => { errors += 1 } }
+                std.tasks.sleep(std.time.nanos(100000)) catch { std.tasks.Cancelled {} => { errors += 1 } }
                 if !pool.return_slot(leases[entry.value]) { errors += 1 }
                 count += 1
             },
             .None => {
                 let state = q.stats()
                 if state.closed && state.items == 0 { break }
-                std.tasks.sleep(std.time.nanos(100000)) catch { _ => { errors += 1; break } }
+                std.tasks.sleep(std.time.nanos(100000)) catch { std.tasks.Cancelled {} => { errors += 1; break } }
             }
         }
     }
@@ -63,7 +63,7 @@ priv fn run_round(parallel: bool) -> (u64, u64, u64) needs { std.tasks.Tasks } {
               defer brt_buffers.Queue.release(move a)
               defer brt_buffers.BufferPool.release(move b)
               // Wait for the burst to finish so the overload result is reproducible.
-              while !a.stats().closed { std.tasks.sleep(std.time.nanos(100000)) catch { _ => break } }
+              while !a.stats().closed { std.tasks.sleep(std.time.nanos(100000)) catch { std.tasks.Cancelled {} => break } }
               consume(a, b, leases.view_of()) }
         }
         written = c.0
@@ -80,7 +80,7 @@ priv fn run_round(parallel: bool) -> (u64, u64, u64) needs { std.tasks.Tasks } {
 }
 
 pub fn main() -> u8 {
-    provide { std.tasks.PoolTasks } {
+    provide { std.sys.SystemStdio, std.tasks.PoolTasks } {
         let parallel = std.tasks.Tasks.width() >= 2
         let written = 0u64
         let dropped = 0u64
@@ -93,7 +93,7 @@ pub fn main() -> u8 {
         }
         let valid = written == 16 && dropped == 16 && errors == 0
         let output = "{\"inputs\":32,\"written\":$written,\"dropped\":$dropped,\"errors\":$errors,\"valid\":${if valid { "true" } else { "false" }}}\n"
-        provide { std.sys.SystemStdio } { std.sys.Stdio.write_out(std.bytes.of_str(output)) catch { _ => return 2 } }
+        provide { std.sys.SystemStdio } { std.sys.Stdio.write_out(std.bytes.of_str(output)) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("pipeline: write_out: ${kind.message()}"); return 2 } } }
         if valid { 0 } else { 1 }
     }
 }

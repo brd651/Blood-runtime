@@ -23,7 +23,12 @@ pub fn main() -> u8 {
                 if work.index == 1 && work.attempt == 1 { .TryAgain } else { .Done }
             }) ?? return 2
         let line = "${std.json.encode(result.report)}\n"
-        std.sys.Stdio.write_out(std.bytes.of_str(line)) catch { _ => return 3 }
+        std.sys.Stdio.write_out(std.bytes.of_str(line)) catch {
+            std.sys.IoError { kind, .. } => {
+                std.sys.Stdio.eprintln("Writing service output failed. ${kind.message()}")
+                return 3
+            }
+        }
         let stats = result.report.stats
         if stats.completed != costs.len() || stats.active != 0 ||
             stats.retries != 1 || result.unstarted != 0 { return 4 }

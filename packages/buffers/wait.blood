@@ -24,7 +24,7 @@ pub fn Queue.pop_until(q: Queue, deadline: u64, token: std.tasks.CancelToken) ->
         let now = std.sys.Clock.now()
         if now >= deadline { return WaitPop.Timeout }
         std.tasks.sleep(std.time.nanos(std.num.min(deadline - now, 1000000))) catch {
-            _ => return WaitPop.Cancelled
+            std.tasks.Cancelled {} => return WaitPop.Cancelled
         }
     }
     WaitPop.Cancelled
@@ -44,7 +44,7 @@ pub fn Queue.push_until(q: Queue, e: Entry, deadline: u64, token: std.tasks.Canc
         let now = std.sys.Clock.now()
         if now >= deadline { return WaitPush.Timeout }
         let delay = std.num.min(deadline - now, 1000000)
-        std.tasks.sleep(std.time.nanos(delay)) catch { _ => return WaitPush.Cancelled }
+        std.tasks.sleep(std.time.nanos(delay)) catch { std.tasks.Cancelled {} => return WaitPush.Cancelled }
     }
     WaitPush.Cancelled
 }

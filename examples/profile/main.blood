@@ -23,7 +23,7 @@ priv fn stress_produce(q: brt_buffers.Queue, n: u64, deadline: u64) -> (u64, u64
     while sent < n && std.perf.now_ns() < deadline {
         match q.try_push(brt_buffers.Entry { value: sent, bytes: 1 }) {
             .Accepted => { sent += 1 },
-            .Full => { retries += 1; std.tasks.sleep(std.time.nanos(1000)) catch { _ => break } },
+            .Full => { retries += 1; std.tasks.sleep(std.time.nanos(1000)) catch { std.tasks.Cancelled {} => break } },
             _ => break,
         }
     }
@@ -58,14 +58,14 @@ priv fn stress_consume(q: brt_buffers.Queue, pool: brt_buffers.BufferPool, deadl
             .None => {
                 let state = q.stats()
                 if state.closed && state.items == 0 { break }
-                std.tasks.sleep(std.time.nanos(1000)) catch { _ => break }
+                std.tasks.sleep(std.time.nanos(1000)) catch { std.tasks.Cancelled {} => break }
             }
         }
     }
     (received, errors, checksum)
 }
 
-priv fn stress() -> u8 needs { std.os.Libc, std.tasks.Tasks } {
+priv fn stress() -> u8 needs { std.sys.Stdio, std.os.Libc, std.tasks.Tasks } {
         if std.tasks.Tasks.width() < 2 { return 4 }
         let .Some(q) = brt_buffers.Queue.new(32, 32) else { return 2 }
         defer brt_buffers.Queue.release(move q)
@@ -88,12 +88,12 @@ priv fn stress() -> u8 needs { std.os.Libc, std.tasks.Tasks } {
         let live = pool.live()
         let valid = p.0 == n && c.0 == n && c.1 == 0 && c.2 == n * (n - 1) / 2 &&
             live == 0 && state.closed && state.items == 0
-        std.os.print("{\"sent\":${p.0},\"received\":${c.0},\"retries\":${p.1},\"errors\":${c.1},\"checksum\":${c.2},\"elapsed_ns\":${elapsed},\"live_leases\":${live},\"queued\":${state.items},\"valid\":${if valid { "true" } else { "false" }}}\n") catch { _ => return 3 }
+        std.os.print("{\"sent\":${p.0},\"received\":${c.0},\"retries\":${p.1},\"errors\":${c.1},\"checksum\":${c.2},\"elapsed_ns\":${elapsed},\"live_leases\":${live},\"queued\":${state.items},\"valid\":${if valid { "true" } else { "false" }}}\n") catch { std.os.Errno { code } => { std.sys.Stdio.eprintln("profile: print errno ${code}"); return 3 } }
         if valid { 0 } else { 1 }
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Env.Snapshot, std.os.Libc, std.sys.Clock.Live } {
+    provide { std.sys.SystemStdio, std.sys.Env.Snapshot, std.os.Libc, std.sys.Clock.Live } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "--stress" { return provide { std.tasks.PoolTasks } { stress() } }
         let verbose = args.len() == 1 && args[0] == "--bench"
@@ -124,7 +124,7 @@ pub fn main() -> u8 {
         if verbose {
             let p50 = reuse_hist.percentile(50).unwrap_or(0)
             let p95 = reuse_hist.percentile(95).unwrap_or(0)
-            std.os.print("{\"operations\":${n * 5},\"checksum\":${checksum},\"baseline_ns\":${baseline_ns},\"reuse_ns\":${reuse_ns},\"reuse_p50_ns\":${p50},\"reuse_p95_ns\":${p95},\"samples\":${reuse_hist.count()},\"lost\":0}\n") catch { _ => return 3 }
+            std.os.print("{\"operations\":${n * 5},\"checksum\":${checksum},\"baseline_ns\":${baseline_ns},\"reuse_ns\":${reuse_ns},\"reuse_p50_ns\":${p50},\"reuse_p95_ns\":${p95},\"samples\":${reuse_hist.count()},\"lost\":0}\n") catch { std.os.Errno { code } => { std.sys.Stdio.eprintln("profile: print errno ${code}"); return 3 } }
         }
         0
     }
