@@ -1,6 +1,8 @@
-# blood-runtime 0.9.0
+# blood-runtime 1.0.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
+
+The 1.0.0 release includes 14 Blood packages, 17 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, supported toolchains and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
 ## Milestones
 
@@ -13,12 +15,13 @@ A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run
 | 0.7.0 | [Concurrent queues, atomic operations and shared memory mailboxes](docs/atomic.md) | [atomic_demo](examples/atomic/) |
 | 0.8.0 | [CPU placement across permitted CPUs, physical cores and NUMA nodes](docs/topology.md) | [topology_demo](examples/topology/) |
 | 0.9.0 | [Throughput, latency histograms, stress checks and benchmarks](docs/metrics.md) | [profile_demo](examples/profile/) |
+| 1.0.0 | [API compatibility and Linux qualification](docs/compatibility.md) | [release checks](tests/qualify.py) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
 [Batch datagram I/O](docs/io.md#batch-datagrams) sends or receives up to 1,024 messages per Linux call. The static host implements `sendmmsg` and `recvmmsg` directly in Blood. Run `make mmsg` or see the [datagram example](examples/mmsg/main.blood).
 
-[brt_memory](docs/memory.md) keeps records and byte buffers in fixed allocations while requests move through a queue. Run `make memory` for the example, compiler checks, address tests and a real asynchronous file write.
+[brt_memory](docs/memory.md) keeps records and byte buffers in fixed allocations while requests move through a queue. Run `make memory` for the example, compiler checks, address tests and a deferred write from a native Blood thread. For kernel-managed file I/O, use [brt_asyncio](docs/asyncio.md).
 
 **Start with [the service demo](examples/service/main.blood) for a batch or [the recorder demo](examples/recorder/main.blood) for a long-running service's shutdown path.** The recorder uses synthetic inputs. It needs no capture hardware.
 
@@ -31,6 +34,8 @@ sha256sum -c SHA256SUMS
 ./prebuilt/bin/inspect_runtime
 ./prebuilt/bin/memory_demo
 ./prebuilt/bin/mmsg_demo
+./prebuilt/bin/asyncio_demo
+./prebuilt/bin/relay_demo --stress
 BLOOD_THREADS=1 ./prebuilt/bin/runtime_demo
 BLOOD_THREADS=5 ./prebuilt/bin/recorder_demo
 make smoke
@@ -50,10 +55,11 @@ export BLOOD_CC=/absolute/path/to/clang-21
 make verify
 ~~~
 
-The build defaults to offline mode. Use a writable cache and a temporary directory with room for compiler objects. Keep `TMPDIR` outside the source workspace so temporary single-package builds stay isolated. For a small system temporary disk, set `TMPDIR` to a larger scratch directory before running Make. The tests use local child processes, CPU affinity, procfs, anonymous files, Unix sockets and disposable files. The default tests use local Unix socket pairs and require permission to call `sendmmsg` and `recvmmsg`. The IPv4 and IPv6 loopback checks are opt-in. No external network, privileged capture or installation step is required.
+The build defaults to offline mode. Use a writable cache and a temporary directory with room for compiler objects. Keep `TMPDIR` outside the source workspace so temporary single-package builds stay isolated. For a small system temporary disk, set `TMPDIR` to a larger scratch directory before running Make. The tests use local child processes, CPU affinity, procfs, anonymous files, Unix sockets and disposable files. The default tests use local Unix socket pairs and require permission to call `sendmmsg` and `recvmmsg`. The IPv4 and IPv6 loopback checks are part of the opt-in strict qualification run. No external network, privileged capture or installation step is required.
 
 | Command | What it does |
 | --- | --- |
+| `make api` | Compare the public package declarations and Linux host wrapper signatures with the 1.0 baseline. |
 | `make check` | Type-check the workspace. |
 | `make test` | Check the workspace and run the native tests at scheduler widths one and four. |
 | `make memory` | Exercise the memory package and demo, verify rejected programs and run the native checks in development and release modes. Blood workers exercise cooperative cancellation and writes to an anonymous memory file. |
@@ -61,6 +67,7 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 | `make examples` | Build and exercise all ordinary applications. |
 | `make host` | Build and check the full host and direct entry path, exercise the static applications and audit linker maps. |
 | `make verify` | Run all the above, including both build modes. |
+| `make qualify` | Run verification, strict io_uring, UDP loopback, CPU placement, reduced descriptor limits and repeated stress checks. |
 | `make legacy` | Test the eight-package subset on Blood 0.0.22 in a temporary workspace. |
 | `make package` | Verify and package the source, memory-only workspace and Linux kit with SHA-256 checksums in `.work/dist/`. |
 | `make smoke` | Check and run prebuilt executables in the Linux kit. |
@@ -75,7 +82,7 @@ Copy the selected package directories into a reviewed local workspace. Include t
 Dep { name: "blood_runtime", source: .Path { path: "../../packages/runtime" }, caps: [] }
 ~~~
 
-Each package can be used on its own. The application provides the clock, scheduler, filesystem or OS services it grants. Native adapters require explicit FFI permission. Review the [IPC manifest](examples/ipc/package.blood) and [providers](examples/ipc/main.blood) before enabling native access. Keep low-level code that uses `std.Unsafe` local.
+Select packages individually. Include `brt_system` alongside `brt_topology`. The application provides the clock, scheduler, filesystem or OS services it grants. Native adapters require explicit FFI permission. Review the [IPC manifest](examples/ipc/package.blood) and [providers](examples/ipc/main.blood) before enabling native access. Keep low-level code that uses `std.Unsafe` local.
 
 | Import | Source and guide | Use |
 | --- | --- | --- |
@@ -94,7 +101,7 @@ Each package can be used on its own. The application provides the clock, schedul
 | `brt_metrics` | [metrics](packages/metrics/) · [guide](docs/metrics.md) | Throughput, latency histograms, stress checks and benchmarks |
 | `brt_guard` | [guard](packages/guard/) · [guide](docs/guard.md) | Linux sessions and parent-death signals |
 
-The [host build guide](docs/host.md) describes static linking, direct entry, optional prebuilt object use and dependency checks. The static host uses fixed-address executables, static thread-local storage and a limited resolver. It is an opt-in build for qualified programs. Existing Rewind driver atomics and iPerf crypto remain external.
+The [host build guide](docs/host.md) describes static linking, direct entry, optional prebuilt object use and dependency checks. The static host uses fixed-address executables, static thread-local storage and a limited resolver. It is an opt-in build for qualified programs. Runtime code is written in Blood. The existing three assembly files handle Linux entry and ABI details. Bash and Python orchestrate builds and tests. Static examples link without libc, libatomic or libcrypto. The package does not include the application-specific crypto or device drivers.
 
 ## Provenance and coverage
 

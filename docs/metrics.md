@@ -18,7 +18,7 @@ Create .work first if needed. The default run checks both paths quietly. The ben
 
 The benchmark is a microbenchmark. Compiler optimization may eliminate work, especially in the reuse path. Results do not establish application throughput or latency. Use representative workloads and inspect generated code before drawing performance conclusions. Lost counts are zero for this synchronous example.
 
-Run `blood test brt_metrics --engine native` for histogram boundaries, merging, saturation and rate tests.
+Run `blood test --engine native` from `packages/metrics` for histogram boundaries, merging, saturation and rate tests.
 
 ## Sustained queue pressure
 

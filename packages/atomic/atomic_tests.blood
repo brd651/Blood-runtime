@@ -69,7 +69,25 @@ test "shared mailbox validates bounds and publishes" {
     }
 }
 
-priv struct Seen { w0: std.sync.Atomic<u64>, w1: std.sync.Atomic<u64>, w2: std.sync.Atomic<u64>, w3: std.sync.Atomic<u64>, w4: std.sync.Atomic<u64>, w5: std.sync.Atomic<u64>, w6: std.sync.Atomic<u64>, w7: std.sync.Atomic<u64>, w8: std.sync.Atomic<u64>, w9: std.sync.Atomic<u64>, w10: std.sync.Atomic<u64>, w11: std.sync.Atomic<u64>, w12: std.sync.Atomic<u64>, w13: std.sync.Atomic<u64>, w14: std.sync.Atomic<u64>, w15: std.sync.Atomic<u64>, w16: std.sync.Atomic<u64>, w17: std.sync.Atomic<u64>, w18: std.sync.Atomic<u64>, w19: std.sync.Atomic<u64>, w20: std.sync.Atomic<u64>, w21: std.sync.Atomic<u64>, w22: std.sync.Atomic<u64>, w23: std.sync.Atomic<u64>, w24: std.sync.Atomic<u64>, w25: std.sync.Atomic<u64>, w26: std.sync.Atomic<u64>, w27: std.sync.Atomic<u64>, w28: std.sync.Atomic<u64>, w29: std.sync.Atomic<u64>, w30: std.sync.Atomic<u64>, w31: std.sync.Atomic<u64> }
+// Named fields keep each atomic at a stable address on both supported compilers.
+priv struct Seen {
+    w0: std.sync.Atomic<u64>, w1: std.sync.Atomic<u64>,
+    w2: std.sync.Atomic<u64>, w3: std.sync.Atomic<u64>,
+    w4: std.sync.Atomic<u64>, w5: std.sync.Atomic<u64>,
+    w6: std.sync.Atomic<u64>, w7: std.sync.Atomic<u64>,
+    w8: std.sync.Atomic<u64>, w9: std.sync.Atomic<u64>,
+    w10: std.sync.Atomic<u64>, w11: std.sync.Atomic<u64>,
+    w12: std.sync.Atomic<u64>, w13: std.sync.Atomic<u64>,
+    w14: std.sync.Atomic<u64>, w15: std.sync.Atomic<u64>,
+    w16: std.sync.Atomic<u64>, w17: std.sync.Atomic<u64>,
+    w18: std.sync.Atomic<u64>, w19: std.sync.Atomic<u64>,
+    w20: std.sync.Atomic<u64>, w21: std.sync.Atomic<u64>,
+    w22: std.sync.Atomic<u64>, w23: std.sync.Atomic<u64>,
+    w24: std.sync.Atomic<u64>, w25: std.sync.Atomic<u64>,
+    w26: std.sync.Atomic<u64>, w27: std.sync.Atomic<u64>,
+    w28: std.sync.Atomic<u64>, w29: std.sync.Atomic<u64>,
+    w30: std.sync.Atomic<u64>, w31: std.sync.Atomic<u64>,
+}
 priv fn mark(s: Seen, id: u64) -> bool {
     if id >= 2000 { return false }
     let bit = 1u64 << (id & 63)
@@ -115,7 +133,24 @@ test "multiple producers and consumers account for all IDs" {
     provide { std.tasks.PoolTasks } {
         if std.tasks.Tasks.width() < 4 { return }
         let .Some(q) = MultiQueue.new(8) else { assert false; return }
-        let seen = Seen { w0: std.sync.Atomic.new<u64>(0), w1: std.sync.Atomic.new<u64>(0), w2: std.sync.Atomic.new<u64>(0), w3: std.sync.Atomic.new<u64>(0), w4: std.sync.Atomic.new<u64>(0), w5: std.sync.Atomic.new<u64>(0), w6: std.sync.Atomic.new<u64>(0), w7: std.sync.Atomic.new<u64>(0), w8: std.sync.Atomic.new<u64>(0), w9: std.sync.Atomic.new<u64>(0), w10: std.sync.Atomic.new<u64>(0), w11: std.sync.Atomic.new<u64>(0), w12: std.sync.Atomic.new<u64>(0), w13: std.sync.Atomic.new<u64>(0), w14: std.sync.Atomic.new<u64>(0), w15: std.sync.Atomic.new<u64>(0), w16: std.sync.Atomic.new<u64>(0), w17: std.sync.Atomic.new<u64>(0), w18: std.sync.Atomic.new<u64>(0), w19: std.sync.Atomic.new<u64>(0), w20: std.sync.Atomic.new<u64>(0), w21: std.sync.Atomic.new<u64>(0), w22: std.sync.Atomic.new<u64>(0), w23: std.sync.Atomic.new<u64>(0), w24: std.sync.Atomic.new<u64>(0), w25: std.sync.Atomic.new<u64>(0), w26: std.sync.Atomic.new<u64>(0), w27: std.sync.Atomic.new<u64>(0), w28: std.sync.Atomic.new<u64>(0), w29: std.sync.Atomic.new<u64>(0), w30: std.sync.Atomic.new<u64>(0), w31: std.sync.Atomic.new<u64>(0) }
+        let seen = Seen {
+            w0: std.sync.Atomic.new<u64>(0), w1: std.sync.Atomic.new<u64>(0),
+            w2: std.sync.Atomic.new<u64>(0), w3: std.sync.Atomic.new<u64>(0),
+            w4: std.sync.Atomic.new<u64>(0), w5: std.sync.Atomic.new<u64>(0),
+            w6: std.sync.Atomic.new<u64>(0), w7: std.sync.Atomic.new<u64>(0),
+            w8: std.sync.Atomic.new<u64>(0), w9: std.sync.Atomic.new<u64>(0),
+            w10: std.sync.Atomic.new<u64>(0), w11: std.sync.Atomic.new<u64>(0),
+            w12: std.sync.Atomic.new<u64>(0), w13: std.sync.Atomic.new<u64>(0),
+            w14: std.sync.Atomic.new<u64>(0), w15: std.sync.Atomic.new<u64>(0),
+            w16: std.sync.Atomic.new<u64>(0), w17: std.sync.Atomic.new<u64>(0),
+            w18: std.sync.Atomic.new<u64>(0), w19: std.sync.Atomic.new<u64>(0),
+            w20: std.sync.Atomic.new<u64>(0), w21: std.sync.Atomic.new<u64>(0),
+            w22: std.sync.Atomic.new<u64>(0), w23: std.sync.Atomic.new<u64>(0),
+            w24: std.sync.Atomic.new<u64>(0), w25: std.sync.Atomic.new<u64>(0),
+            w26: std.sync.Atomic.new<u64>(0), w27: std.sync.Atomic.new<u64>(0),
+            w28: std.sync.Atomic.new<u64>(0), w29: std.sync.Atomic.new<u64>(0),
+            w30: std.sync.Atomic.new<u64>(0), w31: std.sync.Atomic.new<u64>(0),
+        }
         let count = std.sync.Atomic.new<u64>(0)
         let sum = std.sync.Atomic.new<u64>(0)
         let squares = std.sync.Atomic.new<u64>(0)

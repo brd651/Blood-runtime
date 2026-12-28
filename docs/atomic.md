@@ -20,7 +20,7 @@ The state word is 0 when empty and 1 when full. A producer writes the payload th
 
 ## Verification
 
-Run the package's native tests at scheduler width four. The tests exercise FIFO wrap, atomic operations, concurrent producer/consumer ID accounting and two separate mappings of the same file. Physical device memory and cross-process crash recovery require separate qualification.
+Run the package's native tests at scheduler width four. Tests that need two or four workers return early when the scheduler is narrower. The tests exercise FIFO wrap, atomic operations, concurrent producer/consumer ID accounting and two separate mappings of the same file. Physical device memory and cross-process crash recovery require separate qualification.
 
 ## Scalable shared queue
 

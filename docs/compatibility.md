@@ -1,0 +1,31 @@
+# blood-runtime 1.0 compatibility
+
+The 14 library manifests share the runtime version. The source contract covers the documented Blood APIs on Linux x86-64 with 4 KiB pages and Blood 0.0.24 or 0.0.25. Build every application and its dependencies with the same Blood compiler and standard library. Rebuild from source when changing the compiler or host. Keep the supplied host object with the build identified in the Linux kit's `prebuilt/build.json`.
+
+## Version policy
+
+- Patch releases preserve documented source interfaces and behavior for supported inputs. Bug fixes can change erroneous results.
+- Minor releases can add compatible operations and opt-in features. Removing or renaming a documented declaration, adding a required field, breaking exhaustive matches or tightening a documented caller obligation requires a major release.
+- Private fields, compiler-generated layouts, example command lines, timing results and internal host entry points can change. The API check records some of these details conservatively so reviewers can assess their effects. The static host supports the Linux ABI subset in the [host guide](host.md).
+- Public status and error values are part of the contract. A feature can be unavailable on a particular kernel or denied by local policy. Check the returned error and decide explicitly which fallback is acceptable.
+
+## Choosing the right path
+
+| Workload | Contract |
+| --- | --- |
+| [Event loop](events.md) | One poller owner. Remove registrations before closing borrowed descriptors. Signal a wake descriptor for cancellation. |
+| [Datagrams](io.md) | Preserve partial batch progress and inspect truncation. UDP offload and timestamps depend on Linux and the network path. |
+| [File I/O](asyncio.md) | One queue owner. Use positioned files. Keep descriptors open until completion. Blocking fallback requires explicit opt-in. |
+| [Shared state](atomic.md) | A shared queue takes one producer and one consumer. MultiQueue uses bounded reservations and can stall behind a paused owner. Use ordinary, naturally aligned memory. |
+| [Placement](topology.md) | Plan within the inherited mask. Pin and restore the same OS thread. NUMA selection guides CPU placement only. |
+| [Profiling](metrics.md) | Percentiles are estimates from logarithmic buckets. Compare samples on the same target with the same configuration. |
+
+## Release checks
+
+Run `make api` to compare the compiler's package declarations and host wrapper signatures to [the reviewed snapshot](api-1.0.txt). The snapshot includes fields, constants, enum variants, derived implementations, FFI bindings and function effects. A change requires a compatibility review and matching tests. To record an accepted change, run `python3 tests/api.py --write`, inspect the diff and repeat the checks on both compilers.
+
+`make verify` checks the API, both scheduler widths, ordinary programs, the native host and the static ELF files. The link audit checks that the generated x86-64 ring code still has 32-bit index transfers and ordering fences. This check is specific to the supported toolchains. It cannot establish correctness on other processors or compilers.
+
+`make qualify` runs verification and then requires real io_uring, IPv4 and IPv6 loopback, UDP offload options, nanosecond timestamps, two allowed CPUs and enough descriptors for 1,024 eventfds plus the poller and process streams. Use a soft descriptor limit of at least 1,028. A separate child lowers its limit to 64. A missing required feature fails qualification. The normal verification path still permits an explicit fallback in the file example.
+
+Set `BRT_ROUNDS` to change the number of stress iterations per build. It defaults to three. For example, `BRT_ROUNDS=10 make qualify` runs ten iterations each on the ordinary and static executables. The resulting `qualification.json` in the build directory records the kernel, compiler, executable hashes, workload results and timings. See [validation](validation.md) for the release run and workload limits.

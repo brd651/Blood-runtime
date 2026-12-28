@@ -7,9 +7,15 @@ PYTHON ?= python3
 export BLOOD BLOOD_CC BLOOD_OFFLINE BLOOD_JOBS
 export PYTHONDONTWRITEBYTECODE = 1
 
-.PHONY: check test memory mmsg examples host verify legacy smoke package
+.PHONY: check test memory mmsg examples host verify legacy smoke package api qualify
 check test memory mmsg examples host verify legacy smoke:
 	$(PYTHON) tests/verify.py $@
+
+api:
+	$(PYTHON) tests/api.py
+
+qualify: verify
+	$(PYTHON) tests/qualify.py
 
 package: verify
 	$(PYTHON) tools/package.py

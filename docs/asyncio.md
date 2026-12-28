@@ -11,7 +11,7 @@ See [the self-checking example](../examples/asyncio/main.blood) and its
 [manifest](../examples/asyncio/package.blood). Provide `brt_asyncio.Linux` and
 `std.Unsafe` at the application boundary and grant the dependency FFI access.
 
-- `Queue.open(depth, allow_fallback)` accepts 1–256 slots. With fallback
+- `Queue.open(depth, fallback)` accepts 1–256 slots. With fallback
   disabled, setup errors are returned. Inspect `backend()` to identify the
   selected backend. `Queue.blocking(depth)` explicitly selects blocking I/O.
 - `write(fd, offset, bytes)` copies the supplied bytes. `read(fd, offset, size)`
@@ -48,10 +48,14 @@ The implementation uses Linux ring layouts and sequentially consistent fences
 around naturally aligned 32-bit shared indices, with no SQPOLL mode. This
 relies on x86-64 single-copy aligned loads and stores. Clang 21 output
 contains 32-bit mov instructions and lock-or/mfence ordering instructions.
-The strict stress run passed on a host permitting io_uring. Cancellation
-races and error recovery still need sustained workload qualification.
+The static link audit checks the generated poll and submission paths for
+these instruction patterns. The compiler emits ordinary pointer accesses
+plus fences. The public Blood API currently lacks a raw-address atomic u32
+operation for these kernel mappings. Review the generated code before
+changing compilers or architectures. The strict stress run passed on a host
+permitting io_uring. Cancellation races and error recovery still need sustained workload qualification.
 
-Run `asyncio_demo --stress` for 32 rounds of 32 concurrent requests, ID-based
+Run `asyncio_demo --stress` for 32 rounds of 32 outstanding writes, ID-based
 completion matching, copied-buffer lifetime checks, cancellation races, partial
 reads, EOF and a bad descriptor. Use `--ring --stress` or `--ring-strict --stress`
 to require the real kernel backend. Exit 77 indicates unavailable io_uring.

@@ -12,6 +12,33 @@ def require(condition, message):
         raise AssertionError(message)
 
 
+
+def inspect_ring(path):
+    # The x86-64 mapping is shared with Linux. The public Blood pointer API
+    # lowers to ordinary accesses. Review this pattern on compiler upgrades.
+    asm = subprocess.check_output(["objdump", "-d", "--no-show-raw-insn", path], text=True)
+
+    def method(name):
+        pattern = (r"^[0-9a-f]+ <blood\$brt_asyncio_brt_asyncio\." + re.escape(name)
+                   + r"\$[0-9a-f]+>:\n(.*?)(?=^[0-9a-f]+ <|\Z)")
+        match = re.search(pattern, asm, re.M | re.S)
+        require(match, f"Review io_uring code generation for {name}")
+        return match[1]
+
+    fence = r"(?:mfence|lock\s+orl?\s+\$0x0,)"
+    reg32 = r"%(?:e[a-z]{2}|r\d+d)"
+    read = r"movl?\s+\(%r\w+\)," + reg32
+    write = r"movl?\s+" + reg32 + r",\(%r\w+\)"
+    poll = method("Queue.poll")
+    require(re.search(read + r"\s*\n\s*[0-9a-f]+:\s*" + fence, poll),
+            "Review io_uring completion tail load and fence")
+    require(re.search(fence + r".{0,450}?" + write, poll, re.S),
+            "Review io_uring completion head store and fence")
+    require(re.search(fence + r".{0,450}?" + write, method("release"), re.S),
+            "Review io_uring submission tail store and fence")
+    require(".release$" in method("Queue.submit"), "Review io_uring submission ordering")
+
+
 def inspect_elf(path, minimal):
     name = path.name
     require(path.is_file(), f'Missing {name}')
@@ -49,6 +76,7 @@ def inspect_elf(path, minimal):
             required += ['sendmmsg', 'recvmmsg']
         if name == 'asyncio_demo':
             required += ['syscall']
+            inspect_ring(path)
         for method in required:
             require(re.search(r' [Tt] ' + method + '$', symbols, re.M), f'{name}: missing host {method}')
     require(re.search(r' [Tt] bf_syscall6$', symbols, re.M), f'{name}: missing Linux entry')

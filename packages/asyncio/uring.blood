@@ -178,8 +178,8 @@ priv fn Queue.submit(mut q: Queue, fd: i32, offset: u64, data: [u8], size: u64, 
     wide(sqe+32,id)
     put(q.array+index.to_u64()*4,index)
     release(q.sqtail,tail.wrapping_add(1))
-    // Submission can be interrupted. The published SQE remains owned by
-    // the ring and wait() retries submission before consuming completions.
+    // Retry interruption while the SQE is unconsumed. A reported failure
+    // means submit_one withdrew the entry before returning ownership.
     match try submit_one(q,tail) {
         .Ok(_) => (),
         .Err(e) => {
