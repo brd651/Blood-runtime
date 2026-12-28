@@ -1,0 +1,12 @@
+namespace bfhost
+
+// Native x86-64 uses the 64-bit timespec layout for each half of itimerspec.
+pub fn abi_timerfd_create(clock: u64, flags: u64) -> u64 needs { K } {
+    checked(K.call(283,clock,flags,0,0,0,0))
+}
+pub fn abi_timerfd_settime(fd: u64, flags: u64, value: u64, old: u64) -> u64 needs { K } {
+    checked(K.call(286,fd,flags,value,old,0,0))
+}
+pub fn abi_timerfd_gettime(fd: u64, value: u64) -> u64 needs { K } {
+    checked(K.call(287,fd,value,0,0,0,0))
+}

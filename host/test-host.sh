@@ -9,4 +9,4 @@ bash "$dir/host.sh" "$tmp/bfhost.o" tests
 rc=0
 "$tmp/test" || rc=$?
 if ((rc)); then echo "Host ABI conformance failed at check $rc" >&2; exit "$rc"; fi
-echo "PASS Blood startup, aligned and unaligned memory, atomic updates across four workers, allocator, signal actions, descriptors, sendmmsg/recvmmsg, thread isolation, destructors, IPv4/IPv6, localhost and DNS packets"
+echo "PASS Blood startup, aligned and unaligned memory, atomic updates across four workers, allocator, signal actions, descriptors, sendmmsg/recvmmsg, epoll and timerfd, thread isolation, destructors, IPv4/IPv6, localhost and DNS packets"

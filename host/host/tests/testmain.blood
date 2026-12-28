@@ -13,6 +13,8 @@ pub fn abi_bf_testmain(argc: u64, argv: u64, env: u64) -> u64 needs { K, TestRef
     if a != 0 { return a }
     a = check_linux_extra()
     if a != 0 { return a }
+    a = check_timers()
+    if a != 0 { return a }
     a = check_actions()
     if a != 0 { return a }
     let r = abi_bf_tests(TestRefs.worker().raw(),TestRefs.destructor().raw())

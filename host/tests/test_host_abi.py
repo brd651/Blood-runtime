@@ -18,7 +18,8 @@ for p in root.rglob("*.s"):
 public = {line.split()[-1] for line in run("nm", "-g", "--defined-only", str(host)).splitlines() if len(line.split()) == 3}
 required = {name for p in (root / "host").glob("*.blood")
             for name in re.findall(r"^pub fn abi_(\w+)\(", p.read_text(), re.M)}
-assert {"sendmmsg", "recvmmsg"} <= required
+assert {"sendmmsg", "recvmmsg", "epoll_create1", "epoll_ctl", "epoll_wait", "eventfd",
+        "timerfd_create", "timerfd_settime", "timerfd_gettime"} <= required
 assert required <= public, required - public
 assert not any(s.startswith(("bf_export_", "bf_test")) for s in public)
 missing = {line.split()[-1] for line in run("nm", "-u", str(host)).splitlines()}

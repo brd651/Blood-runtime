@@ -1,0 +1,32 @@
+namespace bfhost
+
+// Check the packed epoll_event token and exercise every timerfd argument.
+pub fn check_timers() -> u64 needs { K } {
+    let bad_fd = 0xffffffffffffffffu64
+    let p = abi_calloc(1,128)
+    if p == 0 { return 237 }
+    let poller = abi_epoll_create1(0x80000)
+    let timer = abi_timerfd_create(1,0x80800)
+    if poller == bad_fd || timer == bad_fd { return 238 }
+    K.store(p+24,1000000000)
+    if abi_timerfd_settime(timer,0,p,0) != bad_fd || readn(abi___errno_location(),4) != 22 { return 239 }
+    K.store(p+24,0)
+    K.store(p+16,60)
+    if abi_timerfd_settime(timer,0,p,0) != 0 { return 240 }
+    if abi_timerfd_gettime(timer,p+32) != 0 || K.load(p+48) == 0 { return 241 }
+    let tag = 0x9876543210abcdefu64
+    writen(p+64,1,4)
+    writen(p+68,tag,8)
+    if abi_epoll_ctl(poller,1,timer,p+64) != 0 { return 242 }
+    K.store(p+16,0)
+    K.store(p+24,1000000)
+    K.store(p+48,0)
+    if abi_timerfd_settime(timer,0,p,p+32) != 0 || K.load(p+48) == 0 { return 243 }
+    if abi_epoll_wait(poller,p+80,1,2000) != 1 || readn(p+84,8) != tag { return 244 }
+    if abi_read(timer,p+96,8) != 8 || K.load(p+96) != 1 { return 245 }
+    if abi_read(timer,p+96,8) != bad_fd || readn(abi___errno_location(),4) != 11 { return 246 }
+    let _ = abi_close(timer)
+    let _ = abi_close(poller)
+    let _ = abi_free(p)
+    0
+}

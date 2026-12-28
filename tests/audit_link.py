@@ -39,6 +39,8 @@ def inspect_elf(path, minimal):
         required = ['malloc', 'bf_cas']
         if name == 'mmsg_demo':
             required += ['sendmmsg', 'recvmmsg']
+        if name == 'events_demo':
+            required += ['epoll_create1', 'epoll_ctl', 'epoll_wait', 'timerfd_create', 'timerfd_settime', 'eventfd']
         for method in required:
             require(re.search(r' [Tt] ' + method + '$', symbols, re.M), f'{name}: missing host {method}')
     require(re.search(r' [Tt] bf_syscall6$', symbols, re.M), f'{name}: missing Linux entry')

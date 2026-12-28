@@ -14,6 +14,8 @@ from audit_link import audit, inspect_elf, inspect_map, require
 ROOT = Path(__file__).resolve().parents[1]
 DEMOS = ("inspect_runtime", "runtime_demo", "pipeline_demo", "threads_demo",
          "ipc_demo", "supervisor_demo", "recorder_demo", "memory_demo", "mmsg_demo")
+SELF_CHECKS = ("events_demo",)
+DEMOS += SELF_CHECKS
 WIDTHS = (1, 4)
 
 
@@ -53,7 +55,7 @@ def environment():
 
 
 def check_output(name, output, width):
-    if name in ("ipc_demo", "supervisor_demo", "mmsg_demo"):
+    if name in SELF_CHECKS or name in ("ipc_demo", "supervisor_demo", "mmsg_demo"):
         return  # These demos check their own results.
     data = json.loads(output)
     if name == "runtime_demo":

@@ -1,8 +1,15 @@
-# blood-runtime 0.3.0
+# blood-runtime 0.4.0
 
-A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the nine local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
+A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-**New in 0.3.0** — [Batch datagram I/O](docs/io.md#batch-datagrams) sends or receives up to 1,024 messages per Linux call. The static host implements `sendmmsg` and `recvmmsg` directly in Blood. Run `make mmsg` or see the [datagram example](examples/mmsg/main.blood).
+## Milestones
+
+| Version | Guide | Example |
+| --- | --- | --- |
+| 0.3.0 | [Batch datagrams](docs/io.md) | [mmsg_demo](examples/mmsg/) |
+| 0.4.0 | [epoll registrations, eventfd wakeups and monotonic timers](docs/events.md) | [events_demo](examples/events/) |
+
+[Batch datagram I/O](docs/io.md#batch-datagrams) sends or receives up to 1,024 messages per Linux call. The static host implements `sendmmsg` and `recvmmsg` directly in Blood. Run `make mmsg` or see the [datagram example](examples/mmsg/main.blood).
 
 [brt_memory](docs/memory.md) keeps records and byte buffers in fixed allocations while requests move through a queue. Run `make memory` for the example, compiler checks, address tests and a real asynchronous file write.
 
@@ -10,7 +17,7 @@ A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run
 
 ## Run the Linux kit
 
-The Linux archive includes source, the host object and ten static executables. From the extracted directory, run these commands.
+The Linux archive includes source, the host object and the static examples. From the extracted directory, run these commands.
 
 ~~~sh
 sha256sum -c SHA256SUMS
@@ -44,7 +51,7 @@ The build defaults to offline mode. Use a writable cache and a temporary directo
 | `make test` | Check the workspace and run the native tests at scheduler widths one and four. |
 | `make memory` | Exercise the memory package and demo, verify rejected programs and run the native checks in development and release modes. The native checks use Linux POSIX AIO and an anonymous memory file. |
 | `make mmsg` | Run the datagram tests and host checks, then build, audit and run the static example using local Unix socket pairs. |
-| `make examples` | Build and exercise all nine ordinary applications. |
+| `make examples` | Build and exercise all ordinary applications. |
 | `make host` | Build and check the full host and direct entry path, exercise the static applications and audit linker maps. |
 | `make verify` | Run all the above, including both build modes. |
 | `make legacy` | Test the eight-package subset on Blood 0.0.22 in a temporary workspace. |
@@ -73,6 +80,7 @@ Each package can be used on its own. The application provides the clock, schedul
 | `brt_system` | [system](packages/system/) · [guide](docs/system.md) | CPU masks, resource estimates, capability probes and shared mappings |
 | `brt_io` | [io](packages/io/) · [guide](docs/io.md) | Owned descriptors, memory files, batch datagrams, deadlines, transfers and descriptor passing |
 | `brt_process` | [process](packages/process/) · [guide](docs/process.md) | Child pipes, exit status, bounded retries, signals and escalation |
+| `brt_events` | [events](packages/events/) · [guide](docs/events.md) | epoll registrations, eventfd wakeups and monotonic timers |
 | `brt_guard` | [guard](packages/guard/) · [guide](docs/guard.md) | Linux sessions and parent-death signals |
 
 The [host build guide](docs/host.md) describes static linking, direct entry, optional prebuilt object use and dependency checks. The static host uses fixed-address executables, static thread-local storage and a limited resolver. It is an opt-in build for qualified programs. Existing Rewind driver atomics and iPerf crypto remain external.
