@@ -1,0 +1,2 @@
+net | {"caps":[],"deps":[{"allow_ffi":true,"caps":[],"name":"brt_io","path":"../io"}],"entry":null,"ffi":["__errno_location","calloc","free","recvfrom","sendto","syscall"],"name":"brt_net"}
+reactor | {"caps":[],"deps":[{"allow_ffi":true,"caps":[],"name":"brt_events","path":"../events"},{"allow_ffi":true,"caps":[],"name":"brt_io","path":"../io"},{"allow_ffi":true,"caps":[],"name":"brt_net","path":"../net"}],"entry":null,"ffi":[],"name":"brt_reactor"}

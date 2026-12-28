@@ -1,0 +1,165 @@
+namespace net_demo
+
+priv fn deadline() -> u64 { std.perf.now_ns() + 2000000000 }
+
+// socket_pair returns blocking descriptors. Set O_NONBLOCK before passing
+// either descriptor to the reactor.
+priv fn nonblocking(h: brt_io.Handle) -> bool needs { brt_net.Linux } {
+ let fd = brt_io.raw(h).to_u64()
+ let flags = brt_net.Linux.call(72,fd,3,0,0,0,0)
+ if flags < 0 { return false }
+ brt_net.Linux.call(72,fd,4,flags.to_u64() | 0x800,0,0,0) == 0
+}
+priv fn local_round(mut r: brt_reactor.Reactor) -> bool
+ needs { brt_events.Native, brt_net.Linux, brt_io.Native, std.Unsafe } {
+ let (a,b) = brt_io.socket_pair() catch { _ => return false }
+ defer { let _ = try brt_io.close(move a) }
+ defer { let _ = try brt_io.close(move b) }
+ if !nonblocking(a) || !nonblocking(b) { return false }
+ r.write_all(a,b"hello",deadline()) catch { _ => return false }
+ let request = [0u8;5]
+ r.read_exact(b,mut request,deadline()) catch { _ => return false }
+ if !std.bytes.eq(request,b"hello") { return false }
+ r.write_all(b,b"world",deadline()) catch { _ => return false }
+ let response = [0u8;5]
+ r.read_exact(a,mut response,deadline()) catch { _ => return false }
+ std.bytes.eq(response,b"world")
+}
+
+priv fn tcp_round(mut r: brt_reactor.Reactor, family: brt_net.Family, addr: brt_net.Address) -> bool
+ needs { brt_events.Native, brt_net.Linux, brt_io.Native, std.Unsafe } {
+ let listener = brt_net.tcp(family) catch { _ => return false }
+ defer { let _ = try brt_io.close(move listener) }
+ brt_net.bind(listener,addr) catch { _ => return false }
+ brt_net.listen(listener,16) catch { _ => return false }
+ let local = brt_net.local_addr(listener) catch { _ => return false }
+ let client = brt_net.tcp(family) catch { _ => return false }
+ defer { let _ = try brt_io.close(move client) }
+ brt_net.no_delay(client,true) catch { _ => return false }
+ r.connect(client,local,deadline()) catch { _ => return false }
+ let accepted = r.accept(listener,deadline()) catch { _ => return false }
+ // The accepted socket owns its descriptor independently of the listener.
+ let (server,_) = move accepted
+ defer { let _ = try brt_io.close(move server) }
+ r.write_all(client,b"request",deadline()) catch { _ => return false }
+ let request = [0u8;7]
+ r.read_exact(server,mut request,deadline()) catch { _ => return false }
+ if !std.bytes.eq(request,b"request") { return false }
+ r.write_all(server,b"response",deadline()) catch { _ => return false }
+ let response = [0u8;8]
+ r.read_exact(client,mut response,deadline()) catch { _ => return false }
+ std.bytes.eq(response,b"response")
+}
+
+priv fn udp_round(mut r: brt_reactor.Reactor, family: brt_net.Family, addr: brt_net.Address) -> bool
+ needs { brt_events.Native, brt_net.Linux, brt_io.Native, std.Unsafe } {
+ let rx = brt_net.udp(family) catch { _ => return false }
+ defer { let _ = try brt_io.close(move rx) }
+ let tx = brt_net.udp(family) catch { _ => return false }
+ defer { let _ = try brt_io.close(move tx) }
+ brt_net.bind(rx,addr) catch { _ => return false }
+ let target = brt_net.local_addr(rx) catch { _ => return false }
+ r.send_to(tx,b"packet",target,deadline()) catch { _ => return false }
+ r.wait(rx,false,deadline()) catch { _ => return false }
+ let buf = [0u8;32]
+ let (n,source) = r.recv_from(rx,mut buf,deadline()) catch { _ => return false }
+ let source_ok = match source {
+  .V4 { port, .. } => port != 0,
+  .V6 { port, .. } => port != 0,
+ }
+ if n != 6 || !source_ok || !std.bytes.eq(buf[0..n],b"packet") { return false }
+ r.send_to(tx,[],target,deadline()) catch { _ => return false }
+ let (empty,_) = r.recv_from(rx,mut buf,deadline()) catch { _ => return false }
+ empty == 0
+}
+
+priv fn multicast(mut r: brt_reactor.Reactor) -> bool
+ needs { brt_events.Native, brt_net.Linux, brt_io.Native, std.Unsafe } {
+ let rx = brt_net.udp(brt_net.Family.V4) catch { _ => return false }
+ defer { let _ = try brt_io.close(move rx) }
+ let tx = brt_net.udp(brt_net.Family.V4) catch { _ => return false }
+ defer { let _ = try brt_io.close(move tx) }
+ brt_net.reuse_address(rx,true) catch { _ => return false }
+ brt_net.bind(rx,brt_net.Address.V4 { ip: 0, port: 0 }) catch { _ => return false }
+ let local = brt_net.local_addr(rx) catch { _ => return false }
+ let port = if local is .V4 { port } { port } else { return false }
+ let group = brt_net.Address.V4 { ip: 0xefff2a63, port }
+ brt_net.multicast_interface(tx,brt_net.Family.V4,0x7f000001) catch { _ => return false }
+ brt_net.multicast_loop(tx,brt_net.Family.V4,true) catch { _ => return false }
+ brt_net.multicast_hops(tx,brt_net.Family.V4,1) catch { _ => return false }
+ brt_net.join_multicast(rx,group,0x7f000001) catch { _ => return false }
+ let delivered = multicast_send(mut r,rx,tx,group)
+ let left = (try brt_net.leave_multicast(rx,group,0x7f000001)).is_ok()
+ delivered && left
+}
+priv fn multicast_send(mut r: brt_reactor.Reactor, rx: brt_io.Handle, tx: brt_io.Handle, group: brt_net.Address) -> bool
+ needs { brt_events.Native, brt_net.Linux, std.Unsafe } {
+ r.send_to(tx,b"group",group,deadline()) catch { _ => return false }
+ r.wait(rx,false,deadline()) catch { _ => return false }
+ let buf = [0u8;16]
+ let (n,_) = r.recv_from(rx,mut buf,deadline()) catch { _ => return false }
+ n == 5 && std.bytes.eq(buf[0..n],b"group")
+}
+
+priv fn tuning() -> bool
+ needs { brt_net.Linux, brt_io.Native, std.Unsafe } {
+ let h = brt_net.tcp(brt_net.Family.V4) catch { _ => return false }
+ defer { let _ = try brt_io.close(move h) }
+ brt_net.reuse_address(h,true) catch { _ => return false }
+ brt_net.reuse_port(h,true) catch { _ => return false }
+ brt_net.no_delay(h,true) catch { _ => return false }
+ brt_net.keepalive(h,true) catch { _ => return false }
+ brt_net.send_buffer(h,65536) catch { _ => return false }
+ brt_net.recv_buffer(h,65536) catch { _ => return false }
+ true
+}
+
+priv fn timeout_cancel(mut r: brt_reactor.Reactor) -> (bool,bool)
+ needs { brt_events.Native, brt_net.Linux, brt_io.Native, std.Unsafe } {
+ let socket = brt_net.udp(brt_net.Family.V4) catch { _ => return (false,false) }
+ defer { let _ = try brt_io.close(move socket) }
+ brt_net.bind(socket,brt_net.Address.V4 { ip: 0x7f000001, port: 0 }) catch { _ => return (false,false) }
+ let timed = try r.wait(socket,false,std.perf.now_ns() + 10000000)
+ let timeout = match move timed {
+  .Err(e) => e is .Timeout { transferred: 0 },
+  .Ok(_) => false,
+ }
+ if !timeout { return (false,false) }
+ brt_reactor.cancel(r.cancel_fd()) catch { _ => return (false,false) }
+ let stopped = try r.wait(socket,false,deadline())
+ let cancelled = match move stopped {
+  .Err(e) => e is .Cancelled { transferred: 0 },
+  .Ok(_) => false,
+ }
+ (timeout,cancelled)
+}
+
+pub fn main() -> u8 {
+ provide { brt_events.Native, brt_net.Linux, brt_io.Native, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc } {
+  let args = std.os.args()
+  let stress = args.len() == 1 && args[0] == "--stress"
+  if args.len() != 0 && !stress { return 2 }
+  let r = brt_reactor.Reactor.new() catch { _ => return 3 }
+  defer brt_reactor.Reactor.close(move r)
+  if !stress { return if local_round(mut r) { 0 } else { 4 } }
+  let tcp4 = tcp_round(mut r,brt_net.Family.V4,brt_net.Address.V4 { ip: 0x7f000001, port: 0 })
+  let tcp6 = tcp_round(mut r,brt_net.Family.V6,brt_net.Address.V6 { hi: 0, lo: 1, port: 0, scope: 0 })
+  let (timeout,cancelled) = timeout_cancel(mut r)
+  let udp4 = udp_round(mut r,brt_net.Family.V4,brt_net.Address.V4 { ip: 0x7f000001, port: 0 })
+  let udp6 = udp_round(mut r,brt_net.Family.V6,brt_net.Address.V6 { hi: 0, lo: 1, port: 0, scope: 0 })
+  let group = multicast(mut r)
+  let tuned = tuning()
+  let valid = tcp4 && tcp6 && udp4 && udp6 && group && tuned && timeout && cancelled
+  let a = if tcp4 { "true" } else { "false" }
+  let b = if tcp6 { "true" } else { "false" }
+  let c = if udp4 { "true" } else { "false" }
+  let d = if udp6 { "true" } else { "false" }
+  let m = if group { "true" } else { "false" }
+  let t = if tuned { "true" } else { "false" }
+  let w = if timeout { "true" } else { "false" }
+  let x = if cancelled { "true" } else { "false" }
+  let v = if valid { "true" } else { "false" }
+  std.os.print("{\"tcp4\":$a,\"tcp6\":$b,\"udp4\":$c,\"udp6\":$d,\"multicast\":$m,\"tuning\":$t,\"timeout\":$w,\"cancelled\":$x,\"valid\":$v}\n") catch { _ => return 5 }
+  if valid { 0 } else { 4 }
+ }
+}

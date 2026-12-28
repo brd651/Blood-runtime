@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from audit_link import audit, inspect_elf, inspect_map, require
+from features import PROBES
 from toolchain import pinned_version, select_compiler
 from release import inputs, source_id, inventory, identity, read_record, check_report
 
@@ -18,6 +19,7 @@ DEMOS = ("inspect_runtime", "runtime_demo", "pipeline_demo", "threads_demo",
          "ipc_demo", "supervisor_demo", "recorder_demo", "memory_demo", "mmsg_demo")
 SELF_CHECKS = ("numa_demo", "soak_demo", "scale_demo", "relay_demo", "profile_demo", "topology_demo",
                "atomic_demo", "asyncio_demo", "offload_demo", "events_demo", "lifecycle_demo")
+SELF_CHECKS += tuple(PROBES)
 DEMOS += SELF_CHECKS
 WIDTHS = (1, 4)
 
@@ -57,6 +59,9 @@ def environment():
 
 
 def check_output(name, output, width):
+    if name in PROBES:
+        require(not output.strip(), f"{name} default mode should be silent")
+        return
     if name in SELF_CHECKS or name in ("ipc_demo", "supervisor_demo", "mmsg_demo"):
         return  # These demos check their own results.
     data = json.loads(output)

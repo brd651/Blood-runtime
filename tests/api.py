@@ -12,10 +12,10 @@ import sys
 from toolchain import select_compiler
 
 ROOT = Path(__file__).resolve().parents[1]
-BASELINE = ROOT / "docs/api-1.0.txt"
-MANIFEST_BASELINE = ROOT / "docs/manifests-1.0.txt"
-ADDITIONS = ROOT / "docs/api-1.1.txt"
-NEW_MANIFESTS = ROOT / "docs/manifests-1.1.txt"
+
+
+def baselines(kind, minor):
+    return [ROOT / f"docs/{kind}-1.{i}.txt" for i in range(minor + 1)]
 
 
 class ManifestParser:
@@ -191,32 +191,41 @@ def snapshot():
 
 
 def additions(current, original, name):
-    """The 1.1 snapshot can add entries, never replace a 1.0 contract."""
+    """Minor releases preserve all declarations and package permissions."""
     lost = sorted(set(original) - set(current))
     if lost:
-        raise ValueError(f"Removed or changed 1.0 entries in {name}\n" + "\n".join(lost))
+        raise ValueError(f"Removed or changed entries in {name}\n" + "\n".join(lost))
     return sorted(set(current) - set(original))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true", help="record reviewed 1.1 additions only")
+    parser.add_argument("--write", action="store_true", help="record reviewed additions for this minor only")
     args = parser.parse_args()
     select_compiler()
+    version = (ROOT / "VERSION").read_text().strip()
+    if not re.fullmatch(r"1\.[0-9]+\.[0-9]+", version):
+        sys.exit("Expected a 1.x.y runtime version")
+    minor = int(version.split(".")[1])
     manifests = manifest_snapshot()
-    extra = additions(manifests, MANIFEST_BASELINE.read_text().splitlines(), "package requirements")
     lines, packages, host = snapshot()
-    extension = additions(lines, BASELINE.read_text().splitlines(), "public API")
-    for path, expected in ((NEW_MANIFESTS, extra), (ADDITIONS, extension)):
+    updates = {}
+    for kind, current in (("manifests", manifests), ("api", lines)):
+        *earlier, path = baselines(kind, minor)
+        original = [line for file in earlier for line in file.read_text().splitlines()]
+        if len(original) != len(set(original)):
+            sys.exit(f"Duplicate definitions in earlier {kind} snapshots")
+        updates[path] = additions(current, original, kind)
+    for path, expected in updates.items():
         if args.write:
             path.write_text("".join(line + "\n" for line in expected))
         old = path.read_text().splitlines()
         if old != expected:
             print("\n".join(difflib.unified_diff(old, expected, fromfile=path.name,
                                                  tofile="workspace additions", lineterm="")))
-            sys.exit("Review the compatibility of the 1.1 additions before changing their baseline.")
+            sys.exit("Review these additions before changing their baseline.")
     print(f"PASS {packages} Blood API declarations, {host} Linux host exports and package requirements")
-    print(f"PASS retained 1.0 contracts with {len(extension)} new entries and {len(extra)} new package manifest(s)")
+    print(f"PASS retained previous contracts and checked {len(manifests)} library manifests")
 
 
 if __name__ == "__main__":

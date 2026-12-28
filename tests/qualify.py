@@ -8,6 +8,7 @@ import subprocess
 import time
 
 from audit_link import require
+from features import PROBES
 from verify import DEMOS, ROOT, environment
 from release import inputs, inventory, read_record, check_report, check_run, check_numa, check_soak
 
@@ -23,7 +24,7 @@ def invoke(exe, *args, cpus=None, fd_limit=None, timeout=60):
                             preexec_fn=restrict if cpus or fd_limit else None, cwd=ROOT,
                             text=True, capture_output=True, timeout=timeout)
     if result.returncode == 77:
-        raise RuntimeError(f"{exe.name} requires io_uring. Strict qualification cannot use fallback.")
+        raise RuntimeError(f"{exe.name} requires an unavailable Linux feature. Strict qualification failed.")
     require(result.returncode == 0, f"{exe.name} {args} exited {result.returncode}: "
             f"{result.stderr or result.stdout}")
     return result.stdout
@@ -43,7 +44,9 @@ def workloads(directory):
     lifecycle = json.loads(invoke(directory / "lifecycle_demo", "--stress", fd_limit=64))
     queues = json.loads(invoke(directory / "profile_demo", "--stress"))
     relay = json.loads(invoke(directory / "relay_demo", "--stress"))
-    return dict(ring="strict", cancellation=cancellation, queue=queues, relay=relay,
+    features = {name: json.loads(invoke(directory / name, argument))
+                for name, argument in PROBES.items()}
+    return dict(features=features, ring="strict", cancellation=cancellation, queue=queues, relay=relay,
                 reactor=scale(directory), atomic=atomic, lifecycle=lifecycle, drain=drain, large=large)
 
 
@@ -66,7 +69,7 @@ def qualify(directory, rounds, seconds):
         result = workloads(directory)
         check_run(result)
         runs.append(result)
-        print(f"PASS {directory.name} stress {i+1}/{rounds} on io_uring, bounded drain, queues, relay, epoll and descriptors", flush=True)
+        print(f"PASS {directory.name} stress {i+1}/{rounds} including {len(PROBES)} feature checks", flush=True)
     print(f"Running {directory.name} soak for {seconds} seconds", flush=True)
     soak = json.loads(invoke(directory / "soak_demo", "--seconds", str(seconds), timeout=seconds+30))
     check_soak(soak, seconds)

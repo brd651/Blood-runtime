@@ -1,0 +1,12 @@
+Package {
+ name: "net_demo"
+ entry: "net_demo.main"
+ caps: [.Env, .Stdio]
+ ffi: Ffi {}
+ deps: [
+  Dep { name: "brt_reactor", source: .Path { path: "../../packages/reactor" }, allow_ffi: true },
+  Dep { name: "brt_net", source: .Path { path: "../../packages/net" }, allow_ffi: true },
+  Dep { name: "brt_io", source: .Path { path: "../../packages/io" }, allow_ffi: true },
+  Dep { name: "brt_events", source: .Path { path: "../../packages/events" }, allow_ffi: true }
+ ]
+}

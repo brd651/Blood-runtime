@@ -1,15 +1,12 @@
-# blood-runtime 1.1.0
+# blood-runtime 1.2.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-This release includes 15 Blood packages, 20 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 17 Blood packages, 21 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
-## What changed in 1.1.0
+## What changed in 1.2.0
 
-- [Local queues](docs/atomic.md) now accept power-of-two capacities from 2 to 1,048,576. Existing constructors, sharing and release calls still work.
-- [Deadline-aware draining](docs/asyncio.md#deadline-aware-draining) lets a service stop waiting while keeping the queue and its outstanding buffers. Collect completed results with `poll`, then retry or cancel remaining work.
-- [NUMA mappings](docs/numa.md) let an application choose a memory policy before touching a page and inspect the node holding it. Only applications that use this optional package need its native permissions.
-- The [soak check](docs/soak.md) repeatedly allocates, uses and closes these resources in a single process.
+Create IPv4 and IPv6 sockets, tune them and join multicast groups. The reactor handles nonblocking connect, accept and transfers with deadlines, cancellation and partial byte counts.
 
 ## Milestones
 
@@ -26,6 +23,7 @@ This release includes 15 Blood packages, 20 example applications and a direct-en
 | 1.0.1 | [Descriptor cleanup and cancellation checks](docs/validation.md#101) | [Package requirements](docs/manifests-1.0.txt) |
 | 1.0.2 | [Error recovery and concurrency checks](docs/validation.md#102) | [Descriptor exhaustion and recovery](docs/lifecycle.md) |
 | 1.1.0 | [Larger queues, drain deadlines and NUMA memory policies](docs/validation.md#110) | [Continuous runtime checks](examples/soak/) |
+| 1.2.0 | [TCP and UDP sockets](docs/net.md) and [epoll deadlines and cancellation](docs/reactor.md) | [net_demo](examples/net/) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
@@ -60,6 +58,7 @@ To exercise the new features on a Linux host with io_uring and NUMA support, run
 ~~~sh
 BLOOD_THREADS=4 ./prebuilt/bin/atomic_demo --large-stress
 ./prebuilt/bin/asyncio_demo --drain-strict
+./prebuilt/bin/net_demo --stress
 ./prebuilt/bin/numa_demo --probe
 timeout 90 ./prebuilt/bin/soak_demo --seconds 60
 ~~~
@@ -76,11 +75,11 @@ export BLOOD_CC=/absolute/path/to/clang-21
 make verify
 ~~~
 
-The build defaults to offline mode. Use a writable cache and a temporary directory with room for compiler objects. Keep `TMPDIR` outside the source workspace so temporary single-package builds stay isolated. For a small system temporary disk, set `TMPDIR` to a larger scratch directory before running Make. The tests use local child processes, CPU affinity, procfs, anonymous files, Unix sockets and disposable files. The default tests use local Unix socket pairs and require permission to call `sendmmsg` and `recvmmsg`. The IPv4 and IPv6 loopback checks are required for strict qualification and packaging. No external network, privileged capture or installation step is required.
+The build defaults to offline mode. Use a writable cache and a temporary directory with room for compiler objects. Keep `TMPDIR` outside the source workspace so temporary single-package builds stay isolated. For a small system temporary disk, set `TMPDIR` to a larger scratch directory before running Make. The tests use local child processes, CPU affinity, procfs, anonymous files, Unix sockets and disposable files. The default tests use local Unix socket pairs, IPv4 loopback and multicast membership and require permission to call `sendmmsg` and `recvmmsg`. TCP, UDP, IPv4 multicast and IPv6 loopback checks are required for strict qualification and packaging. No external network, privileged capture or installation step is required.
 
 | Command | What it does |
 | --- | --- |
-| `make api` | Compare declarations, capabilities, dependency grants, FFI symbols and host signatures with the 1.0 baselines and reviewed 1.1 additions. |
+| `make api` | Compare declarations, capabilities, dependency grants, FFI symbols and host signatures with the 1.0 baselines and all reviewed minor releases. |
 | `make check` | Type-check the workspace. |
 | `make test` | Check the workspace and run the native tests at scheduler widths one and four. Check interrupted waits in two isolated programs. |
 | `make memory` | Exercise the memory package and demo, verify rejected programs and run the native checks in development and release modes. Blood workers exercise cooperative cancellation and writes to an anonymous memory file. |
@@ -113,6 +112,8 @@ Select packages individually. Include `brt_system` alongside `brt_topology`. The
 | `brt_memory` | [memory](packages/memory/) · [guide](docs/memory.md) | Owned records, fixed-length bytes, reusable storage and request completion keys |
 | `brt_threads` | [threads](packages/threads/) · [guide](docs/threads.md) | Named OS threads, ordered joins and cleanup on partial startup |
 | `brt_system` | [system](packages/system/) · [guide](docs/system.md) | CPU masks, resource estimates, capability probes and shared mappings |
+| `brt_net` | [net](packages/net/) · [guide](docs/net.md) | Nonblocking TCP and UDP, address conversion, socket options and multicast |
+| `brt_reactor` | [reactor](packages/reactor/) · [guide](docs/reactor.md) | Epoll, deadlines, cancellation and partial transfers |
 | `brt_io` | [io](packages/io/) · [guide](docs/io.md) | Owned descriptors, memory files, batch datagrams, deadlines, transfers and descriptor passing |
 | `brt_process` | [process](packages/process/) · [guide](docs/process.md) | Child pipes, exit status, bounded retries, signals and escalation |
 | `brt_events` | [events](packages/events/) · [guide](docs/events.md) | epoll registrations, eventfd wakeups and monotonic timers |

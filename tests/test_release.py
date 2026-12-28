@@ -2,6 +2,7 @@
 import unittest
 from unittest.mock import patch
 
+from features import PROBES, check_features
 from toolchain import pinned_version, select_compiler
 
 from release import check_cancellation, check_report, source_id
@@ -12,7 +13,26 @@ def cancellation():
                 duplicate_rejected=32, unknown_rejected=64, closed=True, cancelled=31, late_writes=1)
 
 
+def fixture():
+    return dict(
+        net_demo=dict(tcp4=True, tcp6=True, udp4=True, udp6=True, multicast=True,
+                      tuning=True, timeout=True, cancelled=True, valid=True),
+    )
+
+
 class ReleaseTests(unittest.TestCase):
+    def test_required_features(self):
+        check_features(fixture())
+        for name in PROBES:
+            sample = fixture()
+            sample.pop(name)
+            with self.subTest(name=name), self.assertRaises(AssertionError):
+                check_features(sample)
+            sample = fixture()
+            sample[name][next(iter(sample[name]))] = None
+            with self.subTest(name=name), self.assertRaises(AssertionError):
+                check_features(sample)
+
     def test_only_pinned_compiler_is_accepted(self):
         expected = pinned_version()
         with patch.dict("os.environ", {}, clear=False), patch("toolchain.subprocess.check_output") as version:
@@ -62,7 +82,7 @@ class ReleaseTests(unittest.TestCase):
                     writes=8000, items=1024000, fd_before=4, fd_after=4)
         numa = dict(status="verified", node=2, mask=4, resident_node=2, policy_verified=True,
                     policy="bind", bytes=8192, errno=None)
-        run = dict(ring="strict", drain=drain, large=large, cancellation=cancellation(), queue=queue, relay=relay,
+        run = dict(features=fixture(), ring="strict", drain=drain, large=large, cancellation=cancellation(), queue=queue, relay=relay,
                    reactor=scale(1024), atomic=atomic, lifecycle=lifecycle)
         bench = dict(samples=5, operations=1000000, lost=0, checksum=25493856, baseline_ns=20,
                      reuse_p50_ns=1, reuse_p95_ns=2, reuse_ns=10)

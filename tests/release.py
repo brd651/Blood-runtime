@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from audit_link import require
+from features import check_features
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = "linux-x86_64"
@@ -30,9 +31,8 @@ def source_id(files):
     # the identity of the tested build. The reviewed API baselines are inputs.
     content = {name: (mode, hashlib.sha256(data).hexdigest()) for name, (data, mode) in files.items()
                if name.startswith(("packages/", "examples/", "host/", "tests/", "tools/"))
-               or name in ("Makefile", "workspace.blood", "VERSION",
-                           "docs/api-1.0.txt", "docs/manifests-1.0.txt",
-                           "docs/api-1.1.txt", "docs/manifests-1.1.txt")}
+               or name in ("Makefile", "workspace.blood", "VERSION")
+               or (name.startswith(("docs/api-", "docs/manifests-")) and name.endswith(".txt"))}
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
@@ -110,6 +110,7 @@ def check_soak(result, seconds):
 
 def check_run(run):
     require(run.get("ring") == "strict", "Strict io_uring results required")
+    check_features(run["features"])
     check_cancellation(run["cancellation"])
     drain = run["drain"]
     require(drain["backend"] == "ring" and drain["elapsed_ns"] >= 20000000, drain)

@@ -1,0 +1,46 @@
+brt_net.Address | @derive(Copy) pub enum Address { V4 { ip: u32, port: u16 }, V6 { hi: u64, lo: u64, port: u16, scope: u32 }, }
+brt_net.Error | pub enum Error { Invalid, Protocol, Os { code: i32 } }
+brt_net.Family | @derive(Copy) pub enum Family { V4, V6 }
+brt_net.Linux | pub extern service Linux { fn call(n: i64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64 = "syscall" fn alloc(n: u64, size: u64) -> u64 = "calloc" fn free(p: u64) = "free" fn errno() -> u64 = "__errno_location" fn sendto(fd: i32, @ptr data: [u8], n: u64, flags: i32, addr: u64, size: u32) -> i64 = "sendto" fn recvfrom(fd: i32, @ptr mut data: [u8], n: u64, flags: i32, addr: u64, size: u64) -> i64 = "recvfrom" }
+brt_net.Shutdown | @derive(Copy) pub enum Shutdown { Read, Write, Both }
+brt_net.accept | pub fn accept(h: brt_io.Handle) -> (brt_io.Handle, Address) needs { Linux, std.Unsafe } fails { Error }
+brt_net.bind | pub fn bind(h: brt_io.Handle, addr: Address) needs { Linux, std.Unsafe } fails { Error }
+brt_net.connect | pub fn connect(h: brt_io.Handle, addr: Address) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_net.finish_connect | pub fn finish_connect(h: brt_io.Handle) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_net.from_socket_addr | pub fn from_socket_addr(addr: std.sys.SocketAddr) -> Address needs { Linux, std.Unsafe } fails { Error }
+brt_net.ipv6_only | pub fn ipv6_only(h: brt_io.Handle, enabled: bool) needs { Linux, std.Unsafe } fails { Error }
+brt_net.join_multicast | pub fn join_multicast(h: brt_io.Handle, group: Address, interface: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_net.keepalive | pub fn keepalive(h: brt_io.Handle, enabled: bool) needs { Linux, std.Unsafe } fails { Error }
+brt_net.leave_multicast | pub fn leave_multicast(h: brt_io.Handle, group: Address, interface: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_net.listen | pub fn listen(h: brt_io.Handle, backlog: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_net.local_addr | pub fn local_addr(h: brt_io.Handle) -> Address needs { Linux, std.Unsafe } fails { Error }
+brt_net.multicast_hops | pub fn multicast_hops(h: brt_io.Handle, family: Family, hops: u8) needs { Linux, std.Unsafe } fails { Error }
+brt_net.multicast_interface | pub fn multicast_interface(h: brt_io.Handle, family: Family, interface: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_net.multicast_loop | pub fn multicast_loop(h: brt_io.Handle, family: Family, enabled: bool) needs { Linux, std.Unsafe } fails { Error }
+brt_net.no_delay | pub fn no_delay(h: brt_io.Handle, enabled: bool) needs { Linux, std.Unsafe } fails { Error }
+brt_net.peer_addr | pub fn peer_addr(h: brt_io.Handle) -> Address needs { Linux, std.Unsafe } fails { Error }
+brt_net.recv | pub fn recv(h: brt_io.Handle, mut data: [u8]) -> u64 needs { Linux, std.Unsafe } fails { Error }
+brt_net.recv_buffer | pub fn recv_buffer(h: brt_io.Handle, bytes: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_net.recv_from | pub fn recv_from(h: brt_io.Handle, mut data: [u8]) -> (u64, Address) needs { Linux, std.Unsafe } fails { Error }
+brt_net.reuse_address | pub fn reuse_address(h: brt_io.Handle, enabled: bool) needs { Linux, std.Unsafe } fails { Error }
+brt_net.reuse_port | pub fn reuse_port(h: brt_io.Handle, enabled: bool) needs { Linux, std.Unsafe } fails { Error }
+brt_net.send | pub fn send(h: brt_io.Handle, data: [u8]) -> u64 needs { Linux, std.Unsafe } fails { Error }
+brt_net.send_buffer | pub fn send_buffer(h: brt_io.Handle, bytes: u32) needs { Linux, std.Unsafe } fails { Error }
+brt_net.send_to | pub fn send_to(h: brt_io.Handle, data: [u8], addr: Address) -> u64 needs { Linux, std.Unsafe } fails { Error }
+brt_net.shutdown | pub fn shutdown(h: brt_io.Handle, how: Shutdown) needs { Linux, std.Unsafe } fails { Error }
+brt_net.tcp | pub fn tcp(family: Family) -> brt_io.Handle needs { Linux, std.Unsafe } fails { Error }
+brt_net.to_socket_addr | pub fn to_socket_addr(addr: Address) -> std.sys.SocketAddr needs { Linux, std.Unsafe } fails { Error }
+brt_net.udp | pub fn udp(family: Family) -> brt_io.Handle needs { Linux, std.Unsafe } fails { Error }
+brt_reactor.Error | pub enum Error { Invalid, Os { code: i32, transferred: u64 }, Timeout { transferred: u64 }, Cancelled { transferred: u64 }, End { transferred: u64 }, Protocol { transferred: u64 }, }
+brt_reactor.Reactor | pub linear struct Reactor { priv poller: brt_events.Poller, priv wake: brt_events.Wake, priv poisoned: bool, }
+brt_reactor.Reactor.accept | pub fn Reactor.accept(mut r: Reactor, h: brt_io.Handle, deadline: u64) -> (brt_io.Handle,brt_net.Address) needs { brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.Reactor.cancel_fd | pub fn Reactor.cancel_fd(r: Reactor) -> i32
+brt_reactor.Reactor.close | pub fn Reactor.close(move r: Reactor) needs { brt_events.Native }
+brt_reactor.Reactor.connect | pub fn Reactor.connect(mut r: Reactor, h: brt_io.Handle, addr: brt_net.Address, deadline: u64) needs { brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.Reactor.new | pub fn Reactor.new() -> Reactor needs { brt_events.Native, std.Unsafe } fails { Error }
+brt_reactor.Reactor.read_exact | pub fn Reactor.read_exact(mut r: Reactor, h: brt_io.Handle, mut data: [u8], deadline: u64) needs { brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.Reactor.recv_from | pub fn Reactor.recv_from(mut r: Reactor, h: brt_io.Handle, mut data: [u8], deadline: u64) -> (u64,brt_net.Address) needs { brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.Reactor.send_to | pub fn Reactor.send_to(mut r: Reactor, h: brt_io.Handle, data: [u8], addr: brt_net.Address, deadline: u64) needs { brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.Reactor.wait | pub fn Reactor.wait(mut r: Reactor, h: brt_io.Handle, writable: bool, deadline: u64) needs { brt_events.Native, std.Unsafe } fails { Error }
+brt_reactor.Reactor.write_all | pub fn Reactor.write_all(mut r: Reactor, h: brt_io.Handle, data: [u8], deadline: u64) needs { brt_events.Native, brt_net.Linux, std.Unsafe } fails { Error }
+brt_reactor.cancel | pub fn cancel(fd: i32) needs { brt_events.Native, std.Unsafe } fails { Error }
