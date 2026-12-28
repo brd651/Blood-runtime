@@ -5,6 +5,7 @@ PROBES = {
     "net_demo": "--stress",
     "fixed_demo": "--stress",
     "executor_demo": "--stress",
+    "ringnet_demo": "--stress",
 }
 
 
@@ -27,3 +28,5 @@ def check_features(results):
     fields(tasks, suite="executor", passed=True, tasks=600, completed=400, cancelled=200,
            timer_wakes=400, notifications=400)
     require(positive(tasks["elapsed_ns"]), tasks)
+    fields(results["ringnet_demo"], suite="ringnet", passed=True, multishot_received=8,
+           recycled=8, sends=1, receives=1, cancelled=True, fixed_socket=True)

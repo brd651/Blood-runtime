@@ -1,0 +1,7 @@
+Package {
+ name: "ringnet_demo", entry: "ringnet_demo.main", caps: [.Env, .Stdio], ffi: Ffi {}
+ deps: [
+  Dep { name: "brt_asyncio", source: .Path { path: "../../packages/asyncio" }, allow_ffi: true },
+  Dep { name: "brt_io", source: .Path { path: "../../packages/io" }, allow_ffi: true }
+ ]
+}

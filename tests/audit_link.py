@@ -71,7 +71,7 @@ def inspect_elf(path, minimal):
         required = ['malloc', 'bf_cas']
         if name == 'net_demo':
             required += ['syscall', 'epoll_ctl', 'epoll_wait', 'eventfd', 'sendto', 'recvfrom']
-        if name == 'fixed_demo':
+        if name in ('fixed_demo', 'ringnet_demo'):
             required += ['syscall']
         if name == 'mmsg_demo':
             required += ['sendmmsg', 'recvmmsg']

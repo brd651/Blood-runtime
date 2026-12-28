@@ -1,4 +1,4 @@
-# Asynchronous file I/O
+# Asynchronous I/O
 
 `brt_asyncio` provides a bounded, single-owner Linux x86-64 queue. It submits
 positioned reads and writes through io_uring when available. The optional
@@ -31,8 +31,7 @@ See [the self-checking example](../examples/asyncio/main.blood) and its
   descriptors open until close returns. On unexpected ring errors the queue
   retains uncertain allocations to avoid freeing memory still in use.
 
-The queue is intended for one owning thread. It supports positioned file I/O,
-not socket send/receive semantics. Each submission copies its input and each
+The queue is intended for one owning thread. Use positioned operations on files and [send and receive](ringnet.md) on sockets. Each ordinary submission copies its input and each
 completion copies returned bytes. Each request is limited to 1 MiB. Memory use depends on the sizes of requests
 and outstanding completions. Bound application request sizes as well as depth.
 
@@ -92,3 +91,7 @@ Stop submitting new work before calling `drain_until` during shutdown. A ready r
 ## Registered I/O
 
 Use [FixedQueue](fixed.md) for registered file descriptors, buffer pooling and resubmission of completed buffers. It requires io_uring.
+
+## Socket I/O
+
+[Net](ringnet.md) keeps a registered datagram socket and recycles provided buffers across multishot receives. It uses a separate ring.

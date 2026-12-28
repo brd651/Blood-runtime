@@ -1,0 +1,123 @@
+namespace ringnet_demo
+
+priv fn run(verbose: bool) -> u8 needs { brt_asyncio.Linux, brt_io.Native, std.Unsafe, std.os.Libc } {
+    let (peer,socket) = brt_io.datagram_pair() catch { _ => return 1 }
+    defer { let _ = try brt_io.close(move peer) }
+    defer { let _ = try brt_io.close(move socket) }
+    let net = brt_asyncio.Net.open(brt_io.raw(socket),16,4,64) catch { _ => return 1 }
+    // Explicit cleanup on every path, including failed submission.
+    let result = exercise(mut net,peer,socket,verbose)
+    brt_asyncio.Net.close(move net) catch { _ => return 1 }
+    result
+}
+
+priv fn exercise(mut net: brt_asyncio.Net, peer: brt_io.Handle, socket: brt_io.Handle, verbose: bool) -> u8
+    needs { brt_asyncio.Linux, brt_io.Native, std.Unsafe, std.os.Libc } {
+    net.start() catch { _ => return 1 }
+    let count = 0u64
+    let recycled = 0u64
+    let deadline = std.perf.now_ns()+5000000000
+    // A zero-length datagram can terminate the multishot request without
+    // selecting a buffer. Restart before checking subsequent traffic.
+    let empty = [0u8;1]
+    if (brt_io.write_some(peer,empty[0u64..0u64]) catch { _ => return 1 }) != 0 { return 1 }
+    let empty_result = net.next(deadline) catch { _ => return 1 }
+    if empty_result is .Some(p) {
+        if p.data.len() != 0 { return 1 }
+    } else { return 1 }
+    if !net.receiving() {
+        while net.controls() != 0 {
+            let _ = net.next(deadline) catch { _ => return 1 }
+            if std.perf.now_ns() >= deadline { return 1 }
+        }
+        net.start() catch { _ => return 1 }
+    }
+    let oversized = [0u8;65]
+    if (brt_io.write_some(peer,oversized) catch { _ => return 1 }) != 65 { return 1 }
+    match try net.next(deadline) {
+        .Err(e) => { if !(e is .Protocol) { return 1 } },
+        .Ok(_) => return 1,
+    }
+    if !net.receiving() {
+        while net.controls() != 0 {
+            let _ = net.next(deadline) catch { _ => return 1 }
+            if std.perf.now_ns() >= deadline { return 1 }
+        }
+        net.start() catch { _ => return 1 }
+    }
+    for i in 0u64..8u64 {
+        let bytes = [0u8;8]
+        std.bytes.store_u64_le_slice(mut bytes,0,i)
+        if (brt_io.write_some(peer,bytes) catch { _ => return 1 }) != 8 { return 1 }
+        let result = net.next(deadline) catch { _ => return 1 }
+        if result is .Some(p) {
+            if !p.more || p.buffer.is_none() || p.data.len() != 8 || std.bytes.load_u64_le(p.data.view_of(),0) != i { return 1 }
+            count += 1
+            recycled += 1
+        } else { return 1 }
+    }
+    if !(net.cancel() catch { _ => return 1 }) { return 1 }
+    while net.receiving() || net.controls() != 0 {
+        let _ = net.next(deadline) catch { _ => return 1 }
+        if std.perf.now_ns() >= deadline { return 1 }
+    }
+    // Separate ordinary send and receive operations use owned Queue slots.
+    let q = brt_asyncio.Queue.open(8,false) catch { _ => return 1 }
+    let ok = roundtrip(mut q,peer,socket,deadline)
+    brt_asyncio.Queue.close(move q) catch { _ => return 1 }
+    if !ok { return 1 }
+    if verbose {
+        std.os.print("{\"suite\":\"ringnet\",\"passed\":true,\"multishot_received\":${count},\"recycled\":${recycled},\"sends\":1,\"receives\":1,\"cancelled\":true,\"fixed_socket\":true}\n") catch { _ => return 1 }
+    }
+    0
+}
+
+priv fn roundtrip(mut q: brt_asyncio.Queue, peer: brt_io.Handle, socket: brt_io.Handle, deadline: u64) -> bool
+    needs { brt_asyncio.Linux, brt_io.Native, std.Unsafe } {
+    // The queue owns copies of submitted buffers.
+    let id = q.send(brt_io.raw(socket),b"send") catch { _ => return false }
+    let sent = false
+    while std.perf.now_ns() < deadline {
+        let c = q.poll(false) catch { _ => return false }
+        if c is .Some(done) {
+            if done.id != id || done.result != 4 { return false }
+            sent = true
+            break
+        }
+    }
+    if !sent { let _ = q.cancel(id); return false }
+    let buf = [0u8;4]
+    // This queue sends to the socket endpoint. Receive from that endpoint
+    // after the peer has consumed the outgoing datagram and replied.
+    if (brt_io.read_some(peer,mut buf) catch { _ => return false }) != 4 { return false }
+    if !std.bytes.eq(buf,b"send") { return false }
+    if (brt_io.write_some(peer,b"recv") catch { _ => return false }) != 4 { return false }
+    let rid = q.recv(brt_io.raw(socket),4) catch { _ => return false }
+    while std.perf.now_ns() < deadline {
+        let item = q.poll(false) catch { _ => return false }
+        if item is .Some(done) {
+            return done.id == rid && done.result == 4 && std.bytes.eq(done.data.view_of(),b"recv")
+        }
+    }
+    let _ = q.cancel(rid)
+    false
+}
+
+priv fn portable() -> u8 needs { brt_io.Native, std.Unsafe } {
+    let (a,b) = brt_io.datagram_pair() catch { _ => return 1 }
+    defer { let _ = try brt_io.close(move a) }
+    defer { let _ = try brt_io.close(move b) }
+    if (brt_io.write_some(a,b"ok") catch { _ => return 1 }) != 2 { return 1 }
+    let bytes = [0u8;2]
+    if (brt_io.read_some(b,mut bytes) catch { _ => return 1 }) != 2 { return 1 }
+    if std.bytes.eq(bytes,b"ok") { 0 } else { 1 }
+}
+
+pub fn main() -> u8 {
+ provide { brt_asyncio.Linux, brt_io.Native, std.Unsafe, std.sys.Env.Snapshot, std.os.Libc } {
+    let args = std.os.args()
+    if args.len() == 0 { return portable() }
+    if args.len() == 1 && args[0] == "--stress" { return run(true) }
+    2
+ }
+}

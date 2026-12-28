@@ -1,12 +1,12 @@
-# blood-runtime 1.4.0
+# blood-runtime 1.5.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-This release includes 18 Blood packages, 23 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 18 Blood packages, 24 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
-## What changed in 1.4.0
+## What changed in 1.5.0
 
-Dispatch tasks in FIFO order, set timers and wait on notifications. Cancel a task tree and join its terminal tasks to recover capacity.
+Submit individual sends and receives or keep one multishot datagram receive active with a registered socket and recycled buffers.
 
 ## Milestones
 
@@ -26,6 +26,7 @@ Dispatch tasks in FIFO order, set timers and wait on notifications. Cancel a tas
 | 1.2.0 | [TCP and UDP sockets](docs/net.md) and [epoll deadlines and cancellation](docs/reactor.md) | [net_demo](examples/net/) |
 | 1.3.0 | [Registered buffers and files](docs/fixed.md) | [fixed_demo](examples/fixed/) |
 | 1.4.0 | [Cooperative task scheduling](docs/executor.md) | [executor_demo](examples/executor/) |
+| 1.5.0 | [io_uring socket operations](docs/ringnet.md) | [ringnet_demo](examples/ringnet/) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
@@ -63,6 +64,7 @@ BLOOD_THREADS=4 ./prebuilt/bin/atomic_demo --large-stress
 ./prebuilt/bin/net_demo --stress
 ./prebuilt/bin/fixed_demo --stress
 ./prebuilt/bin/executor_demo --stress
+./prebuilt/bin/ringnet_demo --stress
 ./prebuilt/bin/numa_demo --probe
 timeout 90 ./prebuilt/bin/soak_demo --seconds 60
 ~~~
@@ -122,7 +124,7 @@ Select packages individually. Include `brt_system` alongside `brt_topology`. The
 | `brt_io` | [io](packages/io/) · [guide](docs/io.md) | Owned descriptors, memory files, batch datagrams, deadlines, transfers and descriptor passing |
 | `brt_process` | [process](packages/process/) · [guide](docs/process.md) | Child pipes, exit status, bounded retries, signals and escalation |
 | `brt_events` | [events](packages/events/) · [guide](docs/events.md) | epoll registrations, eventfd wakeups and monotonic timers |
-| `brt_asyncio` | [asyncio](packages/asyncio/) · [guide](docs/asyncio.md) | Positioned file I/O, [registered buffers](docs/fixed.md) |
+| `brt_asyncio` | [asyncio](packages/asyncio/) · [guide](docs/asyncio.md) | Positioned file I/O, [registered buffers](docs/fixed.md), [socket I/O](docs/ringnet.md) |
 | `brt_atomic` | [atomic](packages/atomic/) · [guide](docs/atomic.md) | Concurrent queues, atomic operations and shared memory mailboxes |
 | `brt_topology` | [topology](packages/topology/) · [guide](docs/topology.md) | CPU placement across permitted CPUs, physical cores and NUMA nodes |
 | `brt_numa` | [numa](packages/numa/) · [guide](docs/numa.md) | Anonymous mappings, range policies and resident page queries |

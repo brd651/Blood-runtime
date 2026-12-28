@@ -1,0 +1,306 @@
+namespace brt_asyncio
+
+// Linux x86-64 io_uring UAPI. A Net owns a dedicated ring and a registered
+// socket reference. The caller retains its original descriptor.
+pub linear struct Net {
+    priv ring: Queue,
+    priv buffers: u64,
+    priv size: u32,
+    priv count: u32,
+    priv group: u32,
+    priv controls: u32,
+    priv receiving: bool,
+    priv cancelling: bool,
+}
+pub struct Packet { pub data: std.bytes.Bytes, pub more: bool, pub buffer: Option<u32> }
+
+priv fn byte_put(p: u64, v: u8) needs { std.Unsafe } {
+    std.ffi.MutPtr.from_raw<u8>(p).write(v)
+}
+priv fn half_put(p: u64, v: u16) needs { std.Unsafe } {
+    std.ffi.MutPtr.from_raw<u16>(p).write(v)
+}
+
+// All SQEs are submitted synchronously. On a failed enter submit_one withdraws
+// an unconsumed entry before returning ownership.
+priv fn net_submit(q: Queue, op: u8, flags: u8, priority: u16, fd: u32, offset: u64,
+                   address: u64, size: u32, group: u16, id: u64)
+    needs { Linux, std.Unsafe } fails { Error } {
+    let tail = acquire(q.sqtail)
+    if tail.wrapping_sub(acquire(q.sqhead)) >= q.entries { fail Error.Busy }
+    let index = tail & word(q.sqmask)
+    let sqe = q.sqes + index.to_u64()*64
+    for j in 0u64..8u64 { wide(sqe+j*8,0) }
+    byte_put(sqe,op)
+    byte_put(sqe+1,flags)
+    half_put(sqe+2,priority)
+    put(sqe+4,fd)
+    wide(sqe+8,offset)
+    wide(sqe+16,address)
+    put(sqe+24,size)
+    if op == 26 { put(sqe+28,0x4000) } // MSG_NOSIGNAL
+    if op == 27 && priority == 2 { put(sqe+28,0x20) } // MSG_TRUNC reports full datagram size
+    wide(sqe+32,id)
+    half_put(sqe+40,group)
+    put(q.array+index.to_u64()*4,index)
+    release(q.sqtail,tail.wrapping_add(1))
+    submit_one(q,tail)?
+}
+
+priv struct NetCqe { id: u64, result: i32, flags: u32 }
+priv fn has_more(flags: u32) -> bool { (flags & 2) != 0 }
+priv fn packet_length(result: i32, size: u32) -> Option<u32> {
+    if result < 0 || result.to_u32() > size { .None } else { .Some(result.to_u32()) }
+}
+priv fn selected_buffer(flags: u32, count: u32) -> Option<u32> {
+    let bid = flags >> 16
+    if (flags & 1) == 0 || bid >= count { .None } else { .Some(bid) }
+}
+priv fn net_next(q: Queue, deadline: u64) -> Option<NetCqe>
+    needs { Linux, std.Unsafe } fails { Error } {
+    let pollfd = Linux.alloc(1,8)
+    if pollfd == 0 { fail err() }
+    defer Linux.free(pollfd)
+    put(pollfd,q.fd.to_u32())
+    put(pollfd+4,1)
+    loop {
+        let head = acquire(q.cqhead)
+        if head != acquire(q.cqtail) {
+            let c = q.cqes + (head & word(q.cqmask)).to_u64()*16
+            let item = NetCqe { id: get64(c), result: std.ffi.Ptr.from_raw<i32>(c+8).read(), flags: word(c+12) }
+            release(q.cqhead,head.wrapping_add(1))
+            return .Some(item)
+        }
+        let enter = Linux.call(426,q.fd,0,0,1,0,0)
+        if enter < 0 {
+            let e = err()
+            if !(e is .Os { code: 4 }) { fail e }
+        }
+        if acquire(q.cqhead) != acquire(q.cqtail) { continue }
+        let now = std.perf.now_ns()
+        if now >= deadline { return .None }
+        let ms = std.num.min(10,(deadline-now-1)/1000000+1)
+        if Linux.call(7,pollfd,1,ms,0,0,0) < 0 {
+            let e = err()
+            if !(e is .Os { code: 4 }) { fail e }
+        }
+    }
+    .None
+}
+priv fn net_register(q: Queue, socket: i32) needs { Linux, std.Unsafe } fails { Error } {
+    let p = Linux.alloc(1,4)
+    if p == 0 { fail err() }
+    defer Linux.free(p)
+    put(p,socket.to_u32())
+    if Linux.call(427,q.fd,2,p,1,0,0) < 0 { fail err() }
+}
+priv fn provide_buffers(q: Queue, ptr: u64, size: u32, count: u32, first: u32, group: u16) needs { Linux, std.Unsafe } fails { Error } {
+    // IORING_OP_PROVIDE_BUFFERS, user_data 1.
+    net_submit(q,31,0,0,count,first.to_u64(),ptr,size,group,1)?
+}
+
+/// Open a strict io_uring socket receiver. Socket must be a datagram socket.
+/// Buffer storage remains owned until all multishot and control CQEs finish.
+pub fn Net.open(socket: i32, depth: u32, count: u32, size: u32) -> Net
+    needs { Linux, std.Unsafe } fails { Error } {
+    if socket < 0 || count == 0 || count > 256 || size == 0 || size > 65535 { fail Error.Invalid }
+    let q = Queue.open(depth,false)?
+    match try net_register(q,socket) {
+        .Err(e) => { let _ = try q.close(); fail e },
+        .Ok(_) => (),
+    }
+    let buffers = Linux.alloc(count.to_u64(),size.to_u64())
+    if buffers == 0 {
+        let e = err()
+        let _ = try q.close()
+        fail e
+    }
+    // Provision synchronously before exposing the owner. Retain storage
+    // if an unaccounted kernel request exists after a failed wait.
+    match try provide_buffers(q,buffers,size,count,0,1) {
+        .Err(e) => { Linux.free(buffers); let _ = try q.close(); fail e },
+        .Ok(_) => (),
+    }
+    let ack = try net_next(q,std.perf.now_ns()+5000000000)
+    if ack is .Ok(.Some(c)) {
+        if c.id != 1 {
+            let _ = try q.close()
+            fail Error.Protocol
+        }
+        if c.id == 1 && c.result >= 0 {
+            return Net { ring: move q, buffers, size, count, group: 1, controls: 0,
+                receiving: false, cancelling: false }
+        }
+        Linux.free(buffers)
+        let _ = try q.close()
+        if c.result < 0 { fail Error.Os { code: -c.result } }
+        fail Error.Protocol
+    }
+    // On an unconfirmed completion retain the allocation.
+    let _ = try q.close()
+    fail Error.Protocol
+}
+
+pub fn Net.start(mut n: Net) needs { Linux, std.Unsafe } fails { Error } {
+    if n.receiving || n.controls != 0 { fail Error.Busy }
+    // IORING_OP_RECV, IOSQE_FIXED_FILE | IOSQE_BUFFER_SELECT,
+    // IORING_RECV_MULTISHOT. Buffer selection requires len == 0.
+    net_submit(n.ring,27,33,2,0,0,0,0,n.group.to_u16(),2)?
+    n.receiving = true
+    n.cancelling = false
+}
+
+pub fn Net.cancel(mut n: Net) -> bool needs { Linux, std.Unsafe } fails { Error } {
+    if !n.receiving || n.cancelling { return false }
+    net_submit(n.ring,14,0,0,0,0,2,0,0,3)?
+    n.cancelling = true
+    n.controls += 1
+    true
+}
+pub fn Net.receiving(n: Net) -> bool { n.receiving }
+pub fn Net.controls(n: Net) -> u32 { n.controls }
+
+/// Receive a selected buffer, copy the datagram and return the buffer to the
+/// kernel. Control completions are consumed internally. A deadline returns
+/// None without cancelling the outstanding multishot request.
+pub fn Net.next(mut n: Net, deadline: u64) -> Option<Packet> needs { Linux, std.Unsafe } fails { Error } {
+    loop {
+        if !n.receiving && n.controls == 0 { return .None }
+        let c = net_next(n.ring,deadline)?
+        if c is .None { return .None }
+        if c is .Some(item) {
+            if item.id == 1 || item.id == 3 {
+                if n.controls == 0 { fail Error.Protocol }
+                n.controls -= 1
+                if item.result < 0 && !(item.id == 3 && item.result == -2) {
+                    if item.id == 3 { n.cancelling = false }
+                    fail Error.Os { code: -item.result }
+                }
+                continue
+            }
+            if item.id != 2 { fail Error.Protocol }
+            let more = has_more(item.flags)
+            if !more { n.receiving = false; n.cancelling = false }
+            // A CQE may carry a selected buffer even on error. Return it
+            // before reporting the result, including an oversized datagram.
+            let selected = selected_buffer(item.flags,n.count)
+            if item.result < 0 {
+                if selected is .Some(bid) {
+                    let ptr = n.buffers + bid.to_u64()*n.size.to_u64()
+                    provide_buffers(n.ring,ptr,n.size,1,bid,n.group.to_u16())?
+                    n.controls += 1
+                } else if (item.flags & 1) != 0 { fail Error.Protocol }
+                if item.result == -125 && !more { continue }
+                fail Error.Os { code: -item.result }
+            }
+            if (item.flags & 1) == 0 && item.result == 0 {
+                return .Some(Packet { data: std.bytes.Bytes.zeroed(0), more, buffer: .None })
+            }
+            let .Some(bid) = selected else { fail Error.Protocol }
+            let ptr = n.buffers + bid.to_u64()*n.size.to_u64()
+            let length = packet_length(item.result,n.size)
+            if length is .None {
+                provide_buffers(n.ring,ptr,n.size,1,bid,n.group.to_u16())?
+                n.controls += 1
+                fail Error.Protocol
+            }
+            let len = length.unwrap_or(0)
+            let data = std.bytes.Bytes.zeroed(len.to_u64())
+            for i in 0u64..len.to_u64() { data.set(i,std.ffi.Ptr.from_raw<u8>(ptr+i).read()) }
+            provide_buffers(n.ring,ptr,n.size,1,bid,n.group.to_u16())?
+            n.controls += 1
+            return .Some(Packet { data, more, buffer: .Some(bid) })
+        }
+    }
+    .None
+}
+
+/// Cancel and drain before releasing buffer storage. A failed drain retains
+/// the allocation because the kernel may still hold a reference.
+pub fn Net.close(move n: Net) needs { Linux, std.Unsafe } fails { Error } {
+    let failure: Option<Error> = .None
+    if n.receiving && !n.cancelling {
+        match try n.cancel() { .Err(e) => { failure = .Some(e) }, .Ok(_) => () }
+    }
+    let deadline = std.perf.now_ns()+5000000000
+    while (n.receiving || n.controls != 0) && failure is .None {
+        match try n.next(deadline) {
+            .Ok(_) => {
+                if std.perf.now_ns() >= deadline && (n.receiving || n.controls != 0) {
+                    failure = .Some(Error.Busy)
+                }
+            },
+            .Err(e) => { failure = .Some(e) },
+        }
+    }
+    let Net { ring, buffers, .. } = move n
+    match try ring.close() {
+        .Err(e) => { if failure is .None { failure = .Some(e) } },
+        .Ok(_) => (),
+    }
+    if failure is .None { Linux.free(buffers) }
+    if failure is .Some(e) { fail e }
+}
+
+// Ordinary socket operations use Queue's normal owned completion slots.
+// Socket descriptors must remain open until the original completion.
+priv fn socket_submit(mut q: Queue, fd: i32, data: [u8], size: u64, receive: bool) -> u64
+    needs { Linux, std.Unsafe } fails { Error } {
+    if !q.ring { fail Error.Invalid }
+    if fd < 0 || size > 1048576 || q.next >= 0x7fffffffffffffff { fail Error.Invalid }
+    if q.active >= q.capacity { fail Error.Busy }
+    let i = 0u32
+    while i < q.capacity && word(slot(q,i)+24) != 0 { i += 1 }
+    if i == q.capacity { fail Error.Busy }
+    let buf = Linux.alloc(1,std.num.max(1,size))
+    if buf == 0 { fail err() }
+    if !receive {
+        for j in 0..data.len() { byte_put(buf+j,data[j]) }
+    }
+    let id = q.next
+    q.next += 1
+    let s = slot(q,i)
+    wide(s,id)
+    wide(s+8,buf)
+    wide(s+16,0)
+    wide(s+32,size)
+    put(s+24,1)
+    q.active += 1
+    // MSG_NOSIGNAL for send. No offset is used for socket operations.
+    match try net_submit(q,if receive { 27 } else { 26 },0,0,fd.to_u32(),0,buf,size.to_u32(),
+                         0,id) {
+        .Ok(_) => (),
+        .Err(e) => {
+            Linux.free(buf)
+            put(s+24,0)
+            q.active -= 1
+            fail e
+        },
+    }
+    id
+}
+
+/// Submit a copied datagram to a connected socket on a strict ring.
+pub fn Queue.send(mut q: Queue, fd: i32, data: [u8]) -> u64 needs { Linux, std.Unsafe } fails { Error } {
+    // The SQE message flags share the operation flags field.
+    socket_submit(mut q,fd,data,data.len(),false)?
+}
+/// Submit a receive with owned storage. Completion.data contains the bytes.
+pub fn Queue.recv(mut q: Queue, fd: i32, size: u64) -> u64 needs { Linux, std.Unsafe } fails { Error } {
+    socket_submit(mut q,fd,[],size,true)?
+}
+
+test "multishot CQE flags distinguish terminal and selected buffers" {
+    assert has_more(3) && !has_more(1)
+    assert selected_buffer(1,4) is .Some(0)
+    assert selected_buffer((3 << 16) | 3,4) is .Some(3)
+    assert selected_buffer((4 << 16) | 1,4).is_none()
+    assert selected_buffer(2,4).is_none()
+}
+
+test "multishot lengths preserve empty datagrams and reject truncation" {
+    assert packet_length(0,64) is .Some(0)
+    assert packet_length(64,64) is .Some(64)
+    assert packet_length(65,64).is_none()
+    assert packet_length(-105,64).is_none()
+}

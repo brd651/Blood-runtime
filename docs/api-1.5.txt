@@ -1,0 +1,11 @@
+brt_asyncio.Net | pub linear struct Net { priv ring: Queue, priv buffers: u64, priv size: u32, priv count: u32, priv group: u32, priv controls: u32, priv receiving: bool, priv cancelling: bool, }
+brt_asyncio.Net.cancel | pub fn Net.cancel(mut n: Net) -> bool needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Net.close | pub fn Net.close(move n: Net) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Net.controls | pub fn Net.controls(n: Net) -> u32
+brt_asyncio.Net.next | pub fn Net.next(mut n: Net, deadline: u64) -> Option<Packet> needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Net.open | pub fn Net.open(socket: i32, depth: u32, count: u32, size: u32) -> Net needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Net.receiving | pub fn Net.receiving(n: Net) -> bool
+brt_asyncio.Net.start | pub fn Net.start(mut n: Net) needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Packet | pub struct Packet { pub data: std.bytes.Bytes, pub more: bool, pub buffer: Option<u32> }
+brt_asyncio.Queue.recv | pub fn Queue.recv(mut q: Queue, fd: i32, size: u64) -> u64 needs { Linux, std.Unsafe } fails { Error }
+brt_asyncio.Queue.send | pub fn Queue.send(mut q: Queue, fd: i32, data: [u8]) -> u64 needs { Linux, std.Unsafe } fails { Error }

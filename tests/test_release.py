@@ -21,6 +21,8 @@ def fixture():
                         registered_files=1, normal_writes=64, forwarded=64, valid=True),
         executor_demo=dict(suite="executor", passed=True, tasks=600, completed=400, cancelled=200,
                            timer_wakes=400, notifications=400, elapsed_ns=1),
+        ringnet_demo=dict(suite="ringnet", passed=True, multishot_received=8, recycled=8,
+                          sends=1, receives=1, cancelled=True, fixed_socket=True),
     )
 
 
