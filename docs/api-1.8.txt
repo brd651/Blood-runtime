@@ -1,0 +1,6 @@
+brt_scheduler.Placement | @derive(Copy) pub struct Placement { pub cpu: u64, pub node: Option<u64> }
+brt_scheduler.Plan | pub struct Plan { pub workers: u64, pub grain: u64, pub placement: Vec<Placement>, }
+brt_scheduler.Report | pub struct Report { pub values: Vec<u64>, pub submitted: u64, pub completed: u64, pub stolen: u64, pub workers: u64, pub peak: u64, }
+brt_scheduler.placed | pub fn placed(t: brt_topology.Topology, workers: u64, grain: u64) -> Option<Plan>
+brt_scheduler.plan | pub fn plan(workers: u64, grain: u64) -> Option<Plan>
+brt_scheduler.run | pub fn run(p: Plan, inputs: [u64], pin: bool, job: |u64| -> u64 from {}) -> Option<Report> needs { std.tasks.Tasks, brt_system.Affinity }

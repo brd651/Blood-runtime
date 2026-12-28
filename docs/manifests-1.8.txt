@@ -1,0 +1,1 @@
+scheduler | {"caps":["Fs","Scheduler"],"deps":[{"allow_ffi":true,"caps":[],"name":"brt_system","path":"../system"},{"allow_ffi":true,"caps":["Fs"],"name":"brt_topology","path":"../topology"}],"entry":null,"ffi":[],"name":"brt_scheduler"}

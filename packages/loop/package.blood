@@ -1,5 +1,5 @@
 Package {
-    name: "brt_loop", version: "1.7.0"
+    name: "brt_loop", version: "1.8.0"
     ffi: Ffi {}
     deps: [
         Dep { name: "brt_events", source: .Path { path: "../events" }, allow_ffi: true },

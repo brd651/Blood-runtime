@@ -9,6 +9,7 @@ PROBES = {
     "recovery_demo": "--stress",
     "hardware_demo": "--bench",
     "loop_demo": "--stress",
+    "scheduler_demo": "--stress",
 }
 
 
@@ -38,6 +39,10 @@ def check_features(results):
     require(positive(recovery["fd_before"]) and positive(recovery["elapsed_ns"]), recovery)
     check_hardware(results["hardware_demo"])
     fields(results["loop_demo"], ready=1024, ring=1, timer=1, completed=1026, valid=True)
+    fields(results["scheduler_demo"], suite="scheduler", passed=True, submitted=4096, completed=4096)
+    sched = results["scheduler_demo"]
+    require(type(sched["workers"]) is int and 1 <= sched["workers"] <= 4 and
+            type(sched["stolen"]) is int and 0 <= sched["stolen"] <= 4096 and positive(sched["elapsed_ns"]), sched)
 
 
 def check_hardware(sample, require_multi=False):

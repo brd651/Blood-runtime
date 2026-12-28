@@ -1,0 +1,167 @@
+namespace brt_scheduler
+
+@derive(Copy)
+pub struct Placement { pub cpu: u64, pub node: Option<u64> }
+
+pub struct Plan {
+    pub workers: u64,
+    pub grain: u64,
+    pub placement: Vec<Placement>,
+}
+
+pub fn plan(workers: u64, grain: u64) -> Option<Plan> {
+    if workers == 0 || workers > 256 || grain == 0 { return .None }
+    .Some(Plan { workers, grain, placement: [] })
+}
+
+// Prefer spreading workers across nodes. The topology must be discovered
+// from the caller's allowed CPU mask.
+pub fn placed(t: brt_topology.Topology, workers: u64, grain: u64) -> Option<Plan> {
+    if workers == 0 || workers > 256 || grain == 0 { return .None }
+    let p = brt_topology.plan(t, workers, .Spread)
+    if p.cpus.len() == 0 { return .None }
+    let places: Vec<Placement> = []
+    for cpu in p.cpus {
+        for c in t.cpus {
+            if c.id == cpu { places.push(Placement { cpu, node: c.node }); break }
+        }
+    }
+    .Some(Plan { workers: places.len(), grain, placement: places })
+}
+
+priv struct Lane {
+    items: Vec<u64>,
+    head: u64 = 0,
+    tail: u64 = 0,
+}
+priv struct State {
+    lanes: Vec<Lane>,
+    values: Vec<u64>,
+    queued: u64,
+    completed: u64 = 0,
+    stolen: u64 = 0,
+    active: u64 = 0,
+    peak: u64 = 0,
+}
+
+pub struct Report {
+    pub values: Vec<u64>,
+    pub submitted: u64,
+    pub completed: u64,
+    pub stolen: u64,
+    pub workers: u64,
+    pub peak: u64,
+}
+
+// A worker takes from its own tail and steals from the head of another
+// lane. All changes to the queues and result publication use one mutex.
+priv fn take(mut s: State, worker: u64, grain: u64) -> Option<u64> {
+    if s.queued == 0 { return .None }
+    let width = s.lanes.len()
+    let target = 1 + (s.queued - 1) / grain
+    if worker >= std.num.min(width, target) { return .None }
+    if s.lanes[worker].head < s.lanes[worker].tail {
+        let index = s.lanes[worker].tail - 1
+        let job = s.lanes[worker].items[index]
+        s.lanes[worker].tail = index
+        s.queued -= 1
+        return .Some(job)
+    }
+    for offset in 1..width {
+        let victim = (worker + offset) % width
+        let head = s.lanes[victim].head
+        if head < s.lanes[victim].tail {
+            let job = s.lanes[victim].items[head]
+            s.lanes[victim].head = head + 1
+            s.queued -= 1
+            s.stolen += 1
+            return .Some(job)
+        }
+    }
+    .None
+}
+
+priv fn worker(s: std.sync.Shared<std.sync.Mutex<State>>, id: u64, grain: u64,
+               inputs: [u64], job: |u64| -> u64 from {}) -> u64 {
+    std.sync.Shared.with_mutex(s) { mut state =>
+        state.active += 1
+        if state.active > state.peak { state.peak = state.active }
+    }
+    let count = 0u64
+    loop {
+        let next = std.sync.Shared.with_mutex(s) { mut state => take(mut state, id, grain) }
+        let .Some(index) = next else { break }
+        let value = job(inputs[index])
+        std.sync.Shared.with_mutex(s) { mut state =>
+            state.values[index] = value
+            state.completed += 1
+        }
+        count += 1
+    }
+    std.sync.Shared.with_mutex(s) { mut state => state.active -= 1 }
+    count
+}
+
+priv fn launch_one(s: std.sync.Shared<std.sync.Mutex<State>>, id: u64, p: Plan,
+                   inputs: [u64], pin: bool, job: |u64| -> u64 from {}) -> u64
+    needs { brt_system.Affinity } {
+    if pin && id < p.placement.len() {
+        let cpu = p.placement[id].cpu
+        if (try brt_system.pin(cpu)) is .Ok(old) {
+            // Only a failed initial pin falls through to an unpinned run.
+            // A restoration failure must never replay the loop.
+            defer {
+                if (try brt_system.restore(old)).is_err() {
+                    let _ = try brt_system.restore(old)
+                }
+            }
+            return worker(s,id,p.grain,inputs,job)
+        }
+    }
+    worker(s,id,p.grain,inputs,job)
+}
+
+// Scoped workers finish before the shared state is released.
+priv fn launch(s: std.sync.Shared<std.sync.Mutex<State>>, id: u64, width: u64, p: Plan,
+               inputs: [u64], pin: bool, job: |u64| -> u64 from {})
+    needs { std.tasks.Tasks, brt_system.Affinity } {
+    if id + 1 == width {
+        let _ = launch_one(s,id,p,inputs,pin,job)
+        return
+    }
+    scope {
+        let child = fork {
+            let _ = launch_one(s,id,p,inputs,pin,job)
+        }
+        launch(s,id + 1,width,p,inputs,pin,job)
+        std.tasks.Task.join_ok(move child)
+    }
+}
+
+// Executes bounded worker loops on the Blood task pool. A pinned loop must
+// not yield or perform blocking work while its OS-thread affinity is scoped.
+pub fn run(p: Plan, inputs: [u64], pin: bool, job: |u64| -> u64 from {}) -> Option<Report>
+    needs { std.tasks.Tasks, brt_system.Affinity } {
+    if p.workers == 0 || p.workers > 256 || p.grain == 0 { return .None }
+    let width = std.num.min(p.workers, std.tasks.Tasks.width())
+    if width == 0 { return .None }
+    let lanes: Vec<Lane> = []
+    for _ in 0..width { lanes.push(Lane { items: [] }) }
+    let values: Vec<u64> = []
+    for i in 0..inputs.len() {
+        let lane = i % width
+        lanes[lane].items.push(i)
+        lanes[lane].tail += 1
+        values.push(0)
+    }
+    let state = std.sync.Shared.new_mutex(State { lanes, values, queued: inputs.len() })
+    launch(state,0,width,p,inputs,pin,job)
+    let report = std.sync.Shared.with_mutex(state) { s =>
+        let output: Vec<u64> = []
+        for value in s.values { output.push(value) }
+        Report { values: output, submitted: inputs.len(), completed: s.completed,
+                 stolen: s.stolen, workers: width, peak: s.peak }
+    }
+    std.sync.Shared.release_mutex(move state)
+    .Some(report)
+}

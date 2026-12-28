@@ -1,0 +1,39 @@
+namespace scheduler_demo
+
+// A small CPU-bound batch, with one result per input.
+priv fn score(input: u64) -> u64 {
+    let result = 0u64
+    for j in 0u64..64u64 { result += (input + j) * (input + j) }
+    result
+}
+
+priv fn run(stress: bool) -> u8 needs { std.tasks.Tasks, brt_system.Affinity, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let start = std.sys.Clock.now()
+    let size = if stress { 4096u64 } else { 32u64 }
+    let inputs: Vec<u64> = []
+    for i in 0..size { inputs.push(i) }
+    let p = match (try brt_topology.current()) {
+        .Ok(t) => brt_scheduler.placed(t,4,8),
+        .Err(_) => brt_scheduler.plan(4,8),
+    }
+    let .Some(plan) = p else { return 1 }
+    let .Some(r) = brt_scheduler.run(plan,inputs.view_of(),true,score) else { return 2 }
+    if r.completed != size || r.values.len() != size || r.stolen > size { return 3 }
+    for i in 0..size { if r.values[i] != score(i) { return 4 } }
+    if stress {
+        let elapsed = std.sys.Clock.now() - start
+        let json = "{\"suite\":\"scheduler\",\"passed\":true,\"submitted\":$size,\"completed\":${r.completed},\"stolen\":${r.stolen},\"workers\":${r.workers},\"elapsed_ns\":$elapsed}\n"
+        std.sys.Stdio.write_out(std.bytes.of_str(json)) catch { _ => return 5 }
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Env.Snapshot, std.sys.SystemStdio, std.sys.SystemFs,
+              std.sys.Clock.Live, std.tasks.PoolTasks, brt_system.Affinity } {
+        let args = std.os.args()
+        if args.len() == 0 { run(false) }
+        else if args.len() == 1 && args[0] == "--stress" { run(true) }
+        else { 6 }
+    }
+}

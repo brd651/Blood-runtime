@@ -1,12 +1,12 @@
-# blood-runtime 1.7.0
+# blood-runtime 1.8.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-This release includes 19 Blood packages, 27 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 20 Blood packages, 28 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
-## What changed in 1.7.0
+## What changed in 1.8.0
 
-Drive cooperative tasks, timers, cancellation, socket readiness and io_uring completion notifications with one epoll owner.
+Partition a batch among Blood workers, steal queued work and optionally place workers across permitted CPUs and nodes.
 
 ## Milestones
 
@@ -29,6 +29,7 @@ Drive cooperative tasks, timers, cancellation, socket readiness and io_uring com
 | 1.5.0 | [io_uring socket operations](docs/ringnet.md) | [ringnet_demo](examples/ringnet/) |
 | 1.6.0 | [Network recovery](docs/recovery.md) and [NUMA measurements](docs/hardware.md) | [recovery_demo](examples/recovery/) and [hardware_demo](examples/hardware/) |
 | 1.7.0 | [Unified event loop](docs/loop.md) | [loop_demo](examples/loop/) |
+| 1.8.0 | [Parallel scheduling](docs/scheduler.md) | [scheduler_demo](examples/scheduler/) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
@@ -71,6 +72,7 @@ BLOOD_THREADS=4 ./prebuilt/bin/atomic_demo --large-stress
 ./prebuilt/bin/hardware_demo --bench
 ./prebuilt/bin/numa_demo --probe
 BLOOD_THREADS=4 ./prebuilt/bin/loop_demo --stress
+BLOOD_THREADS=4 ./prebuilt/bin/scheduler_demo --stress
 timeout 90 ./prebuilt/bin/soak_demo --seconds 60
 ~~~
 
@@ -136,6 +138,7 @@ Select packages individually. Include `brt_system` alongside `brt_topology`. The
 | `brt_numa` | [numa](packages/numa/) · [guide](docs/numa.md) | Anonymous mappings, range policies and resident page queries |
 | `brt_metrics` | [metrics](packages/metrics/) · [guide](docs/metrics.md) | Throughput, latency histograms, stress checks and benchmarks |
 | `brt_loop` | [loop](packages/loop/) · [guide](docs/loop.md) | Drive cooperative tasks, timers, cancellation, socket readiness and io_uring completion notifications with one epoll owner. |
+| `brt_scheduler` | [scheduler](packages/scheduler/) · [guide](docs/scheduler.md) | Partition a batch among Blood workers, steal queued work and optionally place workers across permitted CPUs and nodes. |
 | `brt_guard` | [guard](packages/guard/) · [guide](docs/guard.md) | Linux sessions and parent-death signals |
 
 The [host build guide](docs/host.md) describes static linking, direct entry, optional prebuilt object use and dependency checks. The static host uses fixed-address executables, static thread-local storage and a limited resolver. It is an opt-in build for qualified programs. Runtime code is written in Blood. The existing three assembly files handle Linux entry and ABI details. Bash and Python orchestrate builds and tests. Static examples link without libc, libatomic or libcrypto. The package does not include the application-specific crypto or device drivers.

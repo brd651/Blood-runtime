@@ -28,6 +28,8 @@ def fixture():
                            affinity_restored=True, bytes_per_run=65536, checksum=8192, errno=None,
                            cross_node="untested", interleave="untested", local_ns=1, remote_ns=None),
         loop_demo=dict(ready=1024, ring=1, timer=1, completed=1026, valid=True),
+        scheduler_demo=dict(suite="scheduler", passed=True, submitted=4096, completed=4096, stolen=20,
+                            workers=4, elapsed_ns=100),
     )
 
 

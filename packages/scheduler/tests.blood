@@ -1,0 +1,38 @@
+namespace brt_scheduler
+
+priv fn square(n: u64) -> u64 { n * n }
+
+test "local LIFO and FIFO stealing preserve each job" {
+    let a: Vec<u64> = []
+    a.push(0)
+    a.push(1)
+    a.push(2)
+    let lanes: Vec<Lane> = []
+    lanes.push(Lane { items: a, tail: 3 })
+    lanes.push(Lane { items: [] })
+    let s = State { lanes, values: [], queued: 3 }
+    assert take(mut s,0,1) is .Some(2)
+    assert take(mut s,1,1) is .Some(0)
+    assert take(mut s,0,1) is .Some(1)
+    assert take(mut s,0,1).is_none()
+    assert s.stolen == 1
+}
+
+test "placement spreads nodes and rejects invalid budgets" {
+    let cpus: Vec<brt_topology.Cpu> = []
+    cpus.push(brt_topology.Cpu { id: 2, node: .Some(0), package_id: .Some(0), core: .Some(0) })
+    cpus.push(brt_topology.Cpu { id: 3, node: .Some(0), package_id: .Some(0), core: .Some(1) })
+    cpus.push(brt_topology.Cpu { id: 8, node: .Some(1), package_id: .Some(1), core: .Some(0) })
+    let .Some(p) = placed(brt_topology.Topology { cpus },3,1) else { assert false; return }
+    assert p.placement[0].cpu == 2 && p.placement[1].cpu == 8
+    assert plan(0,1).is_none() && plan(1,0).is_none()
+}
+
+test "worker pool computes every input once" {
+    provide { std.tasks.PoolTasks, brt_system.Affinity } {
+        let .Some(p) = plan(4,2) else { assert false; return }
+        let .Some(r) = run(p,[0u64,1,2,3,4,5,6,7],false,square) else { assert false; return }
+        assert r.submitted == 8 && r.completed == 8 && r.workers >= 1 && r.peak >= 1
+        for i in 0..8 { assert r.values[i] == i * i }
+    }
+}
