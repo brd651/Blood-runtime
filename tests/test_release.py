@@ -27,6 +27,7 @@ def fixture():
         hardware_demo=dict(status="verified", nodes=1, allowed_nodes=4, cpu_nodes=4, verified_nodes=1, trials=1,
                            affinity_restored=True, bytes_per_run=65536, checksum=8192, errno=None,
                            cross_node="untested", interleave="untested", local_ns=1, remote_ns=None),
+        loop_demo=dict(ready=1024, ring=1, timer=1, completed=1026, valid=True),
     )
 
 

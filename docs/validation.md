@@ -2,6 +2,14 @@
 
 These reports record completed releases. Current builds use only the [pinned compiler](compatibility.md#compiler-policy).
 
+## 1.7.0
+
+[Blood 0.0.25 report](releases/1.7.0/qualification-0.0.25.json) on Linux x86-64 under WSL2 with 4 KiB pages and Clang 21.1.8. All 139 native tests passed with one and four scheduler threads. The API check retained the earlier contracts and counted 466 Blood declarations and 187 host exports.
+
+`BRT_ROUNDS=3 BRT_SOAK_SECONDS=2 make package` passed for 27 ordinary programs and 28 static executables. All static link maps passed the audit. The ordinary and static soaks completed 10,054 and 8,520 cycles respectively.
+
+The [event loop](loop.md) completed 1,024 descriptor waits, one timer and an io_uring write in one driver. A separate test checks the timer and stop paths after an interrupted wait.
+
 ## 1.6.0
 
 [Blood 0.0.25 report](releases/1.6.0/qualification-0.0.25.json) on Linux x86-64 under WSL2 with 4 KiB pages and Clang 21.1.8. All 135 native tests passed with one and four scheduler threads and in an optimized four-thread run with underflow guards. The API check retained previous contracts and counted 442 Blood declarations and 187 host exports.

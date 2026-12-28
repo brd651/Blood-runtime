@@ -1,0 +1,5 @@
+namespace brt_asyncio
+/// Borrow for epoll registration. Remove the interest before closing.
+pub fn Queue.completion_fd(q: Queue) -> Option<i32> {
+    if q.ring { .Some(q.fd.to_i32()) } else { .None }
+}

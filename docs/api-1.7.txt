@@ -1,0 +1,24 @@
+brt_asyncio.Queue.completion_fd | pub fn Queue.completion_fd(q: Queue) -> Option<i32>
+brt_events.Registration.index | pub fn Registration.index(r: Registration) -> u64
+brt_executor.Executor.index | pub fn Executor.index(e: Executor, t: Task) -> Option<u64>
+brt_executor.Executor.notify_task | pub fn Executor.notify_task(mut e: Executor, t: Task, key: u64) -> bool
+brt_executor.Executor.running | pub fn Executor.running(e: Executor, t: Task) -> bool
+brt_executor.Executor.waiting | pub fn Executor.waiting(e: Executor, t: Task) -> bool
+brt_loop.Driver | pub linear struct Driver { priv poller: brt_events.Poller, priv stop: brt_events.Wake, priv stop_reg: brt_events.Registration, priv tasks: brt_executor.Executor, priv watching: Vec<Option<Interest>>, priv ready: Vec<u32>, priv events: Vec<brt_events.Event>, priv active: u64, priv closed: bool, }
+brt_loop.Driver.cancel | pub fn Driver.cancel(mut d: Driver, t: brt_executor.Task) -> bool needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.close | pub fn Driver.close(move d: Driver) needs { brt_events.Native }
+brt_loop.Driver.finish | pub fn Driver.finish(mut d: Driver, t: brt_executor.Task, result: brt_executor.Outcome) -> bool needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.join | pub fn Driver.join(mut d: Driver, t: brt_executor.Task) -> Option<brt_executor.Outcome>
+brt_loop.Driver.new | pub fn Driver.new(capacity: u64) -> Driver needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.next | pub fn Driver.next(mut d: Driver, until: u64) -> Option<Step> needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.registered | pub fn Driver.registered(d: Driver) -> u64
+brt_loop.Driver.shutdown | pub fn Driver.shutdown(mut d: Driver) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.sleep_until | pub fn Driver.sleep_until(mut d: Driver, t: brt_executor.Task, due: u64) -> bool
+brt_loop.Driver.snapshot | pub fn Driver.snapshot(d: Driver) -> brt_executor.Stats
+brt_loop.Driver.spawn | pub fn Driver.spawn(mut d: Driver, value: u64, parent: Option<brt_executor.Task>) -> Option<brt_executor.Task>
+brt_loop.Driver.stop_fd | pub fn Driver.stop_fd(d: Driver) -> i32
+brt_loop.Driver.stopped | pub fn Driver.stopped(d: Driver) -> bool
+brt_loop.Driver.watch | pub fn Driver.watch(mut d: Driver, t: brt_executor.Task, fd: i32, flags: u32, due: u64) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.watch_ring | pub fn Driver.watch_ring(mut d: Driver, t: brt_executor.Task, q: brt_asyncio.Queue, due: u64) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error }
+brt_loop.Driver.yield_now | pub fn Driver.yield_now(mut d: Driver, t: brt_executor.Task) -> bool
+brt_loop.Step | @derive(Copy) pub struct Step { pub task: brt_executor.Task, pub value: u64, pub flags: u32, pub timed_out: bool, }

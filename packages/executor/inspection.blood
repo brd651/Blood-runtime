@@ -1,0 +1,19 @@
+namespace brt_executor
+
+/// Use an index only together with the full task token.
+pub fn Executor.index(e: Executor, t: Task) -> Option<u64> {
+    if live(e,t) { .Some(t.slot) } else { .None }
+}
+pub fn Executor.waiting(e: Executor, t: Task) -> bool {
+    live(e,t) && (e.slots[t.slot].state is .Waiting || e.slots[t.slot].state is .TimedWaiting)
+}
+pub fn Executor.running(e: Executor, t: Task) -> bool { live(e,t) && e.slots[t.slot].state is .Running }
+
+/// Wake a specific waiter, rejecting a reused task or a different operation.
+pub fn Executor.notify_task(mut e: Executor, t: Task, key: u64) -> bool {
+    if !e.waiting(t) || e.slots[t.slot].key != key { return false }
+    if !enqueue(mut e,t.slot) { terminal(mut e,t.slot,.Failed); return false }
+    e.slots[t.slot].wake = .Some(.Notification)
+    e.stats.notifications += 1
+    true
+}

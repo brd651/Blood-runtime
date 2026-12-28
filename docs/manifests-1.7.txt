@@ -1,0 +1,1 @@
+loop | {"caps":[],"deps":[{"allow_ffi":true,"caps":[],"name":"brt_asyncio","path":"../asyncio"},{"allow_ffi":true,"caps":[],"name":"brt_events","path":"../events"},{"allow_ffi":false,"caps":[],"name":"brt_executor","path":"../executor"}],"entry":null,"ffi":[],"name":"brt_loop"}

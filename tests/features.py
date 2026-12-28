@@ -8,6 +8,7 @@ PROBES = {
     "ringnet_demo": "--stress",
     "recovery_demo": "--stress",
     "hardware_demo": "--bench",
+    "loop_demo": "--stress",
 }
 
 
@@ -36,6 +37,7 @@ def check_features(results):
     fields(recovery, cycles=32, retries=32, bytes=32*4096*2, valid=True, fd_after=recovery["fd_before"])
     require(positive(recovery["fd_before"]) and positive(recovery["elapsed_ns"]), recovery)
     check_hardware(results["hardware_demo"])
+    fields(results["loop_demo"], ready=1024, ring=1, timer=1, completed=1026, valid=True)
 
 
 def check_hardware(sample, require_multi=False):

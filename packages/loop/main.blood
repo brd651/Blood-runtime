@@ -1,0 +1,235 @@
+namespace brt_loop
+
+@derive(Copy)
+priv struct Interest { task: brt_executor.Task, reg: brt_events.Registration }
+@derive(Copy)
+pub struct Step {
+    pub task: brt_executor.Task,
+    pub value: u64,
+    pub flags: u32,
+    pub timed_out: bool,
+}
+pub linear struct Driver {
+    priv poller: brt_events.Poller,
+    priv stop: brt_events.Wake,
+    priv stop_reg: brt_events.Registration,
+    priv tasks: brt_executor.Executor,
+    priv watching: Vec<Option<Interest>>,
+    priv ready: Vec<u32>,
+    priv events: Vec<brt_events.Event>,
+    priv active: u64,
+    priv closed: bool,
+}
+
+pub fn Driver.new(capacity: u64) -> Driver needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    if capacity == 0 || capacity > 65534 { fail brt_events.Error.Invalid }
+    let .Some(tasks) = brt_executor.Executor.new(capacity) else { fail brt_events.Error.Invalid }
+    let poller = brt_events.Poller.new(capacity+1)?
+    let stop = brt_events.Wake.new() catch { e => {
+        brt_events.Poller.close(move poller)
+        fail e
+    } }
+    let stop_reg = poller.add(stop.fd(),brt_events.READ) catch { e => {
+        brt_events.Poller.close(move poller)
+        brt_events.Wake.close(move stop)
+        fail e
+    } }
+    let watching: Vec<Option<Interest>> = []
+    let ready: Vec<u32> = []
+    for _ in 0..capacity { watching.push(.None); ready.push(0) }
+    watching.push(.None)
+    Driver { poller, stop, stop_reg, tasks, watching, ready, events: [], active: 0, closed: false }
+}
+
+pub fn Driver.close(move d: Driver) needs { brt_events.Native } {
+    let Driver { poller, stop, .. } = move d
+    brt_events.Poller.close(move poller)
+    brt_events.Wake.close(move stop)
+}
+
+pub fn Driver.stop_fd(d: Driver) -> i32 { d.stop.fd() }
+pub fn Driver.stopped(d: Driver) -> bool { d.closed }
+pub fn Driver.registered(d: Driver) -> u64 { d.active }
+pub fn Driver.snapshot(d: Driver) -> brt_executor.Stats { d.tasks.snapshot() }
+pub fn Driver.spawn(mut d: Driver, value: u64, parent: Option<brt_executor.Task>) -> Option<brt_executor.Task> {
+    let task = d.tasks.spawn(value,parent)
+    if task is .Some(t) {
+        if d.tasks.index(t) is .Some(slot) { d.ready[slot] = 0 }
+    }
+    task
+}
+pub fn Driver.yield_now(mut d: Driver, t: brt_executor.Task) -> bool { d.tasks.yield_now(t) }
+pub fn Driver.sleep_until(mut d: Driver, t: brt_executor.Task, due: u64) -> bool { d.tasks.sleep_until(t,due) }
+pub fn Driver.join(mut d: Driver, t: brt_executor.Task) -> Option<brt_executor.Outcome> { d.tasks.join(t) }
+
+priv fn remove_watch(mut d: Driver, i: u64) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    if d.watching[i] is .Some(w) {
+        d.poller.remove(w.reg)?
+        d.watching[i] = .None
+        d.active -= 1
+    }
+}
+priv fn retire(mut d: Driver) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    if d.active == 0 { return }
+    for i in 0..d.watching.len() {
+        if d.watching[i] is .Some(w) {
+            if !d.tasks.waiting(w.task) { remove_watch(mut d,i)? }
+        }
+    }
+}
+pub fn Driver.finish(mut d: Driver, t: brt_executor.Task, result: brt_executor.Outcome) -> bool
+    needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    let ok = d.tasks.finish(t,result)
+    retire(mut d)?
+    ok
+}
+pub fn Driver.cancel(mut d: Driver, t: brt_executor.Task) -> bool needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    let ok = d.tasks.cancel(t)
+    retire(mut d)?
+    ok
+}
+pub fn Driver.shutdown(mut d: Driver) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    d.closed = true
+    d.tasks.shutdown()
+    retire(mut d)?
+}
+
+/// Keep the descriptor alive through readiness, timeout, cancellation or close.
+pub fn Driver.watch(mut d: Driver, t: brt_executor.Task, fd: i32, flags: u32, due: u64)
+    needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    if d.closed || !d.tasks.running(t) || d.tasks.is_cancelled(t) ||
+       flags == 0 || (flags & (brt_events.READ | brt_events.WRITE)) != flags { fail brt_events.Error.Invalid }
+    let r = d.poller.add(fd,flags | brt_events.ONESHOT)?
+    let i = r.index()
+    if !d.tasks.wait_until(t,i,due) {
+        d.poller.remove(r)?
+        fail brt_events.Error.Invalid
+    }
+    d.watching[i] = .Some(Interest { task: t, reg: r })
+    d.active += 1
+    if !d.tasks.waiting(t) { remove_watch(mut d,i)? }
+}
+pub fn Driver.watch_ring(mut d: Driver, t: brt_executor.Task, q: brt_asyncio.Queue, due: u64)
+    needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    let .Some(fd) = q.completion_fd() else { fail brt_events.Error.Invalid }
+    d.watch(t,fd,brt_events.READ,due)?
+}
+
+priv fn advance(mut d: Driver, now: u64) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    let previous = d.tasks.snapshot().timer_wakes
+    if !d.tasks.advance(now) { fail brt_events.Error.Invalid }
+    if d.tasks.snapshot().timer_wakes != previous { retire(mut d)? }
+}
+// epoll_wait may be interrupted before it delivers a ready stop or timer.
+// Do not restart the original relative timeout or starve either source.
+priv fn interrupted(mut d: Driver) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    advance(mut d,std.perf.now_ns())?
+    if d.stop.drain()? > 0 { d.shutdown()? }
+}
+
+priv fn receive(mut d: Driver, ms: i32) needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    let n = d.poller.poll(ms,mut d.events) catch { e => {
+        if e is .Os { code: 4 } { interrupted(mut d)?; return }
+        fail e
+    } }
+    // A deadline takes precedence over late kernel readiness.
+    advance(mut d,std.perf.now_ns())?
+    for j in 0..n {
+        if d.events[j].registration == d.stop_reg {
+            let _ = d.stop.drain()?
+            d.shutdown()?
+            return
+        }
+    }
+    for j in 0..n {
+        let ev = d.events[j]
+        let i = ev.registration.index()
+        if d.watching[i] is .Some(w) {
+            if w.reg == ev.registration {
+                remove_watch(mut d,i)?
+                if d.tasks.notify_task(w.task,i) {
+                    if d.tasks.index(w.task) is .Some(slot) { d.ready[slot] = ev.flags }
+                }
+            }
+        }
+    }
+}
+
+/// Use an absolute monotonic deadline. Zero requests a single poll.
+pub fn Driver.next(mut d: Driver, until: u64) -> Option<Step> needs { brt_events.Native, std.Unsafe } fails { brt_events.Error } {
+    if d.closed { return .None }
+    // Poll even if a CPU task repeatedly yields.
+    receive(mut d,0)?
+    loop {
+        if d.closed { return .None }
+        if d.tasks.dispatch() is .Some(work) {
+            let .Some(slot) = d.tasks.index(work.task) else { fail brt_events.Error.Stale }
+            let flags = d.ready[slot]
+            d.ready[slot] = 0
+            let reason = d.tasks.take_wake(work.task)
+            return .Some(Step { task: work.task, value: work.value, flags, timed_out: reason is .Some(.Timeout) })
+        }
+        let now = std.perf.now_ns()
+        if now >= until || d.tasks.snapshot().live == 0 { return .None }
+        let due = std.num.min(d.tasks.next_deadline().unwrap_or(until),until)
+        if due <= now { advance(mut d,now)?; continue }
+        let ms = std.num.min(2147483647,(due-now-1)/1000000+1)
+        receive(mut d,ms.to_i32())?
+    }
+    .None
+}
+
+test "watcher cancellation detaches descendants and rejects stale tasks" {
+    provide { brt_events.Native, std.Unsafe } {
+        let w = brt_events.Wake.new()?
+        defer brt_events.Wake.close(move w)
+        let d = Driver.new(2)?
+        defer Driver.close(move d)
+        let .Some(a) = d.spawn(1,.None) else { assert false; return }
+        let .Some(b) = d.spawn(2,.Some(a)) else { assert false; return }
+        assert d.spawn(3,.None).is_none()
+        assert d.next(0)?.is_some()
+        assert d.next(0)?.is_some()
+        d.watch(b,w.fd(),brt_events.READ,std.u64.MAX)?
+        assert (try d.watch(a,w.fd(),brt_events.READ,std.u64.MAX)).is_err()
+        assert d.finish(a,.Completed)?
+        assert d.registered() == 0
+        assert d.join(b) is .Some(.Cancelled)
+        assert d.join(a) is .Some(.Completed)
+        assert !d.cancel(b)?
+    }
+}
+
+test "timeout releases interest and eventfd stops an idle waiter" {
+    provide { brt_events.Native, std.Unsafe } {
+        let w = brt_events.Wake.new()?
+        defer brt_events.Wake.close(move w)
+        let d = Driver.new(1)?
+        defer Driver.close(move d)
+        let .Some(t) = d.spawn(1,.None) else { assert false; return }
+        assert d.next(0)?.is_some()
+        d.watch(t,w.fd(),brt_events.READ,0)?
+        let .Some(s) = d.next(0)? else { assert false; return }
+        assert s.timed_out && s.flags == 0 && d.registered() == 0
+        d.watch(t,w.fd(),brt_events.READ,std.u64.MAX)?
+        brt_events.signal_fd(d.stop_fd())?
+        assert d.next(0)?.is_none() && d.stopped()
+        assert d.registered() == 0 && d.join(t) is .Some(.Cancelled)
+    }
+}
+
+test "an interrupted poll still services expired waits and stop requests" {
+    provide { brt_events.Native, std.Unsafe } {
+        let d = Driver.new(1)?
+        defer Driver.close(move d)
+        let .Some(t) = d.spawn(1,.None) else { assert false; return }
+        assert d.next(0)?.is_some()
+        let due = std.perf.now_ns()
+        assert d.sleep_until(t,due)
+        interrupted(mut d)?
+        assert d.tasks.dispatch().is_some()
+        brt_events.signal_fd(d.stop_fd())?
+        interrupted(mut d)?
+        assert d.stopped()
+    }
+}

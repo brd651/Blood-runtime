@@ -1,12 +1,12 @@
-# blood-runtime 1.6.0
+# blood-runtime 1.7.0
 
 A Linux x86-64 runtime toolkit for Blood services. Plan how many workers can run, cap pending work by job count and bytes, and account for every job during shutdown. Applications can use the local packages with an ordinary Blood build. The optional static host supplies Linux startup and a tested subset of libc interfaces.
 
-This release includes 18 Blood packages, 26 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
+This release includes 19 Blood packages, 27 example applications and a direct-entry line counter. The [compatibility guide](docs/compatibility.md) describes the API policy, the compiler version and optional kernel features. See [validation](docs/validation.md) for test coverage and deployment limits.
 
-## What changed in 1.6.0
+## What changed in 1.7.0
 
-Force a connection refusal, cancellation, timeout and partial transfer, then reconnect. Sample descriptor counts during the soak. Check per-node placement, CPU affinity and access times on the target hardware.
+Drive cooperative tasks, timers, cancellation, socket readiness and io_uring completion notifications with one epoll owner.
 
 ## Milestones
 
@@ -28,6 +28,7 @@ Force a connection refusal, cancellation, timeout and partial transfer, then rec
 | 1.4.0 | [Cooperative task scheduling](docs/executor.md) | [executor_demo](examples/executor/) |
 | 1.5.0 | [io_uring socket operations](docs/ringnet.md) | [ringnet_demo](examples/ringnet/) |
 | 1.6.0 | [Network recovery](docs/recovery.md) and [NUMA measurements](docs/hardware.md) | [recovery_demo](examples/recovery/) and [hardware_demo](examples/hardware/) |
+| 1.7.0 | [Unified event loop](docs/loop.md) | [loop_demo](examples/loop/) |
 
 The [relay](docs/relay.md) combines event-driven backpressure with batched datagrams. The [reactor scale check](docs/scale.md) drives up to 1,024 event descriptors. Both have a short default check and a longer `--stress` run.
 
@@ -69,6 +70,7 @@ BLOOD_THREADS=4 ./prebuilt/bin/atomic_demo --large-stress
 ./prebuilt/bin/recovery_demo --stress
 ./prebuilt/bin/hardware_demo --bench
 ./prebuilt/bin/numa_demo --probe
+BLOOD_THREADS=4 ./prebuilt/bin/loop_demo --stress
 timeout 90 ./prebuilt/bin/soak_demo --seconds 60
 ~~~
 
@@ -84,7 +86,7 @@ export BLOOD_CC=/absolute/path/to/clang-21
 make verify
 ~~~
 
-The build defaults to offline mode. Use a writable cache and a temporary directory with room for compiler objects. Keep `TMPDIR` outside the source workspace so temporary single-package builds stay isolated. For a small system temporary disk, set `TMPDIR` to a larger scratch directory before running Make. The tests use local child processes, CPU affinity, procfs, anonymous files, Unix sockets and disposable files. The default tests use local Unix socket pairs, IPv4 loopback and multicast membership and require permission to call `sendmmsg` and `recvmmsg`. TCP, UDP, IPv4 multicast and IPv6 loopback checks are required for strict qualification and packaging. No external network, privileged capture or installation step is required.
+The build defaults to offline mode. Use a writable cache and a temporary directory with room for compiler objects. Keep `TMPDIR` outside the source workspace so temporary single-package builds stay isolated. For a small system temporary disk, set `TMPDIR` to a larger scratch directory before running Make. The tests use local child processes, CPU affinity, procfs, anonymous files, Unix sockets and disposable files. The default tests use local Unix socket pairs, IPv4 loopback and multicast membership and require permission to call `sendmmsg` and `recvmmsg`. TCP, UDP, IPv4 multicast and IPv6 loopback checks are required for strict qualification and packaging. The unified loop stress case needs at least 1,032 descriptors. No external network, privileged capture or installation step is required.
 
 | Command | What it does |
 | --- | --- |
@@ -133,6 +135,7 @@ Select packages individually. Include `brt_system` alongside `brt_topology`. The
 | `brt_topology` | [topology](packages/topology/) · [guide](docs/topology.md) | CPU placement across permitted CPUs, physical cores and NUMA nodes |
 | `brt_numa` | [numa](packages/numa/) · [guide](docs/numa.md) | Anonymous mappings, range policies and resident page queries |
 | `brt_metrics` | [metrics](packages/metrics/) · [guide](docs/metrics.md) | Throughput, latency histograms, stress checks and benchmarks |
+| `brt_loop` | [loop](packages/loop/) · [guide](docs/loop.md) | Drive cooperative tasks, timers, cancellation, socket readiness and io_uring completion notifications with one epoll owner. |
 | `brt_guard` | [guard](packages/guard/) · [guide](docs/guard.md) | Linux sessions and parent-death signals |
 
 The [host build guide](docs/host.md) describes static linking, direct entry, optional prebuilt object use and dependency checks. The static host uses fixed-address executables, static thread-local storage and a limited resolver. It is an opt-in build for qualified programs. Runtime code is written in Blood. The existing three assembly files handle Linux entry and ABI details. Bash and Python orchestrate builds and tests. Static examples link without libc, libatomic or libcrypto. The package does not include the application-specific crypto or device drivers.
